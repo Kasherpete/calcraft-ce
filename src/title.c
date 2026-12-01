@@ -108,8 +108,9 @@ static uint8_t key_last[KEY_GROUPS], key_down[KEY_GROUPS], key_up[KEY_GROUPS];
 #define SET_RENDER   0
 #define SET_FOG      1
 #define SET_HUD      2
-#define SET_DONE     3
-#define SETTINGS     4
+#define SET_PACE     3
+#define SET_DONE     4
+#define SETTINGS     5
 #define RENDER_MIN   8          // render distance steps, up to GRID_RANGE
 #define RENDER_STEP  4
 _Static_assert((GRID_RANGE - RENDER_MIN) % RENDER_STEP == 0, "the steps must reach GRID_RANGE");
@@ -136,6 +137,8 @@ static void changeSetting(uint8_t item, int8_t dir, uint8_t wrap) {
         fog_on = !fog_on;
     } else if (item == SET_HUD) {
         hud_shown = !hud_shown;
+    } else if (item == SET_PACE) {
+        pace_on = !pace_on;
     }
     applySettings();
 }
@@ -569,7 +572,7 @@ static void splashRender(void) {
 #define MENU_DY       16
 #define SETTINGS_X    30
 #define SETTINGS_W    100
-#define STAR_Y        84        // the star text: 4 PICO-8 lines
+#define STAR_Y        98        // the star text: 3 PICO-8 lines, under the settings
 #define LINE_DY       7         // a PICO-8 line: 5 rows, the shadow, a blank row
 #define LIST_X        20
 #define LIST_W        120
@@ -686,6 +689,9 @@ static void drawSettings(void) {
         } else if (i == SET_HUD) {
             p = putStr(p, "FPS info: ");
             putStr(p, hud_shown ? "On" : "Off");
+        } else if (i == SET_PACE) {
+            p = putStr(p, "Steady FPS: ");
+            putStr(p, pace_on ? "On" : "Off");
         } else {
             putStr(p, "Done");
         }

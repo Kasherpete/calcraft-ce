@@ -161,6 +161,8 @@ compiler path to `CEdev/bin/ez80-clang` and the include path to `CEdev/include` 
 
 ## Changelog
 
+***v1.3.1*** - Added steady FPS option
+
 ***v1.3.0*** - Calculates fog and render distance based off radius instead of depth, skip projecting rectangle LODs the renderer knows will be hidden (6% FPS improvement), optimized LOD calculations (4% FPS improvement), Added icon, many other minor changes
 
 ***v1.2.1*** - Memory and performance optimizations

@@ -70,7 +70,6 @@ int main(void) {
     // FPS calculation
     uint8_t frame_count = 0;
     clock_t start_time = clock();
-    clock_t last_time = start_time;
     uint8_t fps = 0;
 
     // profiling: the previous frame's work time, excluding the wait for the LCD (shown one frame late)
@@ -85,13 +84,10 @@ int main(void) {
         const uint24_t frame_start = CYCLES();
         frame_count++;
 
-        // frame time for smooth movement
+        // the time this frame moves by: from the last frame's appearance on screen to its own
+        // (display.h, frame pacing)
+        const uint24_t dt = paceDt(MAX_DT);
         const clock_t now = clock();
-        uint24_t dt = now - last_time;
-        last_time = now;
-        if (dt > MAX_DT) {
-            dt = MAX_DT;
-        }
 
         // FPS, once a second
         if (now - start_time >= CLOCKS_PER_SEC) {
@@ -177,7 +173,7 @@ int main(void) {
 
         // idle time, so it is left out of the frame time
         uint24_t wait_cycles = CYCLES();
-        // waitForBufferScan();
+        waitForBufferScan();
         wait_cycles = CYCLES() - wait_cycles;
         if (menu) {
             titlePoll();
@@ -203,7 +199,9 @@ int main(void) {
             drawSpans();
             deinterlaceFrame(0);
         }
-        swapBuffer();
+        uint24_t present_start = CYCLES();
+        presentFrame();
+        wait_cycles += CYCLES() - present_start;    // its wait for the pace is idle too
         if (loading) {
             displayLoadingEnd();     // the first frame replaces the loading screen
             loading = 0;
