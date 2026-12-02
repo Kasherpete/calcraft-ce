@@ -1,0 +1,126 @@
+// The crosshair (crosshair.h): the PL111 hardware cursor.
+#include <string.h>
+#include <sys/lcd.h>
+
+#include "crosshair.h"
+#include "colours.h"
+
+// Not per-box code: built for size (CLAUDE.md, "Memory")
+#pragma clang attribute push (__attribute__((minsize)), apply_to = function)
+
+// 2 bpp cursor pixels. Four to a byte, the leftmost in bits 7-6; rows of 8 bytes
+#define PX_COLOUR   0       // lcd_CrsrPalette0: the material
+#define PX_OUTLINE  1       // lcd_CrsrPalette1: black
+#define PX_CLEAR    2       // transparent
+#define PX_INVERT   3       // the picture under it, inverted
+#define SIZE        32      // LCD pixels per side (LCD_CURSOR_SIZE_SMALL)
+#define ROW_BYTES   (SIZE / 4)
+#define IMG_PLUS    0       // cursor image indices (four 256-byte images fit the cursor RAM)
+#define IMG_DENIED  1
+#define LEFT        (LCD_WIDTH / 2 - SIZE / 2)    // the centre is between LCD columns 159 and 160
+
+static uint32_t timing2;    // lcd_Timing2 before crosshairInit (lcd_CrsrSetup changes it)
+static uint8_t  initialized = 0;
+
+static void setPixel(uint8_t *img, uint8_t x, uint8_t y, uint8_t v) {
+    uint8_t *b = img + y * ROW_BYTES + (x >> 2);
+    const uint8_t shift = (uint8_t)((3 - (x & 3)) * 2);
+    *b = (uint8_t)((*b & ~(3 << shift)) | (v << shift));
+}
+
+static void fillRect(uint8_t *img, uint8_t x0, uint8_t y0, uint8_t w, uint8_t h, uint8_t v) {
+    for (uint8_t y = y0; y < y0 + h; y++) {
+        for (uint8_t x = x0; x < x0 + w; x++) {
+            setPixel(img, x, y, v);
+        }
+    }
+}
+
+// the swatch at the lower right of the centre: a black outline around the material colour
+static void drawSwatch(uint8_t *img) {
+    fillRect(img, 21, 21, 8, 8, PX_OUTLINE);
+    fillRect(img, 22, 22, 6, 6, PX_COLOUR);
+}
+
+// The cursor's registers and image RAM are only ever written, whole, never read back and changed:
+// the first version drew the image in the cursor RAM pixel by pixel (read-modify-write), switched
+// it on and off with |= / &= on lcd_CrsrCtrl every frame and wrote the Y byte alone, and showed
+// nothing on hardware, while a test that builds the image in RAM, copies it and sets the
+// registers outright (utils/test/cursor) shows it in the same 4 bpp mode on hardware. Which of
+// these differences mattered is not known (CEmu reads them all back as written).
+static uint8_t ctrl = 0;        // lcd_CrsrCtrl as last written: bit 0 on, bits 4-5 the image
+
+static void writeCtrl(void) {
+    lcd_CrsrCtrl = ctrl;
+}
+
+void crosshairInit(void) {
+    timing2 = lcd_Timing2;
+    lcd_CrsrSetup();
+    lcd_CrsrConfig = LCD_CURSOR_SIZE_SMALL;
+
+    // both images in RAM first (a 512-byte local), then copied
+    uint8_t img[2][SIZE * ROW_BYTES];
+    uint8_t *plus = img[IMG_PLUS], *denied = img[IMG_DENIED];
+    memset(img, 0xaa, sizeof img);              // PX_CLEAR in all four pixels of each byte
+
+    // the plus: arms 8 LCD pixels long and 2 thick (one logical pixel), around the centre point
+    // (16, 16) of the image, which lies between pixels
+    fillRect(plus, 8, 15, 16, 2, PX_INVERT);
+    fillRect(plus, 15, 8, 2, 7, PX_INVERT);
+    fillRect(plus, 15, 17, 2, 7, PX_INVERT);
+    // the X: two diagonals, 2 pixels thick
+    for (uint8_t i = 0; i < 14; i++) {
+        fillRect(denied, (uint8_t)(9 + i), (uint8_t)(9 + i), 2, 1, PX_INVERT);
+        fillRect(denied, (uint8_t)(21 - i), (uint8_t)(9 + i), 2, 1, PX_INVERT);
+    }
+    drawSwatch(plus);
+    drawSwatch(denied);
+    memcpy(lcd_CrsrImage, img, sizeof img);
+
+    lcd_CrsrPalette1 = 0x000000;
+    ctrl = IMG_PLUS << 4;                       // hidden
+    writeCtrl();
+    crosshairSetRow(CROSSHAIR_CENTRE);
+    crosshairSetMaterial(0);
+    initialized = 1;
+}
+
+void crosshairShow(uint8_t on) {
+    const uint8_t c = (uint8_t)((ctrl & ~1) | (on ? 1 : 0));
+    if (c != ctrl) {
+        ctrl = c;
+        writeCtrl();
+    }
+}
+
+void crosshairSetRow(uint8_t r) {
+    lcd_CrsrSetPosition(LEFT, r - SIZE / 2);        // X too, every time (as the test)
+}
+
+// palette entry m (1555 as in colours.c: red in bits 14-10, green in 9-5 with its low bit in
+// 15, blue in 4-0) as the cursor palette's 0x00BBGGRR
+void crosshairSetMaterial(uint8_t m) {
+    const uint16_t w = (uint16_t)(palette[2 * m] | palette[2 * m + 1] << 8);
+    const uint8_t r5 = (w >> 10) & 31, b5 = w & 31;
+    const uint8_t g6 = (uint8_t)(((w >> 5) & 31) << 1 | w >> 15);
+    const uint8_t r = (uint8_t)(r5 << 3 | r5 >> 2), g = (uint8_t)(g6 << 2 | g6 >> 4),
+                  b = (uint8_t)(b5 << 3 | b5 >> 2);
+    lcd_CrsrPalette0 = (uint24_t)b << 16 | (uint24_t)g << 8 | r;
+}
+
+void crosshairDenied(uint8_t on) {
+    ctrl = (uint8_t)((ctrl & 1) | (on ? IMG_DENIED : IMG_PLUS) << 4);
+    writeCtrl();
+}
+
+void crosshairEnd(void) {
+    if (initialized) {
+        ctrl = 0;
+        writeCtrl();
+        lcd_Timing2 = timing2;
+        initialized = 0;
+    }
+}
+
+#pragma clang attribute pop

@@ -107,6 +107,25 @@ void playerSave(void) {
 }
 
 
+// Once per edit, in 1/256 units (24 bits; 32-bit compares were three times the code): the body
+// rounded outwards. ifs: see the compiler bug in CLAUDE.md
+#define Q256(v)  (CELL_OF(v) * 256 + ((const volatile uint8_t *)&(v))[1])   // a global's 1/256 units
+#define BODY_Q   ((BODY_RADIUS + 255) >> 8)
+__attribute__((minsize)) uint8_t playerInCell(int24_t x, int24_t y, int24_t z) {
+    const int24_t px = Q256(player_x), pz = Q256(player_z), feet = Q256(feet_y);
+    if (px + BODY_Q <= x * 256 || px - BODY_Q >= (x + 1) * 256) {
+        return 0;
+    }
+    if (pz + BODY_Q <= z * 256 || pz - BODY_Q >= (z + 1) * 256) {
+        return 0;
+    }
+    if (feet <= y * 256 || feet - ((eye_height + HEAD_ROOM) >> 8) - 1 >= (y + 1) * 256) {
+        return 0;
+    }
+    return 1;
+}
+
+
 // ---- collision ----
 
 // whether the body at the current position overlaps anything solid

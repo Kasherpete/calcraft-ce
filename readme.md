@@ -28,6 +28,9 @@ paths are hand-written eZ80 assembly and everything else is table lookups and ad
 - **Ground plane** drawn as background for free, so a floor costs nothing.
 - **Collision and physics:** the player slides along walls, falls off ledges, jumps onto voxels,
   hits ceilings and crouches under overhangs.
+- **Placing and breaking blocks**, saved to the world AppVar with Save & Quit (an edit log of up
+  to 1024 changed cells, appended to the file). The crosshair is the LCD controller's hardware
+  cursor, so it costs no drawing time.
 - 160 x 120 logical pixels at 16 colours, using the LCD's 4bpp mode with 2 x 2 pixels.
 - Frame rate depends on the view: high teens with big objects up close (the slowest case), up to
   40+ in open views.
@@ -41,7 +44,16 @@ paths are hand-written eZ80 assembly and everything else is table lookups and ad
 | [mode] / [del] | strafe left / right |
 | [2nd] | jump (hold to keep jumping) |
 | [alpha] | crouch |
-| [clear] | pause menu: back to the game, settings, save & quit (keeps your position), quit without saving |
+| [y=] | break the block under the crosshair |
+| [window] | place a block against the face under the crosshair |
+| [zoom] / [trace] | move the crosshair up / down (tap: one pixel, hold: steadily) |
+| [graph] | next material (the swatch beside the crosshair) |
+| [clear] | pause menu: back to the game, settings, save & quit (keeps your position and your edits), quit without saving |
+
+Place and break repeat while held. A refused edit (nothing in reach, the player in the way, a full
+chunk or a full edit log) shows an X instead of the crosshair for a moment. The reach is 5 cells.
+CEmu 2.0 does not draw the hardware cursor (CEmu builds since May 2025 do); the game is the same
+either way.
 
 ## Building
 
@@ -79,7 +91,9 @@ Play > New makes an empty one.
 A world is split into 8 x 8 cell chunk columns of up to 255 voxels each, with 16 materials (the
 palette colours, shaded per face). The file stores which faces of each voxel are exposed, so
 loading a chunk is a copy. The engine checks the file's CRC and every value on load, and records
-the last played date when you quit.
+the last played date when you quit. Blocks placed and broken are kept as an edit log at the end of
+the file (Save & Quit writes it), applied to each chunk as it loads; the chunk data itself is
+never rewritten.
 
 ## Project layout
 
@@ -89,6 +103,8 @@ the last played date when you quit.
 | `src/display.{h,c}` | LCD setup, double buffering, de-interlacing |
 | `src/colours.{h,c}` | palette and material colours |
 | `src/player.{h,c}` | input, movement, jumping and crouching |
+| `src/edit.{h,c}` | placing and breaking blocks, the edit log, the crosshair's ray |
+| `src/crosshair.{h,c}` | the crosshair: the LCD's hardware cursor |
 | `src/collide.{h,c,S}` | collision with the world |
 | `src/camera.{h,c,S}` | per-frame camera setup |
 | `src/chunks.{h,c}` | the chunk window: loading, painter's sort, face exposure |
@@ -145,7 +161,7 @@ compiler path to `CEdev/bin/ez80-clang` and the include path to `CEdev/include` 
 - [x] Merge coplanar faces of big flat objects (walls, steps): side faces in runs of up to 8, one
       orientation per chunk (tops and vertical merging not yet)
 - [x] Clip boxes at the near plane instead of stretching them
-- [ ] Write runtime world changes back to the file
+- [x] Write runtime world changes back to the file (an edit log appended to the AppVar)
 - [x] Distance fog (on in every build)
 - [x] Use a scratch AppVar for more memory (bss is nearly full)
 - [x] Add main menu (ideally with a world rendering in the background) with "Play", "Settings", and "Quit"
@@ -155,11 +171,20 @@ compiler path to `CEdev/bin/ez80-clang` and the include path to `CEdev/include` 
 - [x] Add pause menu
 - [x] Update title edition text
 - [ ] Add entities and items
-- [ ] Make the world editable
-- [ ] Every other turning frame, shift the whole frame (ripoff DLSS)
+- [x] Make the world editable (place and break blocks)
+- ~~[ ] Every other turning frame, shift the whole frame (ripoff DLSS)~~
 - [ ] Add other screens in settings (update, changelog, credits)
+- [ ] Add wireframe around the voxel the cursor's facing
+- ~~[ ] Fix steady FPS (it seems to lower FPS below the 60/n snap)~~ just remove steady FPS bro smh
+- [ ] Toggling "show FPS on world load decreases render dist, toggling it back doesn't have any effect
+- [ ] Show cursor again when an edit is made, not just when the cursor is moved
+- [ ] Add game tutorial
+- [ ] Make crosshair X for only a second, even while button is being held
+- [ ] Make zoom/trace buttons increment the length of entire selected voxel, rather than just by pixel
 
 ## Changelog
+
+***v1.4.0*** - Added world editing (crosshair with vertical movement), blocks can be placed and deleted
 
 ***v1.3.1*** - Added steady FPS option
 

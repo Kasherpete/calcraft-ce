@@ -1,0 +1,493 @@
+// Placing and breaking blocks, and the edit log (edit.h). Runs on key presses and chunk loads,
+// not per box: plain C, built for size.
+#include <string.h>
+#include <keypadc.h>
+#include <time.h>
+
+#include "edit.h"
+#include "collide.h"
+#include "crosshair.h"
+#include "engine.h"
+#include "player.h"
+#include "projection_tables.h"
+#include "world.h"
+
+#pragma clang attribute push (__attribute__((minsize)), apply_to = function)
+
+_Static_assert(sizeof(edit_t) == 5, "edit_t is the 5-byte entry of the file");
+_Static_assert(CHUNK_SIZE == 8, "x + 8 z, & 7, >> 3");
+
+edit_t   edits[EDIT_MAX];
+uint24_t edit_count = 0;
+
+#define KEY_BREAK     kb_Yequ
+#define KEY_PLACE     kb_Window
+#define KEY_AIM_UP    kb_Zoom
+#define KEY_AIM_DOWN  kb_Trace
+#define KEY_MATERIAL  kb_Graph
+
+#define ONE           (1L << 16)
+#define REPEAT        (CLOCKS_PER_SEC / 4)    // place / break again while held
+#define DENIED_TIME   (CLOCKS_PER_SEC / 3)    // the X after a refused edit
+#define AIM_DELAY     (CLOCKS_PER_SEC / 4)    // a tap moves the crosshair one logical pixel, then
+                                              // held it moves at 96 LCD rows a second (dt * 3 / 4
+                                              // in 1/256 rows: dt is 1/32768 s)
+#define AIM_TAP       (2 << 8)                // 1/256 LCD rows
+#define NOT_FOUND     0xff
+
+static uint8_t  material = 0;
+static uint8_t  keys_last = 0;               // kb_Data[1] at the last editUpdate
+static uint8_t  keys_seen = 0;               // keys down at an editPoll since then
+static uint24_t aim = CROSSHAIR_CENTRE << 8;  // the crosshair's centre, in 1/256 LCD rows
+static uint24_t aim_held = 0;                 // clock ticks the aim keys have been held
+static uint24_t repeat_time = 0;
+static uint24_t denied_time = 0;
+
+
+// ---- the log ----
+
+// the first entry whose key is at least key (edit_count if none)
+static uint24_t lowerBound(uint32_t key) {
+    uint24_t lo = 0, hi = edit_count;
+    while (lo < hi) {
+        const uint24_t mid = (lo + hi) >> 1;
+        if (editKey(&edits[mid]) < key) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+void editLoad(const edit_t *e, uint24_t n) {
+    memcpy(edits, e, n * sizeof(edit_t));
+    edit_count = n;
+}
+
+// the chunk index of (cx, cz), or -1 outside the world
+static int24_t chunkIndex(int24_t cx, int24_t cz) {
+    if (cx < 0 || cz < 0) {
+        return -1;
+    }
+    if (cx >= world->size_x || cz >= world->size_z) {
+        return -1;
+    }
+    return cz * world->size_x + cx;
+}
+
+// what the world file holds in a cell: its material, or EDIT_AIR (runs are not voxels)
+static uint8_t fileMaterial(int24_t cx, int24_t cz, uint8_t xz, int8_t y) {
+    uint8_t n, runs;
+    const world_voxel_t *v = worldChunk(cx, cz, &n, &runs);
+    for (; n != 0; n--, v++) {
+        if (v->xz == xz && v->y == y && !(v->faces & FACE_RUN_REC)) {
+            return v->mat;
+        }
+    }
+    return EDIT_AIR;
+}
+
+// The log entry of a cell becomes mat. No entry when that is what the file holds. 0 if the log is
+// full
+static uint8_t logSet(int24_t cx, int24_t cz, uint8_t xz, int8_t y, uint8_t mat) {
+    edit_t e = {(uint16_t)chunkIndex(cx, cz), xz, y, mat};
+    const uint32_t key = editKey(&e);
+    const uint24_t i = lowerBound(key);
+    const uint8_t found = i < edit_count && editKey(&edits[i]) == key;
+    const uint8_t same = mat == fileMaterial(cx, cz, xz, y);
+    if (found) {
+        if (same) {
+            edit_count--;
+            memmove(&edits[i], &edits[i + 1], (edit_count - i) * sizeof(edit_t));
+        } else {
+            edits[i].mat = mat;
+        }
+        return 1;
+    }
+    if (same) {
+        return 1;
+    }
+    if (edit_count == EDIT_MAX) {
+        return 0;
+    }
+    memmove(&edits[i + 1], &edits[i], (edit_count - i) * sizeof(edit_t));
+    edits[i] = e;
+    edit_count++;
+    return 1;
+}
+
+
+// ---- chunk records ----
+
+// the voxel record of chunk-local cell (x, Y = y + 1, z), or NOT_FOUND (runs are skipped)
+static uint8_t findRecord(const chunk_t *ch, uint8_t x, int8_t Y, uint8_t z) {
+    for (uint8_t i = 0; i < ch->n; i++) {
+        const int8_t *r = ch->rec[i];
+        if (r[0] == (int8_t)x && r[1] == Y && r[2] == (int8_t)z && !((uint8_t)r[4] & FACE_RUN_REC)) {
+            return i;
+        }
+    }
+    return NOT_FOUND;
+}
+
+// the voxel records of a chunk (runs not counted)
+static uint8_t voxelCount(const chunk_t *ch) {
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < ch->n; i++) {
+        if (!((uint8_t)ch->rec[i][4] & FACE_RUN_REC)) {
+            n++;
+        }
+    }
+    return n;
+}
+
+// Removes the run records: the chunk is drawn voxel by voxel (computeExposure must follow, so
+// the voxels draw the faces the runs drew)
+static void stripRuns(chunk_t *ch) {
+    uint8_t k = 0;
+    for (uint8_t i = 0; i < ch->n; i++) {
+        if (!((uint8_t)ch->rec[i][4] & FACE_RUN_REC)) {
+            if (k != i) {
+                memcpy(ch->rec[k], ch->rec[i], 5);
+            }
+            k++;
+        }
+    }
+    ch->n = k;
+    ch->nruns = 0;
+    ch->runs = WORLD_RUNS_NONE;
+    ch->mixed = 0;
+    ch->sorted = 0;
+}
+
+static void removeRecord(chunk_t *ch, uint8_t i) {
+    ch->n--;
+    if (i != ch->n) {
+        memcpy(ch->rec[i], ch->rec[ch->n], 5);
+    }
+}
+
+static void addRecord(chunk_t *ch, uint8_t x, int8_t Y, uint8_t z, uint8_t mat) {
+    int8_t *r = ch->rec[ch->n++];
+    r[0] = (int8_t)x;
+    r[1] = Y;
+    r[2] = (int8_t)z;
+    r[3] = (int8_t)mat;
+    r[4] = 0;                   // computeExposure sets them
+}
+
+// ymin / ymax from the records (n > 0), and a new sort
+static void chunkRange(chunk_t *ch) {
+    if (ch->n) {
+        int8_t lo = ch->rec[0][1], hi = lo;
+        for (uint8_t i = 1; i < ch->n; i++) {
+            const int8_t Y = ch->rec[i][1];
+            if (Y < lo) {
+                lo = Y;
+            }
+            if (Y > hi) {
+                hi = Y;
+            }
+        }
+        ch->ymin = lo;
+        ch->ymax = hi;
+    }
+    ch->sorted = 0;
+}
+
+void editApplyChunk(chunk_t *ch) {
+    if (edit_count == 0) {
+        return;                 // (the usual case: no multiply)
+    }
+    const int24_t c = chunkIndex(ch->cx, ch->cz);
+    if (c < 0) {
+        return;
+    }
+    const edit_t first = {(uint16_t)c, 0, -128, 0};
+    uint24_t i = lowerBound(editKey(&first));
+    const uint24_t start = i;
+    while (i < edit_count && edits[i].chunk == (uint16_t)c) {
+        i++;
+    }
+    if (i == start) {
+        return;
+    }
+    stripRuns(ch);
+    // removals and changes first, then the voxels new to the chunk: it never holds more than
+    // CHUNK_MAX at once (editSet made sure the result fits)
+    for (uint24_t k = start; k < i; k++) {
+        const edit_t *e = &edits[k];
+        const uint8_t r = findRecord(ch, e->xz & 7, (int8_t)(e->y + 1), e->xz >> 3);
+        if (r != NOT_FOUND) {
+            if (e->mat == EDIT_AIR) {
+                removeRecord(ch, r);
+            } else {
+                ch->rec[r][3] = (int8_t)e->mat;
+            }
+        }
+    }
+    for (uint24_t k = start; k < i; k++) {
+        const edit_t *e = &edits[k];
+        if (e->mat != EDIT_AIR && ch->n < CHUNK_MAX &&
+            findRecord(ch, e->xz & 7, (int8_t)(e->y + 1), e->xz >> 3) == NOT_FOUND) {
+            addRecord(ch, e->xz & 7, (int8_t)(e->y + 1), e->xz >> 3, e->mat);
+        }
+    }
+    chunkRange(ch);
+    ch->edited = 1;
+}
+
+
+// ---- editing ----
+
+// the window position of chunk ch (in the window)
+static uint8_t windowPos(const chunk_t *ch) {
+    return (uint8_t)((ch->cz - win_cz + WINDOW_HALF) * WINDOW + (ch->cx - win_cx + WINDOW_HALF));
+}
+
+// Cell (x, y, z) becomes material mat (EDIT_AIR: empty): the log, the chunk's records, the
+// exposed faces, the collision grid. 0 if it cannot be done (outside the world or the window, the
+// chunk or the log full)
+static uint8_t editSet(int24_t x, int24_t y, int24_t z, uint8_t mat) {
+    const int24_t cx = x >> 3, cz = z >> 3;
+    if (chunkIndex(cx, cz) < 0 || y < WORLD_Y_MIN || y > WORLD_Y_MAX) {
+        return 0;
+    }
+    chunk_t *ch = windowChunk(cx, cz);
+    if (ch == NULL) {
+        return 0;
+    }
+    const uint8_t lx = x & 7, lz = z & 7, xz = (uint8_t)(lx + (lz << 3));
+    const int8_t Y = (int8_t)(y + 1);
+    const uint8_t r = findRecord(ch, lx, Y, lz);
+    if (r == NOT_FOUND && mat == EDIT_AIR) {
+        return 0;
+    }
+    if (r == NOT_FOUND && voxelCount(ch) >= CHUNK_MAX) {
+        return 0;
+    }
+    if (!logSet(cx, cz, xz, (int8_t)y, mat)) {
+        return 0;
+    }
+
+    // the records: runs off first (stripping them moves the records)
+    stripRuns(ch);
+    const uint8_t i = findRecord(ch, lx, Y, lz);
+    if (mat == EDIT_AIR) {
+        removeRecord(ch, i);
+    } else if (i != NOT_FOUND) {
+        ch->rec[i][3] = (int8_t)mat;
+    } else {
+        addRecord(ch, lx, Y, lz, mat);
+    }
+    chunkRange(ch);
+    ch->edited = 1;
+
+    // the exposed faces: the chunk, and a neighbour the cell touches
+    const uint8_t w = windowPos(ch);
+    computeExposure(w);
+    if (lx == 0 && w % WINDOW > 0) {
+        computeExposure(w - 1);
+    }
+    if (lx == CHUNK_SIZE - 1 && w % WINDOW < WINDOW - 1) {
+        computeExposure(w + 1);
+    }
+    if (lz == 0 && w >= WINDOW) {
+        computeExposure(w - WINDOW);
+    }
+    if (lz == CHUNK_SIZE - 1 && w < WINDOW_N - WINDOW) {
+        computeExposure(w + WINDOW);
+    }
+    collideInvalidate();
+    return 1;
+}
+
+// what a ray meets in cell (x, y, z): a material, EDIT_AIR, or OUTSIDE (beyond the window)
+#define OUTSIDE  0xfe
+static uint8_t cellAt(int24_t x, int24_t y, int24_t z) {
+    if (y < WORLD_Y_MIN || y > WORLD_Y_MAX) {
+        return EDIT_AIR;
+    }
+    const chunk_t *ch = windowChunk(x >> 3, z >> 3);
+    if (ch == NULL) {
+        return OUTSIDE;
+    }
+    const uint8_t r = findRecord(ch, x & 7, (int8_t)(y + 1), z & 7);
+    return r == NOT_FOUND ? EDIT_AIR : (uint8_t)ch->rec[r][3];
+}
+
+// what the crosshair points at
+typedef struct {
+    int24_t cell[3];             // the cell hit (x, y, z)
+    int24_t before[3];           // the empty cell the ray came from (shares a face with it)
+    uint8_t ground;              // the cell hit is the ground (y >= 0), not a voxel
+} hit_t;
+
+// From the eye through the crosshair: along the view direction at the step angle (as the camera:
+// setupCamera), and down (row - CROSSHAIR_CENTRE) / 128 per unit forward (the projection: a
+// logical row is 2 LCD rows, the focal length 64 logical pixels). Cell by cell (Amanatides & Woo)
+// until EDIT_REACH units forward. Direction (dx, dy, dz) with |(dx, dz)| = 128, so the ray
+// parameter t is the distance forward, in 1/256 units: everything fits 24 bits (32-bit maths
+// was three times the code)
+#define T_ONE  256
+static uint8_t raycast(hit_t *h) {
+    const uint8_t angle = ((const uint8_t *)&player_yaw)[2];
+    const int24_t d[3] = {sinTable[angle], (int24_t)(aim >> 8) - CROSSHAIR_CENTRE,
+                          sinTable[(uint8_t)(angle + 64)]};
+    // the eye's cells, and the high bytes of its fractions (1/256 units). Read from the globals:
+    // CELL_OF of a local copy read stack bytes clang never stored (an int16_t read of an int32_t
+    // breaks strict aliasing, so at -Oz it dropped the copy: player.h)
+    int24_t c[3] = {CELL_OF(player_x), CELL_OF(player_y), CELL_OF(player_z)};
+    const uint8_t f[3] = {((const volatile uint8_t *)&player_x)[1],
+                          ((const volatile uint8_t *)&player_y)[1],
+                          ((const volatile uint8_t *)&player_z)[1]};
+    int8_t step[3];
+    int24_t tmax[3], tdelta[3];
+    for (uint8_t a = 0; a < 3; a++) {
+        step[a] = 0;
+        tmax[a] = INT24_MAX;
+        tdelta[a] = 0;
+        if (d[a] != 0) {
+            const uint24_t ad = (uint24_t)(d[a] < 0 ? -d[a] : d[a]);
+            uint24_t dist = f[a];                  // to the next cell face
+            step[a] = -1;
+            if (d[a] > 0) {
+                dist = T_ONE - dist;
+                step[a] = 1;
+            }
+            tmax[a] = (int24_t)(dist * 128 / ad);
+            tdelta[a] = (int24_t)(T_ONE * 128 / ad);
+        }
+    }
+    for (uint8_t k = 0; k < 4 * EDIT_REACH + 8; k++) {
+        uint8_t a = 0;
+        if (tmax[1] < tmax[a]) {
+            a = 1;
+        }
+        if (tmax[2] < tmax[a]) {
+            a = 2;
+        }
+        if (tmax[a] > EDIT_REACH * T_ONE) {
+            return 0;
+        }
+        memcpy(h->before, c, sizeof c);
+        c[a] += step[a];
+        tmax[a] += tdelta[a];
+        memcpy(h->cell, c, sizeof c);
+        const uint8_t m = cellAt(c[0], c[1], c[2]);
+        if (m == OUTSIDE) {
+            return 0;
+        }
+        // a voxel, or the ground plane (the floor of a world without one: the player never goes
+        // below y 0)
+        h->ground = m == EDIT_AIR;
+        if (m != EDIT_AIR || c[1] >= 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static uint8_t breakBlock(void) {
+    hit_t h;
+    if (!raycast(&h) || h.ground) {
+        return 0;
+    }
+    return editSet(h.cell[0], h.cell[1], h.cell[2], EDIT_AIR);
+}
+
+static uint8_t placeBlock(void) {
+    hit_t h;
+    if (!raycast(&h)) {
+        return 0;
+    }
+    const int24_t *b = h.before;
+    // never inside the ground (the eye can be at a cell face) nor in the player's way
+    if (b[1] >= 0 || playerInCell(b[0], b[1], b[2])) {
+        return 0;
+    }
+    return editSet(b[0], b[1], b[2], material);
+}
+
+static void denied(void) {
+    denied_time = DENIED_TIME;
+    crosshairDenied(1);
+}
+
+void editResume(void) {
+    keys_last = kb_Data[1];
+    keys_seen = 0;
+    repeat_time = aim_held = 0;
+}
+
+void editPoll(void) {
+    keys_seen |= kb_Data[1];
+}
+
+void editUpdate(uint24_t dt) {
+    const uint8_t keys = kb_Data[1];
+    const uint8_t down = keys | keys_seen;      // down now, or at an editPoll since the last frame
+    const uint8_t pressed = down & ~keys_last;
+    keys_seen = 0;
+    keys_last = keys;
+
+    // the crosshair: a tap moves it one logical pixel, holding it moves it steadily
+    const uint8_t aim_keys = down & (KEY_AIM_UP | KEY_AIM_DOWN);
+    if (aim_keys == KEY_AIM_UP || aim_keys == KEY_AIM_DOWN) {
+        uint24_t move = 0;
+        if (pressed & aim_keys) {
+            move = AIM_TAP;
+            aim_held = 0;
+        } else {
+            aim_held += dt;
+            if (aim_held > AIM_DELAY) {
+                move = (dt >> 1) + (dt >> 2);
+            }
+        }
+        if (aim_keys == KEY_AIM_UP) {
+            aim = aim > ((uint24_t)CROSSHAIR_MIN << 8) + move ? aim - move : (uint24_t)CROSSHAIR_MIN << 8;
+        } else {
+            aim += move;
+            if (aim > (uint24_t)CROSSHAIR_MAX << 8) {
+                aim = (uint24_t)CROSSHAIR_MAX << 8;
+            }
+        }
+        crosshairSetRow((uint8_t)(aim >> 8));
+    }
+
+    if (pressed & KEY_MATERIAL) {
+        material = (material + 1) & (MAT_COUNT - 1);
+        crosshairSetMaterial(material);
+    }
+
+    // place or break: on the press, then every REPEAT while held (break first if both)
+    uint8_t act = 0;
+    if (pressed & (KEY_BREAK | KEY_PLACE)) {
+        act = pressed;
+        repeat_time = 0;
+    } else if (keys & (KEY_BREAK | KEY_PLACE)) {
+        repeat_time += dt;
+        if (repeat_time >= REPEAT) {
+            repeat_time -= REPEAT;
+            act = keys;
+        }
+    }
+    if (act & (KEY_BREAK | KEY_PLACE)) {
+        const uint8_t ok = (act & KEY_BREAK) ? breakBlock() : placeBlock();
+        if (!ok) {
+            denied();
+        }
+    }
+
+    if (denied_time) {
+        if (denied_time > dt) {
+            denied_time -= dt;
+        } else {
+            denied_time = 0;
+            crosshairDenied(0);
+        }
+    }
+}
+
+#pragma clang attribute pop

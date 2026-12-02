@@ -6,6 +6,7 @@
 
 #include "camera.h"
 #include "display.h"
+#include "edit.h"
 #include "hud.h"
 #include "pico8_font.h"
 #include "player.h"
@@ -43,7 +44,7 @@
 
 // PICO-8 text: lowercase shows as its capitals (pico8_font.h)
 #define EDITION_TEXT  "ti84+ edition"
-#define VERSION_TEXT  "v1.3.0"
+#define VERSION_TEXT  "v1.4.0"
 #define SITE_TEXT     "kasher.dev"
 
 // The splash: PICO-8 text rising 3 px per 8 to the right (about 20 degrees), centred here
@@ -640,10 +641,13 @@ static void pico8Centred(const char *s, uint8_t y, uint8_t colour) {
     pico8Boxed(s, GFX_WIDTH_HALF - fontlib_GetStringWidth(s) / 2, y, colour);
 }
 
-// v (< 1000) in decimal at p, NUL terminated; returns the end
+// v (< 10000) in decimal at p, NUL terminated; returns the end
 static char *putUInt(char *p, uint24_t v) {
+    if (v >= 1000) {
+        *p++ = (char)('0' + v / 1000);
+    }
     if (v >= 100) {
-        *p++ = (char)('0' + v / 100);
+        *p++ = (char)('0' + v / 100 % 10);
     }
     if (v >= 10) {
         *p++ = (char)('0' + v / 10 % 10);
@@ -802,6 +806,13 @@ static void drawPause(void) {
     }
     if (!pause_can_save) {
         pico8Centred("not enough free ram to save", PAUSE_NOTE_Y, SPLASH_COLOUR);
+    } else if (edit_count) {
+        char text[TEXT_MAX];
+        char *p = putStr(text, "edits: ");
+        p = putUInt(p, edit_count);
+        p = putStr(p, " / ");
+        putUInt(p, EDIT_MAX);
+        pico8Centred(text, PAUSE_NOTE_Y, TEXT_COLOUR);
     }
 }
 

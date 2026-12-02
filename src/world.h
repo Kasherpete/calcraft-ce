@@ -23,6 +23,11 @@
 #include <stddef.h>
 
 #define WORLD_MAGIC      "VXWD"    // the first bytes of a world AppVar (any name): worldScan
+// A world may end with the edit log (edit.h): its entries (edit_t, 5 bytes each), their number
+// (2 bytes), then EDIT_MAGIC. The chunk records end before it. A file without it has no edits (a
+// version 3 file from make_world.py); older builds of the game read past it
+#define EDIT_MAGIC       "VXED"
+#define EDIT_FOOTER      6         // the number and the magic
 #define WORLD_LIST_MAX   16        // worlds worldScan lists (the rest are left out)
 #define WORLD_VERSION    3
 #define WORLD_NAME_LEN   16        // name bytes, NUL terminated
@@ -106,8 +111,9 @@ void worldScan(void);
 // the world_list index of the AppVar, WORLD_NONE if it is not listed
 uint8_t worldFind(const char *appvar);
 // Opens the AppVar, checks the header and the checksum, and checks that every chunk lies inside
-// the file and every voxel is in range (so the engine needs no checks later). Then it replaces the
-// open world (closed unsaved). On an error the open world stays as it was. WORLD_OK or an error
+// the file and every voxel and edit log entry is in range (so the engine needs no checks later).
+// Then it replaces the open world (closed unsaved) and its edit log (editLoad). On an error the
+// open world stays as it was. WORLD_OK or an error
 uint8_t worldOpen(const char *appvar);
 // worldOpen of world_list[i], setting world_current
 uint8_t worldSelect(uint8_t i);
@@ -125,12 +131,16 @@ const world_voxel_t *worldChunk(int24_t cx, int24_t cz, uint8_t *count, uint8_t 
 // a large world may not fit: then they do nothing rather than let the OS stop the program with
 // ERR:MEMORY. worldCanSave: whether the open world can be saved now; *need gets the free RAM that
 // takes (0 if the world is in RAM already) and *avail the free RAM (either may be NULL)
+// The edit log (edit.h) makes the file larger by 5 bytes an entry: that RAM too (and the file
+// must stay within WORLD_SIZE_MAX, the most an AppVar holds)
 #define WORLD_RAM_MARGIN 256
+#define WORLD_SIZE_MAX   65505
 uint8_t worldCanSave(uint24_t *need, uint24_t *avail);
 // "Save & Quit": the position worldClose(1) stores in the header (playerSave in player.c)
 void worldSetPlayer(int16_t x, int16_t z, int8_t feet, uint8_t yaw);
 // Closes the world. With save, first stores the current date and time as last played (and the
-// position of worldSetPlayer, if it was called) and updates the checksum (only for a world that was played, not one only seen behind the title). An archived world is moved to RAM for that and archived again, which needs free RAM the size of
+// position of worldSetPlayer, if it was called) and the edit log (in place of the file's: the
+// AppVar is resized), and updates the checksum (only for a world that was played, not one only seen behind the title). An archived world is moved to RAM for that and archived again, which needs free RAM the size of
 // the world (otherwise nothing is saved and it returns 0). Call it after gfx_End(): archiving may run a
 // garbage collection, which shows its own screen. Returns 0 if the date could not be saved
 uint8_t worldClose(uint8_t save);

@@ -104,6 +104,8 @@ typedef struct {
     uint8_t mixed;                   // the runs are not all after the voxels (sorted with runs)
     uint8_t mode;                    // the order it is sorted in: runs, or WORLD_RUNS_NONE (plain,
                                      // runs off: farther, too tall, or runs_enabled is 0)
+    uint8_t edited;                  // has entries of the edit log (edit.h): runs off, its exposed
+                                     // faces computed at runtime
     int8_t  rec[CHUNK_MAX][5];       // {x, Y, z, material, exposed FACE_*}, or runs (above)
 } chunk_t;
 

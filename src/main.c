@@ -1,7 +1,7 @@
 // Voxel engine demo: a title screen (settings, a world list), then walk around the chosen world
-// (world.h: any AppVar starting with WORLD_MAGIC). [clear] opens the pause menu (title.h), which
-// resumes or quits, with or without saving the position. With no world at startup the title
-// says where to get one, over a black screen.
+// (world.h: any AppVar starting with WORLD_MAGIC), placing and breaking blocks (edit.h). [clear]
+// opens the pause menu (title.h), which resumes or quits, with or without saving the position and
+// the edits. With no world at startup the title says where to get one, over a black screen.
 //
 // A frame: move the player, set up the camera, load chunks that came into view, project and
 // rasterize the scene (before the wait: none of it touches a frame buffer, so it overlaps the LCD
@@ -13,7 +13,9 @@
 #include "camera.h"
 #include "chunks.h"
 #include "colours.h"
+#include "crosshair.h"
 #include "display.h"
+#include "edit.h"
 #include "fill.h"
 #include "hud.h"
 #include "player.h"
@@ -52,7 +54,7 @@ int main(void) {
     playerSpawn();              // the title screen first, from the spawn; [play] spawns again
     uint8_t title = 1;
     uint8_t paused = 0;         // the pause menu over the frozen world
-    uint8_t save = 0;           // Save & Quit: the date and the position are saved at exit
+    uint8_t save = 0;           // Save & Quit: the date, the position and the edit log are saved at exit
     uint8_t clear_last = 0;     // [clear] was down last frame (a held one pauses once)
 
     hudInit();
@@ -65,6 +67,7 @@ int main(void) {
         setupCamera();
         windowFollow();
     }
+    crosshairInit();            // hidden until the game starts
     displayProgress(LOADING_FULL);
 
     // FPS calculation
@@ -110,6 +113,7 @@ int main(void) {
             if (choice == TITLE_RESUME) {
                 paused = 0;
                 clear_last = kb_Data[6] & kb_Clear;     // [clear] resumed: not a pause again
+                editResume();
             }
             if (choice == TITLE_PLAY) {
                 // another world than the one behind the title: the loading screen while it is
@@ -143,6 +147,7 @@ int main(void) {
                 playerSpawn();
                 title = 0;
                 clear_last = kb_Data[6] & kb_Clear;
+                editResume();
             }
         } else {
             const uint8_t clear = kb_Data[6] & kb_Clear;
@@ -151,10 +156,12 @@ int main(void) {
                 titlePause(worldCanSave(NULL, NULL));
             } else {
                 playerUpdate(dt);
+                editUpdate(dt);         // before projectScene: it may change chunks
             }
             clear_last = clear;
         }
         const uint8_t menu = title || paused;
+        crosshairShow(!menu);
         if (world) {
             setupCamera();
             windowFollow();
@@ -169,6 +176,8 @@ int main(void) {
         }
         if (menu) {
             titlePoll();
+        } else {
+            editPoll();
         }
 
         // idle time, so it is left out of the frame time
@@ -177,6 +186,8 @@ int main(void) {
         wait_cycles = CYCLES() - wait_cycles;
         if (menu) {
             titlePoll();
+        } else {
+            editPoll();
         }
 
         // copy the drawn rows to the rows below (all of them under the menu text), and show the frame
@@ -210,10 +221,11 @@ int main(void) {
         frame_cycles = CYCLES() - frame_start - wait_cycles;
     }
 
-    // The world's last played date and the player's position last (only on Save & Quit): archiving
+    // The world's last played date, the player's position and the edit log last (only on Save & Quit): archiving
     // it may show the OS garbage collection screen, and it needs free RAM, so a scratch AppVar (the
     // bench's, or an older version's) goes first
     kb_SetMode(kb_mode);
+    crosshairEnd();
     gfx_End();
     windowFree();
     if (!worldClose(save) && save) {

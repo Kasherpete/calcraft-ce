@@ -1,0 +1,60 @@
+// Placing and breaking blocks, and the edit log that keeps the changes.
+//
+// The log: one entry per cell whose content differs from the world file (a material, or
+// EDIT_AIR for a voxel removed), sorted by editKey, at most EDIT_MAX. Saved with the world (world.c
+// appends it to the AppVar, Save & Quit) and read back by worldOpen; the chunk records the file
+// holds never change. A chunk loaded into the window gets its entries applied (editApplyChunk), so
+// edits outlive the chunk leaving the window. A chunk with edits loses its runs (it is drawn voxel
+// by voxel) and has its exposed faces computed at runtime (computeExposure).
+//
+// Keys (in game; kb_Data[1], the row under the screen, which playerUpdate also reads):
+//   [y=]       break the block under the crosshair
+//   [window]   place a block of the selected material against the face the crosshair points at
+//   [zoom]     crosshair up      [trace]  crosshair down   (there is no pitch: the crosshair moves)
+//   [graph]    next material
+// Place and break act on the press and repeat while held. A refused edit (nothing in reach, in the
+// player's way, the chunk full, the log full) shows an X for a moment.
+#ifndef EDIT_H
+#define EDIT_H
+
+#include <stdint.h>
+
+#include "chunks.h"
+
+#define EDIT_MAX     1024        // log entries: 5 KB of bss
+#define EDIT_AIR     0xff        // edit_t.mat: no voxel
+#define EDIT_REACH   5           // cells, horizontally
+
+// one cell. The same 5 bytes in the file (world.c, make_world.py)
+typedef struct {
+    uint16_t chunk;              // cz * size_x + cx
+    uint8_t  xz;                 // x + 8 z within the chunk
+    int8_t   y;                  // cell
+    uint8_t  mat;                // material, or EDIT_AIR
+} edit_t;
+
+extern edit_t   edits[EDIT_MAX];
+extern uint24_t edit_count;
+
+// the order of the log (strictly increasing, no two entries for a cell)
+static inline uint32_t editKey(const edit_t *e) {
+    return (uint32_t)e->chunk << 16 | (uint24_t)e->xz << 8 | (uint8_t)(e->y ^ 0x80);
+}
+
+// worldOpen: the log of the world just opened (n entries the file holds, checked), or none
+void editLoad(const edit_t *e, uint24_t n);
+
+// loadChunk: applies the log to chunk ch, just copied from the file (sets ch->edited). Its
+// exposed faces are left to the caller (computeExposure, once its neighbours are loaded)
+void editApplyChunk(chunk_t *ch);
+
+// before playing (and when the game resumes): keys held now do not count as pressed, the
+// crosshair is at the horizon
+void editResume(void);
+
+// in game, after playerUpdate and before projectScene: the keys, the crosshair, and the edits
+void editUpdate(uint24_t dt);
+// in game, a few times a frame (as titlePoll): a key tapped for less than a frame still counts
+void editPoll(void);
+
+#endif

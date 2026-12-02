@@ -21,7 +21,10 @@ extern int32_t  player_x, player_y, player_z;   // the eye
 
 // The cell and the fraction (1/65536 units) of a 16.16 fixed point coordinate held in memory (a
 // variable, not an expression): 16-bit loads of its halves. v >> 16 would be a library shift.
-// (volatile: otherwise clang turns the load back into the shift when it holds v in registers)
+// (volatile: otherwise clang turns the load back into the shift when it holds v in registers).
+// Reading an int32_t through int16_t breaks C's strict aliasing rule: on a local copy clang (at
+// -Os/-Oz, and so in minsize code) dropped the copy and kept the loads (stack garbage). Only on
+// globals, which it cannot drop (bugreports/strict-aliasing-cell-of.md)
 #define CELL_OF(v)  ((int24_t)((const volatile int16_t *)&(v))[1])
 #define FRAC_OF(v)  ((uint24_t)((const volatile uint16_t *)&(v))[0])
 extern uint24_t player_yaw;
@@ -31,6 +34,8 @@ extern uint24_t player_yaw;
 void playerSpawn(void);
 // "Save & Quit": hands the player's cell and yaw to worldSetPlayer, for worldClose(1)
 void playerSave(void);
+// whether the body overlaps cell (x, y, z) (placing a block there would trap the player)
+uint8_t playerInCell(int24_t x, int24_t y, int24_t z);
 
 // Reads the keys and moves the player for dt clock ticks (CLOCKS_PER_SEC per second). Controls:
 // arrows walk and turn, [mode]/[del] strafe, [2nd] jump, [alpha] crouch

@@ -6,6 +6,7 @@
 #include "camera.h"
 #include "collide.h"
 #include "display.h"
+#include "edit.h"
 #include "hud.h"
 
 // chunk (cx, cz) lives in slot (cx mod 7) * 7 + (cz mod 7). The first CHUNKS_BSS slots are in
@@ -185,6 +186,10 @@ static void loadChunk(chunk_t *ch, int24_t cx, int24_t cz) {
     }
     ch->nruns = r;
     ch->mixed = 0;
+    ch->edited = 0;
+    if (edit_count) {
+        editApplyChunk(ch);     // (no call without edits: chunk loads are ~5% faster)
+    }
 }
 
 
@@ -367,8 +372,53 @@ static uint8_t modWindow(int24_t v) {
     return (uint8_t)(m < 0 ? m + WINDOW : m);
 }
 
+// whether flag is set for a window neighbour of w (fresh[], or win[]->edited with fresh NULL)
+__attribute__((minsize)) static uint8_t neighbourSet(uint8_t w, const uint8_t *fresh) {
+    const uint8_t wx = w % WINDOW;
+    uint8_t nb[4], k = 0;
+    if (wx > 0) {
+        nb[k++] = w - 1;
+    }
+    if (wx < WINDOW - 1) {
+        nb[k++] = w + 1;
+    }
+    if (w >= WINDOW) {
+        nb[k++] = w - WINDOW;
+    }
+    if (w < WINDOW_N - WINDOW) {
+        nb[k++] = w + WINDOW;
+    }
+    while (k--) {
+        if (fresh ? fresh[nb[k]] : win[nb[k]]->edited) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// After loading chunks: the exposed faces the file gives are wrong next to edits. Computed again
+// for a chunk just loaded that has edits or an edited neighbour, and for an edited chunk with a
+// neighbour just loaded (its faces towards it were computed with that neighbour outside the
+// window, as empty). All loaded first: computeExposure reads the neighbours' records
+__attribute__((minsize, noinline)) static void exposeEdited(const uint8_t *fresh) {
+    for (uint8_t w = 0; w < WINDOW_N; w++) {
+        uint8_t need = 0;
+        if (fresh[w]) {
+            if (win[w]->edited || neighbourSet(w, NULL)) {
+                need = 1;
+            }
+        } else if (win[w]->edited && neighbourSet(w, fresh)) {
+            need = 1;
+        }
+        if (need) {
+            computeExposure(w);
+        }
+    }
+}
+
 static void updateWindow(int24_t cx, int24_t cz) {
     PROF(const uint24_t t = CYCLES();)
+    uint8_t fresh[WINDOW_N];        // window positions loaded now
     uint8_t w = 0;
     const uint8_t mx0 = modWindow(cx - WINDOW_HALF);
     uint8_t mz = modWindow(cz - WINDOW_HALF);
@@ -380,8 +430,10 @@ static void updateWindow(int24_t cx, int24_t cz) {
                 mx = 0;
             }
             win[w] = ch;
+            fresh[w] = 0;
             if (ch->cx != cx + dx || ch->cz != cz + dz) {
                 loadChunk(ch, cx + dx, cz + dz);
+                fresh[w] = 1;
             }
         }
         if (++mz == WINDOW) {
@@ -390,6 +442,9 @@ static void updateWindow(int24_t cx, int24_t cz) {
     }
     win_cx = cx;
     win_cz = cz;
+    if (edit_count) {
+        exposeEdited(fresh);
+    }
     collideInvalidate();
     PROF(prof_load_cycles += CYCLES() - t; prof_loads++;)
 }

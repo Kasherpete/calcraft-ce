@@ -57,6 +57,19 @@ File format (all little endian, src/world.h has the same as C structs):
 
 A chunk is a column: 8 x 8 cells, any height, at most 255 records, its voxels first, then its runs.
 
+  edit log (optional, written by the game's Save & Quit; this script writes none): the blocks
+  placed and broken, one entry per cell that differs from the records above, at the very end
+    entries, 5 bytes each, sorted by (chunk, x + 8 z, y) with y compared as y + 128, no two alike
+      0   2  chunk index (cz * size_x + cx)
+      2   1  x + 8 z within the chunk
+      3   1  y cell (int8, -96 .. 95)
+      4   1  material (0 .. 15), or 255: no voxel (one of the records removed)
+    then 2  number of entries (at most 1024)
+    then 4  "VXED"
+  The chunk records end before it, maybe with padding between (a later, shorter log is written
+  over the old one, at the end: the file never shrinks). The CRC covers it. A chunk with entries
+  loses its runs in the game, and its faces are computed there.
+
 Runs: in each chunk the coplanar exposed side faces of one orientation (the one that saves the most
 faces) are merged along the horizontal into runs of up to 8 faces of one material, one cell tall.
 Rows of fewer than 3 faces stay faces (a run costs about what 2 save). A voxel any of whose faces of

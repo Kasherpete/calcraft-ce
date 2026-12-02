@@ -7,6 +7,7 @@
 #include <sys/timers.h>
 
 #include "display.h"
+#include "edit.h"
 #include "engine.h"
 #include "world.h"
 
@@ -31,6 +32,8 @@ _Static_assert(sizeof(world_chunk_t) == 4 && sizeof(world_voxel_t) == 4, "world 
 const world_header_t *world = NULL;
 static uint8_t  handle = 0;
 static uint16_t world_size;            // bytes
+static uint16_t world_base;            // the end of the chunk records: any padding and the edit log
+                                       // follow (world.h)
 
 world_entry_t world_list[WORLD_LIST_MAX];
 uint8_t world_count = 0;
@@ -70,7 +73,7 @@ uint32_t crc32(uint32_t crc, const void *data, size_t len) {
 // chunk-local x and z keep the painter order and the grid indices valid, y bounds the sort keys, a
 // run is at most RUN_MAX long (project.S has room for that many) and of its chunk's orientation (or
 // the painter order would be wrong for it)
-static uint8_t worldCheck(const uint8_t *data, uint24_t size) {
+static uint8_t worldCheck(const uint8_t *data, uint24_t size, uint24_t *end) {
     const world_header_t *h = (const world_header_t *)data;
     if (h->size_x == 0 || h->size_z == 0) {
         return WORLD_BAD_DATA;
@@ -84,12 +87,17 @@ static uint8_t worldCheck(const uint8_t *data, uint24_t size) {
         return WORLD_BAD_DATA;
     }
     const world_chunk_t *c = (const world_chunk_t *)(data + sizeof(world_header_t));
+    *end = index_end;
     for (uint24_t i = 0; i < chunks; i++, c++) {
         if (c->offset < index_end) {
             return WORLD_BAD_DATA;
         }
-        if ((uint24_t)c->offset + c->count * sizeof(world_voxel_t) > size) {
+        const uint24_t chunk_end = (uint24_t)c->offset + c->count * sizeof(world_voxel_t);
+        if (chunk_end > size) {
             return WORLD_BAD_DATA;
+        }
+        if (chunk_end > *end) {
+            *end = chunk_end;
         }
         if (c->runs > WORLD_RUNS_Z) {
             return WORLD_BAD_DATA;
@@ -152,6 +160,68 @@ static uint8_t worldCheck(const uint8_t *data, uint24_t size) {
         }
     }
     return WORLD_OK;
+}
+
+// The edit log at the end of the file, if any (world.h): *base gets where its entries start (size
+// without one), *n their number
+static uint8_t editFind(const uint8_t *data, uint24_t size, uint24_t *base, uint24_t *n) {
+    *base = size;
+    *n = 0;
+    if (size < sizeof(world_header_t) + EDIT_FOOTER || memcmp(data + size - 4, EDIT_MAGIC, 4) != 0) {
+        return WORLD_OK;
+    }
+    const uint24_t count = data[size - EDIT_FOOTER] | (uint24_t)data[size - EDIT_FOOTER + 1] << 8;
+    if (count > EDIT_MAX) {
+        return WORLD_BAD_DATA;
+    }
+    const uint24_t bytes = count * sizeof(edit_t) + EDIT_FOOTER;
+    if (bytes > size - sizeof(world_header_t)) {
+        return WORLD_BAD_DATA;
+    }
+    *base = size - bytes;
+    *n = count;
+    return WORLD_OK;
+}
+
+// every entry in range and in order (editApplyChunk and editSet rely on it)
+static uint8_t editCheck(const world_header_t *h, const edit_t *e, uint24_t n) {
+    const uint24_t chunks = (uint24_t)h->size_x * h->size_z;
+    uint32_t last = 0;
+    for (uint24_t i = 0; i < n; i++, e++) {
+        // ifs, not a combined test: see the compiler bug in CLAUDE.md
+        if (e->chunk >= chunks) {
+            return WORLD_BAD_DATA;
+        }
+        if (e->xz >= CHUNK_SIZE * CHUNK_SIZE) {
+            return WORLD_BAD_DATA;
+        }
+        if (e->y < WORLD_Y_MIN) {
+            return WORLD_BAD_DATA;
+        }
+        if (e->y > WORLD_Y_MAX) {
+            return WORLD_BAD_DATA;
+        }
+        if (e->mat >= MAT_COUNT && e->mat != EDIT_AIR) {
+            return WORLD_BAD_DATA;
+        }
+        const uint32_t key = editKey(e);
+        if (i > 0 && key <= last) {
+            return WORLD_BAD_DATA;
+        }
+        last = key;
+    }
+    return WORLD_OK;
+}
+
+// The file's size once the current edit log is saved. It never shrinks: a shorter log than the
+// room after the chunk records leaves padding before it (ti_Resize would cut bytes off the start
+// of the data, not the end: measured in CEmu with fileioc of CEdev v15)
+static uint24_t editBytes(void) {
+    return edit_count ? edit_count * sizeof(edit_t) + EDIT_FOOTER : 0;
+}
+static uint24_t savedSize(void) {
+    const uint24_t size = world_base + editBytes();
+    return size > world_size ? size : world_size;
 }
 
 // a before b: played later (never played, year 0, sorts last)
@@ -218,6 +288,7 @@ uint8_t worldOpen(const char *appvar) {
     const uint8_t *data = ti_GetDataPtr(h_new);
     const world_header_t *h = (const world_header_t *)data;
     uint8_t err = WORLD_OK;
+    uint24_t base = size, edits_n = 0, records_end = size;
     if (size < sizeof(world_header_t)) {
         err = WORLD_BAD_HEADER;
     } else if (memcmp(h->magic, WORLD_MAGIC, 4) != 0) {
@@ -237,7 +308,14 @@ uint8_t worldOpen(const char *appvar) {
         if (crc != h->crc) {
             err = WORLD_BAD_CRC;
         } else {
-            err = worldCheck(data, size);
+            // the chunks end before the edit log
+            err = editFind(data, size, &base, &edits_n);
+            if (err == WORLD_OK) {
+                err = worldCheck(data, base, &records_end);
+            }
+            if (err == WORLD_OK) {
+                err = editCheck(h, (const edit_t *)(data + base), edits_n);
+            }
             displayProgress(LOADING_CHECK);
         }
     }
@@ -249,7 +327,9 @@ uint8_t worldOpen(const char *appvar) {
     strncpy(open_appvar, appvar, sizeof open_appvar - 1);
     handle = h_new;
     world_size = size;
+    world_base = records_end;
     world = h;
+    editLoad((const edit_t *)(data + base), edits_n);
     return WORLD_OK;
 }
 
@@ -319,10 +399,19 @@ static uint8_t roomFor(uint24_t bytes) {
     return freeRam() >= bytes + WORLD_RAM_MARGIN;
 }
 
+// the free RAM saving needs: an archived world is moved to RAM, and the edit log may make it larger
+static uint24_t saveNeeds(uint8_t archived) {
+    const uint24_t size = savedSize();
+    if (archived) {
+        return (size > world_size ? size : world_size) + WORLD_RAM_MARGIN;
+    }
+    return size > world_size ? size - world_size + WORLD_RAM_MARGIN : 0;
+}
+
 uint8_t worldCanSave(uint24_t *need, uint24_t *avail) {
     uint24_t n = 0;
-    if (handle && ti_IsArchived(handle)) {
-        n = world_size + WORLD_RAM_MARGIN;
+    if (handle) {
+        n = saveNeeds(ti_IsArchived(handle));
     }
     const uint24_t f = freeRam();
     if (need) {
@@ -331,7 +420,7 @@ uint8_t worldCanSave(uint24_t *need, uint24_t *avail) {
     if (avail) {
         *avail = f;
     }
-    return f >= n;
+    return f >= n && savedSize() <= WORLD_SIZE_MAX;
 }
 
 static uint8_t player_set = 0;
@@ -347,19 +436,56 @@ void worldSetPlayer(int16_t x, int16_t z, int8_t feet, uint8_t yaw) {
     player_set = 1;
 }
 
+static void addPending(const char *appvar);
+
 uint8_t worldClose(uint8_t save) {
     if (!handle) {
         return 0;
     }
     uint8_t saved = 0;
     const int archived = ti_IsArchived(handle);
+    const uint24_t new_size = savedSize();
     world = NULL;   // the AppVar may move from here on
     world_current = WORLD_NONE;
-    if (save && archived && !roomFor(world_size)) {
+    if (save && (freeRam() < saveNeeds(archived) || new_size > WORLD_SIZE_MAX)) {
         save = 0;           // ti_SetArchiveStatus would end the program with ERR:MEMORY
     }
-    if (save && (!archived || ti_SetArchiveStatus(false, handle))) {
+    if (save && archived && !ti_SetArchiveStatus(false, handle)) {
+        save = 0;
+    }
+    if (save) {
+        // writable now (in RAM): the handle again, in read/write mode
+        ti_Close(handle);
+        handle = ti_Open(open_appvar, "r+");
+        save = handle != 0;
+        if (!save && archived) {
+            addPending(open_appvar);    // archived again by worldArchivePending
+        }
+    }
+    if (save) {
+        // The edit log replaces the one the file had, at the end: written over it, or (longer)
+        // from the end of the chunk records with ti_Write, which grows the file at its end. A
+        // shorter one leaves zeros before it. If a write fails, the file has no log
+        const uint24_t room = world_size - world_base, bytes = editBytes();
+        uint8_t footer[EDIT_FOOTER] = {(uint8_t)edit_count, (uint8_t)(edit_count >> 8)};
+        memcpy(footer + 2, EDIT_MAGIC, 4);
+        uint8_t ok = 1;
+        if (bytes > room) {
+            ti_Seek(world_base, SEEK_SET, handle);
+            ok = ti_Write(edits, sizeof(edit_t), edit_count, handle) == edit_count &&
+                 ti_Write(footer, EDIT_FOOTER, 1, handle) == 1;
+        } else if (room >= EDIT_FOOTER) {
+            // over the old log (and its padding): edit_count entries, maybe none, at the end
+            ti_Rewind(handle);
+            uint8_t *p = (uint8_t *)ti_GetDataPtr(handle) + world_base;
+            const uint24_t pad = room - EDIT_FOOTER - edit_count * sizeof(edit_t);
+            memset(p, 0, pad);
+            memcpy(p + pad, edits, edit_count * sizeof(edit_t));
+            memcpy(p + room - EDIT_FOOTER, footer, EDIT_FOOTER);
+        }
+        ti_Rewind(handle);  // ti_GetDataPtr points at the current offset
         uint8_t *data = ti_GetDataPtr(handle);
+        const uint24_t size = ti_GetSize(handle);
         world_header_t *h = (world_header_t *)data;
         uint8_t day, month, seconds, minutes, hours;
         uint16_t year;
@@ -378,8 +504,8 @@ uint8_t worldClose(uint8_t save) {
             h->saved_feet = player_feet;
             h->saved_yaw = player_step;
         }
-        h->crc = crc32(0, data + CRC_START, world_size - CRC_START);
-        saved = 1;
+        h->crc = crc32(0, data + CRC_START, size - CRC_START);
+        saved = ok;
         if (archived) {
             ti_SetArchiveStatus(true, handle);
         }
