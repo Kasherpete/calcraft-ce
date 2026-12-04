@@ -199,6 +199,16 @@ static void chunkRange(chunk_t *ch) {
     ch->sorted = 0;
 }
 
+uint8_t editChunkHas(int24_t cx, int24_t cz) {
+    const int24_t c = chunkIndex(cx, cz);
+    if (c < 0) {
+        return 0;
+    }
+    const edit_t first = {(uint16_t)c, 0, -128, 0};
+    const uint24_t i = lowerBound(editKey(&first));
+    return i < edit_count && edits[i].chunk == (uint16_t)c;
+}
+
 void editApplyChunk(chunk_t *ch) {
     if (edit_count == 0) {
         return;                 // (the usual case: no multiply)

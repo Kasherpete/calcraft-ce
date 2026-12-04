@@ -219,8 +219,8 @@ _Static_assert(OCC_ROW + 1 + OCC_LAYERS * OCC_LAYER <= DBL_BUF2 - DBL_BUF1, "the
 // Read by chunk.S
 uint8_t *occ_layer[OCC_LAYERS];
 
-static void initOccupancy(void) {
-    uint8_t *p = OCC + OCC_ROW + 1;
+static void initOccupancy(uint8_t *base) {
+    uint8_t *p = base + OCC_ROW + 1;
     for (uint8_t i = 0; i < OCC_LAYERS; i++) {
         occ_layer[i] = p;
         p += OCC_LAYER;
@@ -293,6 +293,31 @@ void computeExposure(uint8_t w) {
 }
 
 
+// ---- merging (Save & Quit: worldMerge) ----
+
+// The occupancy grid in DBL_BUF2 instead (worldMerge builds the new file from BUFFER_2 on, over
+// DBL_BUF1): its chunk slots are not used from here on. The window is gone (windowInit to use it)
+void chunkMergeBegin(void) {
+    _Static_assert(DBL_BUF2 + OCC_ROW + 1 + OCC_LAYERS * OCC_LAYER <= DBL_BUF2_END, "the occupancy grid must fit DBL_BUF2");
+    initOccupancy((uint8_t *)DBL_BUF2);
+}
+
+// chunk (cx, cz) with the edit log applied and its exposed faces computed again from its four
+// neighbours (also with the log applied), in the bss slots 0 .. 4 as window positions 24 (the
+// centre) and its neighbours. Its runs have no faces (computeExposure): leave them out
+const chunk_t *chunkMerged(int24_t cx, int24_t cz) {
+    static const int8_t dx[5] = {0, -1, 1, 0, 0}, dz[5] = {0, 0, 0, -1, 1};
+    static const uint8_t pos[5] = {24, 23, 25, 24 - WINDOW, 24 + WINDOW};
+    _Static_assert(WINDOW_N / 2 == 24 && CHUNKS_BSS >= 5, "the centre and its neighbours, in bss");
+    for (uint8_t i = 0; i < 5; i++) {
+        win[pos[i]] = slot[i];
+        loadChunk(slot[i], cx + dx[i], cz + dz[i]);
+    }
+    computeExposure(24);
+    return slot[0];
+}
+
+
 // ---- the window ----
 
 #define SCRATCH_SLOTS (WINDOW_N - CHUNKS_BSS - CHUNKS_VRAM)
@@ -348,7 +373,7 @@ void windowFree(void) {
 
 void windowInit(void) {
     initGridDist();
-    initOccupancy();
+    initOccupancy(OCC);
 
     // visit_order: the window positions by Manhattan distance from the centre
     uint8_t k = 0;

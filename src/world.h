@@ -129,13 +129,22 @@ const world_voxel_t *worldChunk(int24_t cx, int24_t cz, uint8_t *count, uint8_t 
 // Saving (worldClose(1)) and renaming move an archived world to RAM, which needs its size in free
 // RAM (plus WORLD_RAM_MARGIN for the OS). The game itself takes most of the RAM while it runs, so
 // a large world may not fit: then they do nothing rather than let the OS stop the program with
-// ERR:MEMORY. worldCanSave: whether the open world can be saved now; *need gets the free RAM that
-// takes (0 if the world is in RAM already) and *avail the free RAM (either may be NULL)
-// The edit log (edit.h) makes the file larger by 5 bytes an entry: that RAM too (and the file
-// must stay within WORLD_SIZE_MAX, the most an AppVar holds)
+// ERR:MEMORY. worldCanSave: whether the open world can be saved with an edit log of edits entries
+// (edit_count: now; EDIT_MAX: whatever is done before saving); *need gets the free RAM that takes
+// and *avail the free RAM (either may be NULL). With edits, worldMerge writes a new file in RAM
+// (up to 4 bytes larger per entry); without, an archived world is moved to RAM (0 if it is in
+// RAM already). The file must stay within WORLD_SIZE_MAX, the most an AppVar holds
 #define WORLD_RAM_MARGIN 256
 #define WORLD_SIZE_MAX   65505
-uint8_t worldCanSave(uint24_t *need, uint24_t *avail);
+uint8_t worldCanSave(uint24_t *need, uint24_t *avail, uint24_t edits);
+// Save & Quit, after the last frame and before gfx_End (it builds the new file in VRAM; the last
+// frame stays on screen): the edit log merged into the chunk records. Every chunk with entries,
+// or next to one, gets its records with the log applied and its exposed faces computed again
+// (without runs); the rest are copied. The new file replaces the AppVar (archived again by
+// worldArchivePending if it was) and the log is emptied, so worldClose(1) then saves no log.
+// 1 if merged; 0 (nothing changed, the log saved by worldClose as before) without a log, or
+// without the RAM or room for the new file. The chunk window is unusable after it
+uint8_t worldMerge(void);
 // "Save & Quit": the position worldClose(1) stores in the header (playerSave in player.c)
 void worldSetPlayer(int16_t x, int16_t z, int8_t feet, uint8_t yaw);
 // Closes the world. With save, first stores the current date and time as last played (and the

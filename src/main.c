@@ -136,7 +136,7 @@ int main(void) {
                     // saved. Say so first (from its spawn behind the notice), then play it anyway
                     uint24_t need, avail;
                     playerSpawn();
-                    if (worldCanSave(&need, &avail)) {
+                    if (worldCanSave(&need, &avail, EDIT_MAX)) {
                         start = 1;
                     } else {
                         titleLowMemory(need, avail);
@@ -153,7 +153,7 @@ int main(void) {
             const uint8_t clear = kb_Data[6] & kb_Clear;
             if (clear && !clear_last) {
                 paused = 1;
-                titlePause(worldCanSave(NULL, NULL));
+                titlePause(worldCanSave(NULL, NULL, edit_count));
             } else {
                 playerUpdate(dt);
                 editUpdate(dt);         // before projectScene: it may change chunks
@@ -227,6 +227,9 @@ int main(void) {
     // it may show the OS garbage collection screen, and it needs free RAM, so a scratch AppVar (the
     // bench's, or an older version's) goes first
     kb_SetMode(kb_mode);
+    if (save) {
+        worldMerge();           // before gfx_End: it builds the file in VRAM
+    }
     crosshairEnd();
     gfx_End();
     windowFree();

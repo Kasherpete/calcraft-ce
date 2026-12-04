@@ -6,6 +6,7 @@
 #include <sys/rtc.h>
 #include <sys/timers.h>
 
+#include "chunks.h"
 #include "display.h"
 #include "edit.h"
 #include "engine.h"
@@ -408,10 +409,22 @@ static uint24_t saveNeeds(uint8_t archived) {
     return size > world_size ? size - world_size + WORLD_RAM_MARGIN : 0;
 }
 
-uint8_t worldCanSave(uint24_t *need, uint24_t *avail) {
-    uint24_t n = 0;
+// The most the file can be after worldMerge with a log of edits entries: each adds at most one
+// record (runs are only taken out)
+static uint24_t mergedSize(uint24_t edits) {
+    return world_base + edits * sizeof(world_voxel_t);
+}
+
+uint8_t worldCanSave(uint24_t *need, uint24_t *avail, uint24_t edits) {
+    uint24_t n = 0, size = 0;
     if (handle) {
-        n = saveNeeds(ti_IsArchived(handle));
+        if (edits) {
+            size = mergedSize(edits);       // worldMerge: the new file in RAM
+            n = size + WORLD_RAM_MARGIN;
+        } else {
+            size = savedSize();
+            n = saveNeeds(ti_IsArchived(handle));
+        }
     }
     const uint24_t f = freeRam();
     if (need) {
@@ -420,7 +433,7 @@ uint8_t worldCanSave(uint24_t *need, uint24_t *avail) {
     if (avail) {
         *avail = f;
     }
-    return f >= n && savedSize() <= WORLD_SIZE_MAX;
+    return f >= n && size <= WORLD_SIZE_MAX;
 }
 
 static uint8_t player_set = 0;
@@ -437,6 +450,7 @@ void worldSetPlayer(int16_t x, int16_t z, int8_t feet, uint8_t yaw) {
 }
 
 static void addPending(const char *appvar);
+static void detach(void);
 
 uint8_t worldClose(uint8_t save) {
     if (!handle) {
@@ -514,6 +528,119 @@ uint8_t worldClose(uint8_t save) {
     handle = 0;
     open_appvar[0] = '\0';
     return saved;
+}
+
+
+// ---- merging the edit log (Save & Quit) ----
+// The new file is built in VRAM from BUFFER_2 on (the last frame is moved to BUFFER_1 and stays on
+// screen), then written to a new AppVar, which replaces the world's. The old file is only read
+// until then, so a failure at any step leaves it as it was (and worldClose saves the log instead)
+
+#define MERGE_TMP  "VXMERGE"
+#define MERGE_OUT  ((uint8_t *)BUFFER_2)
+_Static_assert(BUFFER_2 + WORLD_SIZE_MAX <= DBL_BUF2, "the merged file must end before DBL_BUF2 (chunkMergeBegin)");
+
+// the merged file in MERGE_OUT: its size, or 0 if it would not fit an AppVar
+static uint24_t mergeBuild(void) {
+    uint8_t *const out = MERGE_OUT;
+    const uint8_t sx = world->size_x, sz = world->size_z;
+    memcpy(out, world, sizeof(world_header_t));
+    world_chunk_t *c = (world_chunk_t *)(out + sizeof(world_header_t));
+    uint24_t size = sizeof(world_header_t) + (uint24_t)sx * sz * sizeof(world_chunk_t);
+    for (uint8_t cz = 0; cz < sz; cz++) {
+        for (uint8_t cx = 0; cx < sx; cx++, c++) {
+            uint8_t n, runs;
+            const world_voxel_t *v = worldChunk(cx, cz, &n, &runs);
+            // a chunk's faces depend on its 4 neighbours: those of an edited one are recomputed
+            uint8_t dirty = editChunkHas(cx, cz);
+            if (!dirty) {
+                dirty = editChunkHas(cx - 1, cz);
+            }
+            if (!dirty) {
+                dirty = editChunkHas(cx + 1, cz);
+            }
+            if (!dirty) {
+                dirty = editChunkHas(cx, cz - 1);
+            }
+            if (!dirty) {
+                dirty = editChunkHas(cx, cz + 1);
+            }
+            if (!dirty) {
+                if (size + n * sizeof(world_voxel_t) > WORLD_SIZE_MAX) {
+                    return 0;
+                }
+                memcpy(out + size, v, n * sizeof(world_voxel_t));
+            } else {
+                // its voxels as file records, without runs (make_world.py may merge them again)
+                const chunk_t *ch = chunkMerged(cx, cz);
+                world_voxel_t *o = (world_voxel_t *)(out + size);
+                n = 0;
+                runs = WORLD_RUNS_NONE;
+                for (uint8_t i = 0; i < ch->n; i++) {
+                    const int8_t *r = ch->rec[i];
+                    if (!((uint8_t)r[4] & FACE_RUN_REC)) {
+                        if (size + (n + 1) * sizeof(world_voxel_t) > WORLD_SIZE_MAX) {
+                            return 0;
+                        }
+                        o->xz = (uint8_t)(r[0] + (r[2] << 3));
+                        o->y = (int8_t)(r[1] - 1);
+                        o->mat = (uint8_t)r[3];
+                        o->faces = (uint8_t)r[4];
+                        o++;
+                        n++;
+                    }
+                }
+            }
+            c->offset = (uint16_t)size;
+            c->count = n;
+            c->runs = runs;
+            size += n * sizeof(world_voxel_t);
+        }
+    }
+    return size;
+}
+
+uint8_t worldMerge(void) {
+    if (!handle || edit_count == 0 || strcmp(open_appvar, MERGE_TMP) == 0) {
+        return 0;
+    }
+    // the last frame on screen from BUFFER_1, so BUFFER_2 is free
+    waitForBufferScan();
+    if (screen_buffer_ctrl != BUFFER_1) {
+        memcpy((void *)BUFFER_1, (const void *)BUFFER_2, BUFFER_2 - BUFFER_1);
+        swapBuffer();
+        waitForBufferScan();
+    }
+    chunkMergeBegin();
+    const uint24_t size = mergeBuild();
+    if (size == 0 || !roomFor(size)) {
+        return 0;
+    }
+
+    const uint8_t archived = ti_IsArchived(handle);
+    detach();       // creating a variable may move the world's
+    const uint8_t t = ti_Open(MERGE_TMP, "w");
+    uint8_t ok = 0;
+    if (t) {
+        ok = ti_Write(MERGE_OUT, size, 1, t) == 1;
+        ti_Close(t);
+    }
+    if (ok) {
+        ti_Delete(open_appvar);
+        if (ti_Rename(MERGE_TMP, open_appvar) != 0) {
+            strcpy(open_appvar, MERGE_TMP);     // kept under the temporary name: still a world
+        }
+        if (archived) {
+            addPending(open_appvar);            // archived again by worldArchivePending
+        }
+        world_size = world_base = size;
+        edit_count = 0;
+    } else {
+        ti_Delete(MERGE_TMP);
+    }
+    handle = ti_Open(open_appvar, "r");
+    world = handle ? ti_GetDataPtr(handle) : NULL;
+    return ok;
 }
 
 

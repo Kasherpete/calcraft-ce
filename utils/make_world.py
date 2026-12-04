@@ -57,7 +57,8 @@ File format (all little endian, src/world.h has the same as C structs):
 
 A chunk is a column: 8 x 8 cells, any height, at most 255 records, its voxels first, then its runs.
 
-  edit log (optional, written by the game's Save & Quit; this script writes none): the blocks
+  edit log (optional, written by the game's Save & Quit when it cannot merge the log into the
+  chunk records, or by older builds; this script writes none): the blocks
   placed and broken, one entry per cell that differs from the records above, at the very end
     entries, 5 bytes each, sorted by (chunk, x + 8 z, y) with y compared as y + 128, no two alike
       0   2  chunk index (cz * size_x + cx)

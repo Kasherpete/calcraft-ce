@@ -2,8 +2,8 @@
 //
 // The log: one entry per cell whose content differs from the world file (a material, or
 // EDIT_AIR for a voxel removed), sorted by editKey, at most EDIT_MAX. Saved with the world (world.c
-// appends it to the AppVar, Save & Quit) and read back by worldOpen; the chunk records the file
-// holds never change. A chunk loaded into the window gets its entries applied (editApplyChunk), so
+// merges it into the chunk records on Save & Quit: worldMerge, so it starts empty) and read back
+// by worldOpen (a file saved without the merge, or by an older build, holds it). A chunk loaded into the window gets its entries applied (editApplyChunk), so
 // edits outlive the chunk leaving the window. A chunk with edits loses its runs (it is drawn voxel
 // by voxel) and has its exposed faces computed at runtime (computeExposure).
 //
@@ -43,6 +43,9 @@ static inline uint32_t editKey(const edit_t *e) {
 
 // worldOpen: the log of the world just opened (n entries the file holds, checked), or none
 void editLoad(const edit_t *e, uint24_t n);
+
+// whether the log has entries in chunk (cx, cz) (0 outside the world)
+uint8_t editChunkHas(int24_t cx, int24_t cz);
 
 // loadChunk: applies the log to chunk ch, just copied from the file (sets ch->edited). Its
 // exposed faces are left to the caller (computeExposure, once its neighbours are loaded)

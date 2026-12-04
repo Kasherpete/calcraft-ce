@@ -158,4 +158,10 @@ void sortChunk(chunk_t *ch);
 // drawSpans): its occupancy grid is in the span list's frame, DBL_BUF1
 void computeExposure(uint8_t w);
 
+// Save & Quit (worldMerge, after the last frame): chunkMergeBegin moves the occupancy grid to
+// DBL_BUF2 (the window is unusable after it); chunkMerged(cx, cz) is the chunk with the edit log
+// applied and its exposed faces computed again, runs without faces (left out of the file)
+void chunkMergeBegin(void);
+const chunk_t *chunkMerged(int24_t cx, int24_t cz);
+
 #endif
