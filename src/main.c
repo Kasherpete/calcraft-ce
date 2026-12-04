@@ -161,7 +161,7 @@ int main(void) {
             clear_last = clear;
         }
         const uint8_t menu = title || paused;
-        crosshairShow(!menu);
+        crosshairShow(!menu && edit_active);
         if (world) {
             setupCamera();
             windowFollow();

@@ -56,5 +56,7 @@ void editResume(void);
 void editUpdate(uint24_t dt);
 // in game, a few times a frame (as titlePoll): a key tapped for less than a frame still counts
 void editPoll(void);
+// the crosshair is wanted: aimed, an edit tried or the material changed in the last IDLE_TIME
+extern uint8_t edit_active;
 
 #endif

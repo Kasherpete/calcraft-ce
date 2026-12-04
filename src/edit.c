@@ -34,6 +34,7 @@ uint24_t edit_count = 0;
                                               // in 1/256 rows: dt is 1/32768 s)
 #define AIM_TAP       (2 << 8)                // 1/256 LCD rows
 #define NOT_FOUND     0xff
+#define IDLE_TIME     (5L * CLOCKS_PER_SEC)   // the crosshair hides after this long unused
 
 static uint8_t  material = 0;
 static uint8_t  keys_last = 0;               // kb_Data[1] at the last editUpdate
@@ -42,6 +43,8 @@ static uint24_t aim = CROSSHAIR_CENTRE << 8;  // the crosshair's centre, in 1/25
 static uint24_t aim_held = 0;                 // clock ticks the aim keys have been held
 static uint24_t repeat_time = 0;
 static uint24_t denied_time = 0;
+static uint24_t idle_time = 0;
+uint8_t edit_active = 1;
 
 
 // ---- the log ----
@@ -418,7 +421,8 @@ static void denied(void) {
 void editResume(void) {
     keys_last = kb_Data[1];
     keys_seen = 0;
-    repeat_time = aim_held = 0;
+    repeat_time = aim_held = idle_time = 0;
+    edit_active = 1;
 }
 
 void editPoll(void) {
@@ -434,6 +438,14 @@ void editUpdate(uint24_t dt) {
 
     // the crosshair: a tap moves it one logical pixel, holding it moves it steadily
     const uint8_t aim_keys = down & (KEY_AIM_UP | KEY_AIM_DOWN);
+    // any editing key held or tapped keeps the crosshair up
+    if (down & (KEY_AIM_UP | KEY_AIM_DOWN | KEY_MATERIAL | KEY_BREAK | KEY_PLACE)) {
+        idle_time = 0;
+        edit_active = 1;
+    } else if (edit_active && (idle_time += dt) >= IDLE_TIME) {
+        edit_active = 0;
+    }
+
     if (aim_keys == KEY_AIM_UP || aim_keys == KEY_AIM_DOWN) {
         uint24_t move = 0;
         if (pressed & aim_keys) {
