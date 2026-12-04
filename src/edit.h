@@ -7,10 +7,10 @@
 // edits outlive the chunk leaving the window. A chunk with edits loses its runs (it is drawn voxel
 // by voxel) and has its exposed faces computed at runtime (computeExposure).
 //
-// Keys (in game; kb_Data[1], the row under the screen, which playerUpdate also reads):
-//   [y=]       break the block under the crosshair
-//   [window]   place a block of the selected material against the face the crosshair points at
-//   [zoom]     crosshair up      [trace]  crosshair down   (there is no pitch: the crosshair moves)
+// Keys (in game; editKeys gathers them from kb_Data[1] and [3] into one byte):
+//   [del]      break the block under the crosshair
+//   [x,t,θ,n]  place a block of the selected material against the face the crosshair points at
+//   [mode]     crosshair up      [apps]   crosshair down   (there is no pitch: the crosshair moves)
 //   [graph]    next material
 // Place and break act on the press and repeat while held. A refused edit (nothing in reach, in the
 // player's way, the chunk full, the log full) shows an X for a moment.

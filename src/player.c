@@ -61,10 +61,10 @@ _Static_assert(BODY_RADIUS < ONE / 2 && STAND_HEIGHT + HEAD_ROOM < 2 * ONE, "col
 #define MOVE_BACK        0x02   // [down]
 #define MOVE_TURN_LEFT   0x04   // [left]
 #define MOVE_TURN_RIGHT  0x08   // [right]
-#define MOVE_LEFT        0x10   // [mode]: strafe
-#define MOVE_RIGHT       0x20   // [del]: strafe
+#define MOVE_LEFT        0x10   // [alpha]: strafe
+#define MOVE_RIGHT       0x20   // [stat]: strafe
 #define MOVE_JUMP        0x40   // [2nd]: held, it jumps again on landing
-#define MOVE_CROUCH      0x80   // [alpha], while held
+#define MOVE_CROUCH      0x80   // [math], while held
 
 
 void playerSpawn(void) {
@@ -330,9 +330,10 @@ void playerUpdate(uint24_t dt) {
     if (arrows & kb_Down)        keys |= MOVE_BACK;
     if (arrows & kb_Left)        keys |= MOVE_TURN_LEFT;
     if (arrows & kb_Right)       keys |= MOVE_TURN_RIGHT;
-    if (group1 & kb_Mode)        keys |= MOVE_LEFT;
-    if (group1 & kb_Del)         keys |= MOVE_RIGHT;
+    const uint8_t group2 = kb_Data[2];
+    if (group2 & kb_Alpha)       keys |= MOVE_LEFT;
+    if (kb_Data[4] & kb_Stat)    keys |= MOVE_RIGHT;
     if (group1 & kb_2nd)         keys |= MOVE_JUMP;
-    if (kb_Data[2] & kb_Alpha)   keys |= MOVE_CROUCH;
+    if (group2 & kb_Math)        keys |= MOVE_CROUCH;
     updateMotion(keys, dt);
 }

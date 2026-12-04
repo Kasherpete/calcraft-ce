@@ -41,12 +41,12 @@ paths are hand-written eZ80 assembly and everything else is table lookups and ad
 |---|---|
 | [up] / [down] | walk forwards / backwards |
 | [left] / [right] | turn (releasing near north, east, south or west snaps onto it) |
-| [mode] / [del] | strafe left / right |
+| [alpha] / [stat] | strafe left / right |
 | [2nd] | jump (hold to keep jumping) |
-| [alpha] | crouch |
-| [y=] | break the block under the crosshair |
-| [window] | place a block against the face under the crosshair |
-| [zoom] / [trace] | move the crosshair up / down (tap: one pixel, hold: steadily) |
+| [math] | crouch |
+| [del] | break the block under the crosshair |
+| [x,t,θ,n] | place a block against the face under the crosshair |
+| [mode] / [apps] | move the crosshair up / down (tap: one pixel, hold: steadily) |
 | [graph] | next material (the swatch beside the crosshair) |
 | [clear] | pause menu: back to the game, settings, save & quit (keeps your position and your edits), quit without saving |
 
@@ -185,6 +185,7 @@ compiler path to `CEdev/bin/ez80-clang` and the include path to `CEdev/include` 
 - [x] Prompt user to save when 1024 edits are made (when autosave is off)
 - [x] Implement autosave
 - [x] Better handle the garbage collector
+- [ ] Add lighting/shadows
 
 ## Changelog
 

@@ -90,6 +90,14 @@ static int play(void) {
     // the keypad rescans by itself, so kb_Data stays current without kb_Scan(). Restored on exit
     const uint8_t kb_mode = kb_GetMode();
     kb_SetMode(MODE_3_CONTINUOUS);
+    // the keypad controller as the game runs it (control: mode, row and scan waits; size; interrupt
+    // enable). The OS archive call in worldAutosave can leave it changed: afterwards keys showed up
+    // in other groups (arrows as edit keys, same bit positions) until the program restarted
+    uint8_t kb_regs[7];
+    for (uint8_t i = 0; i < 6; i++) {
+        kb_regs[i] = ((volatile uint8_t *)0xF50000)[i];
+    }
+    kb_regs[6] = kb_EnableInt;
 
     for (;;) {
 
@@ -172,6 +180,10 @@ static int play(void) {
                 if (autosave_time >= AUTOSAVE_TICKS && autosave_on && edit_count) {
                     playerSave();
                     note = worldAutosave();
+                    for (uint8_t i = 0; i < 6; i++) {
+                        ((volatile uint8_t *)0xF50000)[i] = kb_regs[i];
+                    }
+                    kb_EnableInt = kb_regs[6];
                     note_time = NOTE_TICKS;
                     windowInit();       // windowFollow below loads it all again
                 }

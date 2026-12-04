@@ -36,7 +36,7 @@ static const scenario_t scenarios[] = {
     {16 * 256 + 128, 27 * 256 + 128, 0, kb_Up, 0, 0, "door"},
     {16 * 256 + 128, 32 * 256 + 128, 0, 0, kb_2nd, 0, "roof jump"},
     {24 * 256 + 128, 24 * 256 + 128, 40, kb_Up, 0, 0, "diag slide"},
-    {16 * 256 + 128, 32 * 256 + 128, 0, 0, 0, kb_Alpha, "crouch"},
+    {16 * 256 + 128, 32 * 256 + 128, 0, 0, 0, kb_Math, "crouch"},
     {4 * 256 + 128, 13 * 256 + 128, 64, 0, 0, 0, "spawn in step"},
 };
 #define N_SCEN (sizeof scenarios / sizeof scenarios[0])

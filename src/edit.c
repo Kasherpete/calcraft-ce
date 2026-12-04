@@ -20,11 +20,17 @@ _Static_assert(CHUNK_SIZE == 8, "x + 8 z, & 7, >> 3");
 edit_t   edits[EDIT_MAX];
 uint24_t edit_count = 0;
 
-#define KEY_BREAK     kb_Yequ
-#define KEY_PLACE     kb_Window
-#define KEY_AIM_UP    kb_Zoom
-#define KEY_AIM_DOWN  kb_Trace
+// one byte from two keypad groups (editKeys): group 1 keys keep their bits, group 3's move down 4
+#define KEY_BREAK     kb_Del
+#define KEY_AIM_UP    kb_Mode
 #define KEY_MATERIAL  kb_Graph
+#define KEY_AIM_DOWN  (kb_Apps >> 4)
+#define KEY_PLACE     (kb_GraphVar >> 4)
+
+static uint8_t editKeys(void) {
+    return (kb_Data[1] & (KEY_BREAK | KEY_AIM_UP | KEY_MATERIAL)) |
+           ((kb_Data[3] & (kb_Apps | kb_GraphVar)) >> 4);
+}
 
 #define ONE           (1L << 16)
 #define REPEAT        (CLOCKS_PER_SEC / 4)    // place / break again while held
@@ -37,7 +43,7 @@ uint24_t edit_count = 0;
 #define IDLE_TIME     (5L * CLOCKS_PER_SEC)   // the crosshair hides after this long unused
 
 static uint8_t  material = 0;
-static uint8_t  keys_last = 0;               // kb_Data[1] at the last editUpdate
+static uint8_t  keys_last = 0;               // editKeys at the last editUpdate
 static uint8_t  keys_seen = 0;               // keys down at an editPoll since then
 static uint24_t aim = CROSSHAIR_CENTRE << 8;  // the crosshair's centre, in 1/256 LCD rows
 static uint24_t aim_held = 0;                 // clock ticks the aim keys have been held
@@ -429,18 +435,18 @@ static void denied(void) {
 }
 
 void editResume(void) {
-    keys_last = kb_Data[1];
+    keys_last = editKeys();
     keys_seen = 0;
     repeat_time = aim_held = idle_time = 0;
     edit_active = 1;
 }
 
 void editPoll(void) {
-    keys_seen |= kb_Data[1];
+    keys_seen |= editKeys();
 }
 
 void editUpdate(uint24_t dt) {
-    const uint8_t keys = kb_Data[1];
+    const uint8_t keys = editKeys();
     const uint8_t down = keys | keys_seen;      // down now, or at an editPoll since the last frame
     const uint8_t pressed = down & ~keys_last;
     keys_seen = 0;
