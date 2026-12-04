@@ -34,4 +34,7 @@ extern uint32_t prof_sort_cycles, prof_load_cycles, prof_cull_cycles, prof_proj_
 #define PROF(...)
 #endif
 
+// autosave (worldAutosave): the icon, drawn into the frame on screen; each call moves its dot on
+void hudSaving(void);
+
 #endif

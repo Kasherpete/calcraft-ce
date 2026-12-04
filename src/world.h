@@ -145,6 +145,11 @@ uint8_t worldCanSave(uint24_t *need, uint24_t *avail, uint24_t edits);
 // 1 if merged; 0 (nothing changed, the log saved by worldClose as before) without a log, or
 // without the RAM or room for the new file. The chunk window is unusable after it
 uint8_t worldMerge(void);
+// autosave (the setting): worldMerge's file, with the date, the position (worldSetPlayer) and its
+// CRC, archived at once; while graphx runs, with the hudSaving icon. Nothing changes if there is
+// not the RAM, or archiving would need a garbage collection. Either way the chunk window is gone:
+// windowInit after it. 1 if saved
+uint8_t worldAutosave(void);
 // "Save & Quit": the position worldClose(1) stores in the header (playerSave in player.c)
 void worldSetPlayer(int16_t x, int16_t z, int8_t feet, uint8_t yaw);
 // Closes the world. With save, first stores the current date and time as last played (and the

@@ -10,6 +10,7 @@
 #include "display.h"
 #include "edit.h"
 #include "engine.h"
+#include "hud.h"
 #include "world.h"
 
 // Not per-box code: built for size (CLAUDE.md, "Memory"). Saves ~15 KB of RAM over -O3 inlining
@@ -451,6 +452,28 @@ void worldSetPlayer(int16_t x, int16_t z, int8_t feet, uint8_t yaw) {
 
 static void addPending(const char *appvar);
 static void detach(void);
+static void reattach(void);
+
+// the date as last played, and the position worldSetPlayer was given
+static void stampHeader(world_header_t *h) {
+    uint8_t day, month, seconds, minutes, hours;
+    uint16_t year;
+    boot_GetDate(&day, &month, &year);
+    boot_GetTime(&seconds, &minutes, &hours);
+    h->last_played.year = year;
+    h->last_played.month = month;
+    h->last_played.day = day;
+    h->last_played.hour = hours;
+    h->last_played.minute = minutes;
+    h->last_played.second = seconds;
+    if (player_set) {
+        h->saved = 1;
+        h->saved_x = player_cx;
+        h->saved_z = player_cz;
+        h->saved_feet = player_feet;
+        h->saved_yaw = player_step;
+    }
+}
 
 uint8_t worldClose(uint8_t save) {
     if (!handle) {
@@ -501,23 +524,7 @@ uint8_t worldClose(uint8_t save) {
         uint8_t *data = ti_GetDataPtr(handle);
         const uint24_t size = ti_GetSize(handle);
         world_header_t *h = (world_header_t *)data;
-        uint8_t day, month, seconds, minutes, hours;
-        uint16_t year;
-        boot_GetDate(&day, &month, &year);
-        boot_GetTime(&seconds, &minutes, &hours);
-        h->last_played.year = year;
-        h->last_played.month = month;
-        h->last_played.day = day;
-        h->last_played.hour = hours;
-        h->last_played.minute = minutes;
-        h->last_played.second = seconds;
-        if (player_set) {
-            h->saved = 1;
-            h->saved_x = player_cx;
-            h->saved_z = player_cz;
-            h->saved_feet = player_feet;
-            h->saved_yaw = player_step;
-        }
+        stampHeader(h);
         h->crc = crc32(0, data + CRC_START, size - CRC_START);
         saved = ok;
         if (archived) {
@@ -600,11 +607,8 @@ static uint24_t mergeBuild(void) {
     return size;
 }
 
-uint8_t worldMerge(void) {
-    if (!handle || edit_count == 0 || strcmp(open_appvar, MERGE_TMP) == 0) {
-        return 0;
-    }
-    // the last frame on screen from BUFFER_1, so BUFFER_2 is free
+// the last frame on screen from BUFFER_1, so BUFFER_2 is free; the occupancy grid out of the way
+static void mergeBegin(void) {
     waitForBufferScan();
     if (screen_buffer_ctrl != BUFFER_1) {
         memcpy((void *)BUFFER_1, (const void *)BUFFER_2, BUFFER_2 - BUFFER_1);
@@ -612,6 +616,13 @@ uint8_t worldMerge(void) {
         waitForBufferScan();
     }
     chunkMergeBegin();
+}
+
+uint8_t worldMerge(void) {
+    if (!handle || edit_count == 0 || strcmp(open_appvar, MERGE_TMP) == 0) {
+        return 0;
+    }
+    mergeBegin();
     const uint24_t size = mergeBuild();
     if (size == 0 || !roomFor(size)) {
         return 0;
@@ -640,6 +651,54 @@ uint8_t worldMerge(void) {
     }
     handle = ti_Open(open_appvar, "r");
     world = handle ? ti_GetDataPtr(handle) : NULL;
+    return ok;
+}
+
+// Autosave, while graphx runs: the merged file, with the date, the position and its CRC, goes to
+// a new AppVar, archived at once, and replaces the world's. Only if archiving needs no garbage
+// collection (the OS would ask over the game); else nothing changes (the log stays)
+uint8_t worldAutosave(void) {
+    if (!handle || strcmp(open_appvar, MERGE_TMP) == 0) {
+        return 0;
+    }
+    mergeBegin();
+    hudSaving();
+    const uint24_t size = mergeBuild();
+    if (size == 0 || !roomFor(size)) {
+        return 0;
+    }
+    world_header_t *h = (world_header_t *)MERGE_OUT;
+    stampHeader(h);
+    uint32_t crc = 0;
+    for (uint24_t done = CRC_START; done < size; done += CRC_BLOCK) {
+        crc = crc32(crc, MERGE_OUT + done, size - done < CRC_BLOCK ? size - done : CRC_BLOCK);
+        hudSaving();
+    }
+    h->crc = crc;
+
+    detach();       // creating a variable may move the world's
+    uint8_t ok = 0;
+    const uint8_t t = ti_Open(MERGE_TMP, "w");
+    if (t) {
+        ok = ti_Write(MERGE_OUT, size, 1, t) == 1 && ti_ArchiveHasRoomVar(t);
+        ti_Close(t);
+    }
+    if (ok) {
+        ti_Delete(open_appvar);
+        if (ti_Rename(MERGE_TMP, open_appvar) != 0) {
+            strcpy(open_appvar, MERGE_TMP);     // kept under the temporary name: still a world
+        }
+        const uint8_t a = ti_Open(open_appvar, "r");
+        if (a) {
+            ti_SetArchiveStatus(true, a);
+            ti_Close(a);
+        }
+        world_size = world_base = size;
+        edit_count = 0;
+    } else {
+        ti_Delete(MERGE_TMP);
+    }
+    reattach();
     return ok;
 }
 

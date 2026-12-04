@@ -26,6 +26,8 @@
 // Not per-box code: built for size (CLAUDE.md, "Memory"). Saves ~15 KB of RAM over -O3 inlining
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
 
+#define AUTOSAVE_TICKS  (5 * 60 * CLOCKS_PER_SEC)   // playing time between autosaves
+_Static_assert(AUTOSAVE_TICKS < 0x1000000 - CLOCKS_PER_SEC, "the autosave clock is 24 bits");
 #define MAX_DT  (CLOCKS_PER_SEC / 8)  // clamp the frame time so a stall does not teleport the player
 
 int main(void) {
@@ -57,6 +59,7 @@ int main(void) {
     uint8_t paused = 0;         // the pause menu over the frozen world
     uint8_t save = 0;           // Save & Quit: the date, the position and the edit log are saved at exit
     uint8_t clear_last = 0;     // [clear] was down last frame (a held one pauses once)
+    uint24_t autosave_time = 0; // playing time since the last autosave (or the start)
 
     hudInit();
     displayInit();
@@ -147,6 +150,7 @@ int main(void) {
             if (start) {
                 playerSpawn();
                 title = 0;
+                autosave_time = 0;
                 clear_last = kb_Data[6] & kb_Clear;
                 editResume();
             }
@@ -158,6 +162,16 @@ int main(void) {
             } else {
                 playerUpdate(dt);
                 editUpdate(dt);         // before projectScene: it may change chunks
+                autosave_time += dt;
+                // only with edits: each save leaves the old file as garbage in the archive
+                if (autosave_time >= AUTOSAVE_TICKS && autosave_on && edit_count) {
+                    playerSave();
+                    worldAutosave();
+                    windowInit();       // windowFollow below loads it all again
+                }
+                if (autosave_time >= AUTOSAVE_TICKS) {
+                    autosave_time = 0;
+                }
             }
             clear_last = clear;
         }

@@ -1,6 +1,8 @@
 // The HUD (hud.h).
 #include <fontlibc.h>
+#include <graphx.h>
 
+#include "display.h"
 #include "hud.h"
 #include "pico8_font.h"
 
@@ -48,6 +50,25 @@ void hudDraw(uint8_t fps, uint24_t voxels, uint24_t frame_cycles) {
     fontlib_DrawString("v ");
     fontlib_DrawUInt(voxels, 1);
     drawMs(19, "f ", frame_cycles);
+}
+
+// "saving" and a dot stepping along 3 places, top right, drawn into the frame on screen
+#define SAVING_X  127
+#define SAVING_W  31
+void hudSaving(void) {
+    static uint8_t step;
+    const uint24_t draw = draw_buffer_ctrl;
+    setDrawBuffer(screen_buffer_ctrl);
+    gfx_SetColor(0x00);
+    gfx_FillRectangle(SAVING_X, 2, SAVING_W, PICO8_HEIGHT + 2);
+    fontlib_SetColors(0x77, 0x00);
+    fontlib_SetCursorPosition(SAVING_X + 1, 3);
+    fontlib_DrawString("saving");
+    gfx_SetColor(0x77);
+    gfx_FillRectangle(SAVING_X + 25 + 2 * step, 7, 1, 1);
+    step = step == 2 ? 0 : step + 1;
+    deinterlaceRows((uint8_t *)screen_buffer_ctrl + SAVING_X, SAVING_W);
+    setDrawBuffer(draw);
 }
 
 #pragma clang attribute pop
