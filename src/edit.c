@@ -475,7 +475,7 @@ void editUpdate(uint24_t dt) {
     }
     if (act & (KEY_BREAK | KEY_PLACE)) {
         const uint8_t ok = (act & KEY_BREAK) ? breakBlock() : placeBlock();
-        if (!ok) {
+        if (!ok && (pressed & (KEY_BREAK | KEY_PLACE))) {     // the X once per press, not on repeats
             denied();
         }
     }

@@ -32,4 +32,11 @@ void crosshairDenied(uint8_t on);
 // hidden, and the LCD timing as it was. Before gfx_End
 void crosshairEnd(void);
 
+// SOFT_CROSSHAIR (make emu, for CEmu 2.0): drawn into the back buffer instead, after drawSpans
+#ifdef SOFT_CROSSHAIR
+void crosshairDraw(void);
+#else
+static inline void crosshairDraw(void) {}
+#endif
+
 #endif

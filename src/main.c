@@ -204,10 +204,12 @@ int main(void) {
             deinterlaceFrame(GFX_LCD_HEIGHT);
         } else if (hud_shown) {
             drawSpans();
+            crosshairDraw();
             hudDraw(fps, num_projected, frame_cycles);
             deinterlaceFrame(HUD_ROWS);
         } else {
             drawSpans();
+            crosshairDraw();
             deinterlaceFrame(0);
         }
         uint24_t present_start = CYCLES();

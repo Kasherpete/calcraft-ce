@@ -21,7 +21,7 @@ EXTRA_LDFLAGS = --no-warn-execstack
 
 # Objects do not depend on compiler flags, so switching between make and make debug would link
 # stale objects. obj/variant changes whenever the variant does, forcing a rebuild.
-VARIANT := $(or $(filter debug,$(MAKECMDGOALS)),release)
+VARIANT := $(or $(filter debug emu,$(MAKECMDGOALS)),release)
 ifeq ($(filter clean gfx version,$(MAKECMDGOALS)),)
 $(shell mkdir -p obj && (test "$$(cat obj/variant 2>/dev/null)" = "$(VARIANT)" || echo "$(VARIANT)" > obj/variant))
 DEPS = obj/variant
@@ -46,3 +46,9 @@ $(BINDIR)/WORLD.8xv: utils/make_world.py
 $(BINDIR)/%.8xv: utils/make_world.py
 	$(Q)mkdir -p $(BINDIR)
 	$(Q)python3 utils/make_world.py $@ --preset $(shell echo $* | tr A-Z a-z) --appvar $*
+
+# "make emu": the crosshair drawn into the frame instead of the hardware cursor, which CEmu 2.0
+# does not draw (crosshair.h)
+.PHONY: emu
+emu: CFLAGS += -DSOFT_CROSSHAIR
+emu: default

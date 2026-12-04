@@ -179,8 +179,10 @@ compiler path to `CEdev/bin/ez80-clang` and the include path to `CEdev/include` 
 - [ ] Toggling "show FPS on world load decreases render dist, toggling it back doesn't have any effect
 - [ ] Show cursor again when an edit is made, not just when the cursor is moved
 - [ ] Add game tutorial
-- [ ] Make crosshair X for only a second, even while button is being held
+- [x] Make crosshair X for only a second, even while button is being held
+
 - [ ] Make zoom/trace buttons increment the length of entire selected voxel, rather than just by pixel
+- [ ] Prompt user to save when 1024 edits are made
 
 ## Changelog
 

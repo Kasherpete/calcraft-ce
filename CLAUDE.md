@@ -44,6 +44,7 @@ Voxel 3D renderer (filled, shaded faces, hidden surface removal) for the TI-84 P
 ```sh
 make          # release -> bin/CALCRAFT.8xp, also builds bin/WORLD.8xv and TUTORIAL/ISLANDS/PLAINS.8xv
 make debug    # -O0, dbg_printf enabled
+make emu      # -DSOFT_CROSSHAIR: the crosshair drawn into the frame (crosshairDraw), for CEmu 2.0
 ```
 
 - The build must have no warnings. `GFX_LCD_WIDTH/HEIGHT` are `#undef`ed before redefinition; the makefile passes `--no-warn-execstack`.
