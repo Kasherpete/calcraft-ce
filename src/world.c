@@ -240,8 +240,11 @@ static uint8_t playedLater(const world_date_t *a, const world_date_t *b) {
     return 0;
 }
 
+static uint24_t world_largest;     // the largest world AppVar worldScan found
+
 void worldScan(void) {
     world_count = 0;
+    world_largest = 0;
     world_current = WORLD_NONE;     // found again below, by its AppVar
     void *vat = NULL;
     const char *var;
@@ -258,6 +261,9 @@ void worldScan(void) {
             memcpy(e.name, hd->name, WORLD_NAME_LEN - 1);
             e.last_played = hd->last_played;
         }
+        if (ti_GetSize(h) > world_largest) {
+            world_largest = ti_GetSize(h);
+        }
         ti_Close(h);
         // insertion, most recently played first
         uint8_t i = world_count++;
@@ -270,6 +276,15 @@ void worldScan(void) {
     if (handle) {
         world_current = worldFind(open_appvar);
     }
+}
+
+uint8_t worldArchiveRoom(void) {
+    worldScan();
+    if (!world_count) {
+        return 1;
+    }
+    // an autosave archives the merged file: at most a record more per edit (mergedSize)
+    return ti_ArchiveHasRoom(world_largest + EDIT_MAX * sizeof(world_voxel_t));
 }
 
 uint8_t worldFind(const char *appvar) {
@@ -657,15 +672,18 @@ uint8_t worldMerge(void) {
 // Autosave, while graphx runs: the merged file, with the date, the position and its CRC, goes to
 // a new AppVar, archived at once, and replaces the world's. Only if archiving needs no garbage
 // collection (the OS would ask over the game); else nothing changes (the log stays)
-uint8_t worldAutosave(void) {
+const char *worldAutosave(void) {
     if (!handle || strcmp(open_appvar, MERGE_TMP) == 0) {
-        return 0;
+        return "autosave failed";
     }
     mergeBegin();
     hudSaving();
     const uint24_t size = mergeBuild();
-    if (size == 0 || !roomFor(size)) {
-        return 0;
+    if (size == 0) {
+        return "autosave failed: world too big";
+    }
+    if (!roomFor(size)) {
+        return "autosave failed: low memory";
     }
     world_header_t *h = (world_header_t *)MERGE_OUT;
     stampHeader(h);
@@ -677,12 +695,15 @@ uint8_t worldAutosave(void) {
     h->crc = crc;
 
     detach();       // creating a variable may move the world's
-    uint8_t ok = 0;
+    const char *err = "autosave failed: write error";
     const uint8_t t = ti_Open(MERGE_TMP, "w");
     if (t) {
-        ok = ti_Write(MERGE_OUT, size, 1, t) == 1 && ti_ArchiveHasRoomVar(t);
+        if (ti_Write(MERGE_OUT, size, 1, t) == 1) {
+            err = ti_ArchiveHasRoomVar(t) ? NULL : "autosave failed: low storage";
+        }
         ti_Close(t);
     }
+    const uint8_t ok = err == NULL;
     if (ok) {
         ti_Delete(open_appvar);
         if (ti_Rename(MERGE_TMP, open_appvar) != 0) {
@@ -699,7 +720,7 @@ uint8_t worldAutosave(void) {
         ti_Delete(MERGE_TMP);
     }
     reattach();
-    return ok;
+    return err;
 }
 
 

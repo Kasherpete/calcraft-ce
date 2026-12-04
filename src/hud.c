@@ -52,6 +52,16 @@ void hudDraw(uint8_t fps, uint24_t voxels, uint24_t frame_cycles) {
     drawMs(19, "f ", frame_cycles);
 }
 
+// s on a black box at the top right of the frame being drawn (rows within HUD_ROWS)
+void hudNote(const char *s) {
+    const uint24_t w = fontlib_GetStringWidth(s);
+    gfx_SetColor(0x00);
+    gfx_FillRectangle(GFX_LCD_WIDTH - 3 - w, 2, w + 1, PICO8_HEIGHT + 2);
+    fontlib_SetColors(0x77, 0x00);
+    fontlib_SetCursorPosition(GFX_LCD_WIDTH - 2 - w, 3);
+    fontlib_DrawString(s);
+}
+
 // "saving" and a dot stepping along 3 places, top right, drawn into the frame on screen
 #define SAVING_X  127
 #define SAVING_W  31

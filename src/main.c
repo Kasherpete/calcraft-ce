@@ -6,9 +6,11 @@
 // A frame: move the player, set up the camera, load chunks that came into view, project and
 // rasterize the scene (before the wait: none of it touches a frame buffer, so it overlaps the LCD
 // showing the last frame), wait for the back buffer, draw the spans, de-interlace and swap.
+#include <fileioc.h>
 #include <keypadc.h>
 #include <time.h>
 #include <sys/timers.h>
+#include <ti/vars.h>
 
 #include "camera.h"
 #include "chunks.h"
@@ -28,9 +30,10 @@
 
 #define AUTOSAVE_TICKS  (5 * 60 * CLOCKS_PER_SEC)   // playing time between autosaves
 _Static_assert(AUTOSAVE_TICKS < 0x1000000 - CLOCKS_PER_SEC, "the autosave clock is 24 bits");
+#define NOTE_TICKS  (5 * CLOCKS_PER_SEC)            // how long a failed autosave's note shows
 #define MAX_DT  (CLOCKS_PER_SEC / 8)  // clamp the frame time so a stall does not teleport the player
 
-int main(void) {
+static int play(void) {
 
     // the loading screen, first: the world's CRC check takes a while (~2 s for 36 KB)
     displayLoading();
@@ -60,6 +63,8 @@ int main(void) {
     uint8_t save = 0;           // Save & Quit: the date, the position and the edit log are saved at exit
     uint8_t clear_last = 0;     // [clear] was down last frame (a held one pauses once)
     uint24_t autosave_time = 0; // playing time since the last autosave (or the start)
+    const char *note = NULL;    // why the last autosave failed, shown for note_time
+    uint24_t note_time = 0;
 
     hudInit();
     displayInit();
@@ -166,9 +171,11 @@ int main(void) {
                 // only with edits: each save leaves the old file as garbage in the archive
                 if (autosave_time >= AUTOSAVE_TICKS && autosave_on && edit_count) {
                     playerSave();
-                    worldAutosave();
+                    note = worldAutosave();
+                    note_time = NOTE_TICKS;
                     windowInit();       // windowFollow below loads it all again
                 }
+                note_time = note_time > dt ? note_time - dt : 0;
                 if (autosave_time >= AUTOSAVE_TICKS) {
                     autosave_time = 0;
                 }
@@ -217,15 +224,17 @@ int main(void) {
             drawSpans();
             titleDraw();
             deinterlaceFrame(GFX_LCD_HEIGHT);
-        } else if (hud_shown) {
-            drawSpans();
-            crosshairDraw();
-            hudDraw(fps, num_projected, frame_cycles);
-            deinterlaceFrame(HUD_ROWS);
         } else {
             drawSpans();
             crosshairDraw();
-            deinterlaceFrame(0);
+            const uint8_t noted = note && note_time;
+            if (hud_shown) {
+                hudDraw(fps, num_projected, frame_cycles);
+            }
+            if (noted) {
+                hudNote(note);
+            }
+            deinterlaceFrame(hud_shown || noted ? HUD_ROWS : 0);
         }
         uint24_t present_start = CYCLES();
         presentFrame();
@@ -255,6 +264,34 @@ int main(void) {
     worldArchivePending();      // worlds renamed or created on the title
     titleSaveSettings();
     return 0;
+}
+
+// Garbage collection at startup, if an autosave would need one (worldArchiveRoom): it runs while
+// the OS has the screen, not over the game. There is no OS call for it, so a BASIC program of the
+// GarbageCollect command (the OS asks first) runs, and the game starts from afterGc
+#define GC_PRGM  "CCGC"
+
+static int afterGc(void *data, int retval) {
+    (void)data;
+    (void)retval;
+    ti_DeleteVar(GC_PRGM, OS_TYPE_PRGM);
+    return play();
+}
+
+int main(void) {
+    if (!worldArchiveRoom()) {
+        static const uint8_t prgm[] = {0xBB, 0xCE};     // the GarbageCollect token
+        const uint8_t h = ti_OpenVar(GC_PRGM, "w", OS_TYPE_PRGM);
+        if (h) {
+            const uint8_t ok = ti_Write(prgm, sizeof prgm, 1, h) == 1;
+            ti_Close(h);
+            if (ok) {
+                os_RunPrgm(GC_PRGM, NULL, 0, afterGc);  // returns only if it could not run it
+            }
+            ti_DeleteVar(GC_PRGM, OS_TYPE_PRGM);
+        }
+    }
+    return play();
 }
 
 #pragma clang attribute pop

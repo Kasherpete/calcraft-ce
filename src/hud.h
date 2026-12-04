@@ -36,5 +36,7 @@ extern uint32_t prof_sort_cycles, prof_load_cycles, prof_cull_cycles, prof_proj_
 
 // autosave (worldAutosave): the icon, drawn into the frame on screen; each call moves its dot on
 void hudSaving(void);
+// a note (autosave failed) at the top right of the frame being drawn: deinterlaceFrame(HUD_ROWS)
+void hudNote(const char *s);
 
 #endif

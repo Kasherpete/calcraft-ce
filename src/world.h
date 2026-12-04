@@ -108,6 +108,9 @@ extern uint8_t world_current;      // world_list index of the open world, WORLD_
 // Lists the AppVars (RAM or archive) whose data starts with WORLD_MAGIC, most recently played
 // first, and finds the open world among them again (world_current)
 void worldScan(void);
+// Before graphx starts: whether the archive has room, without a garbage collection, for an
+// autosave of the largest world (worldScan) with a full edit log
+uint8_t worldArchiveRoom(void);
 // the world_list index of the AppVar, WORLD_NONE if it is not listed
 uint8_t worldFind(const char *appvar);
 // Opens the AppVar, checks the header and the checksum, and checks that every chunk lies inside
@@ -148,8 +151,8 @@ uint8_t worldMerge(void);
 // autosave (the setting): worldMerge's file, with the date, the position (worldSetPlayer) and its
 // CRC, archived at once; while graphx runs, with the hudSaving icon. Nothing changes if there is
 // not the RAM, or archiving would need a garbage collection. Either way the chunk window is gone:
-// windowInit after it. 1 if saved
-uint8_t worldAutosave(void);
+// windowInit after it. NULL if saved, else why not (a static string, for hudNote)
+const char *worldAutosave(void);
 // "Save & Quit": the position worldClose(1) stores in the header (playerSave in player.c)
 void worldSetPlayer(int16_t x, int16_t z, int8_t feet, uint8_t yaw);
 // Closes the world. With save, first stores the current date and time as last played (and the
