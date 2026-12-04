@@ -1,4 +1,5 @@
 // The title screen (title.h).
+#include <fileioc.h>
 #include <keypadc.h>
 #include <string.h>
 
@@ -109,7 +110,7 @@ static uint8_t key_last[KEY_GROUPS], key_down[KEY_GROUPS], key_up[KEY_GROUPS];
 #define SET_RENDER   0
 #define SET_FOG      1
 #define SET_HUD      2
-#define SET_PACE     3
+#define SET_AUTOSAVE 3
 #define SET_DONE     4
 #define SETTINGS     5
 #define RENDER_MIN   8          // render distance steps, up to GRID_RANGE
@@ -117,6 +118,19 @@ static uint8_t key_last[KEY_GROUPS], key_down[KEY_GROUPS], key_up[KEY_GROUPS];
 _Static_assert((GRID_RANGE - RENDER_MIN) % RENDER_STEP == 0, "the steps must reach GRID_RANGE");
 
 static uint8_t fog_on = FOG_DIST < GRID_RANGE;
+uint8_t autosave_on = 0;
+
+// the settings AppVar: render_dist, fog_on, hud_shown, autosave_on
+#define SETTINGS_APPVAR "CCSETUP"
+#define SETTINGS_BYTES  4
+static uint8_t settings_saved[SETTINGS_BYTES];  // as in the AppVar: unchanged settings are not rewritten
+
+static void settingsGet(uint8_t *b) {
+    b[0] = render_dist;
+    b[1] = fog_on;
+    b[2] = hud_shown;
+    b[3] = autosave_on;
+}
 
 // render_dist and fog_dist from the settings: fog over the last third, so 16 at 24 (FOG_DIST)
 static void applySettings(void) {
@@ -138,10 +152,47 @@ static void changeSetting(uint8_t item, int8_t dir, uint8_t wrap) {
         fog_on = !fog_on;
     } else if (item == SET_HUD) {
         hud_shown = !hud_shown;
-    } else if (item == SET_PACE) {
-        pace_on = !pace_on;
+    } else if (item == SET_AUTOSAVE) {
+        autosave_on = !autosave_on;
     }
     applySettings();
+}
+
+void titleLoadSettings(void) {
+    settingsGet(settings_saved);    // the defaults, if there is no valid AppVar
+    uint8_t b[SETTINGS_BYTES];
+    const uint8_t h = ti_Open(SETTINGS_APPVAR, "r");
+    if (!h) {
+        return;
+    }
+    const uint8_t ok = ti_Read(b, SETTINGS_BYTES, 1, h) == 1;
+    ti_Close(h);
+    // a file from elsewhere: every value checked
+    if (!ok || b[0] < RENDER_MIN || b[0] > GRID_RANGE || (b[0] - RENDER_MIN) % RENDER_STEP ||
+        b[1] > 1 || b[2] > 1 || b[3] > 1) {
+        return;
+    }
+    memcpy(settings_saved, b, SETTINGS_BYTES);
+    render_dist = b[0];
+    fog_on = b[1];
+    hud_shown = b[2];
+    autosave_on = b[3];
+    applySettings();
+}
+
+void titleSaveSettings(void) {
+    uint8_t b[SETTINGS_BYTES];
+    settingsGet(b);
+    if (!memcmp(b, settings_saved, SETTINGS_BYTES)) {
+        return;
+    }
+    const uint8_t h = ti_Open(SETTINGS_APPVAR, "w");
+    if (h) {
+        if (ti_Write(b, SETTINGS_BYTES, 1, h) == 1) {
+            ti_SetArchiveStatus(true, h);
+        }
+        ti_Close(h);
+    }
 }
 
 // ---- the world list ----
@@ -693,9 +744,9 @@ static void drawSettings(void) {
         } else if (i == SET_HUD) {
             p = putStr(p, "FPS info: ");
             putStr(p, hud_shown ? "On" : "Off");
-        } else if (i == SET_PACE) {
-            p = putStr(p, "Steady FPS: ");
-            putStr(p, pace_on ? "On" : "Off");
+        } else if (i == SET_AUTOSAVE) {
+            p = putStr(p, "Autosave: ");
+            putStr(p, autosave_on ? "On" : "Off");
         } else {
             putStr(p, "Done");
         }

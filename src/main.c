@@ -46,6 +46,7 @@ int main(void) {
     if (!windowAlloc()) {
         return 0;
     }
+    titleLoadSettings();
     const uint8_t start_err = worldStart();
     if (start_err != WORLD_OK) {
         titleNoWorld(world_count ? worldError(start_err) : NULL);   // world stays NULL
@@ -238,6 +239,7 @@ int main(void) {
         displayError("Not saved: not enough", "free RAM for this world.");
     }
     worldArchivePending();      // worlds renamed or created on the title
+    titleSaveSettings();
     return 0;
 }
 

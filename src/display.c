@@ -36,7 +36,7 @@ static uint8_t drawing_buffer_2 = 0;   // the frame being drawn: 0 = BUFFER_1, 1
 #define PACE_DROP     32        // frames in a row with a refresh to spare before the pace drops
 #define PACE_MAX      8
 
-uint8_t pace_on = 1;
+uint8_t pace_on = 0;     // always off: the Steady FPS setting was removed
 uint8_t pace = 3;
 static uint24_t refresh8;       // one LCD refresh
 static uint24_t shown8;         // the refresh the last frame handed to the LCD appears (appeared) at

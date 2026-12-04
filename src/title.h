@@ -43,6 +43,13 @@ void titleLowMemory(uint24_t need, uint24_t avail);
 // opens the pause menu (until TITLE_RESUME); keys held now count as already pressed. Without
 // can_save it says under the buttons that Save & Quit cannot save
 void titlePause(uint8_t can_save);
+// Autosave setting (not used yet)
+extern uint8_t autosave_on;
+// the settings (render distance, fog, FPS info, autosave) from the AppVar CCSETUP, if valid
+void titleLoadSettings(void);
+// writes and archives CCSETUP if the settings changed: after gfx_End (archiving may garbage collect)
+// and after the world is closed (creating a variable may move a world in RAM)
+void titleSaveSettings(void);
 // after drawSpans: the title and the buttons (the frame needs deinterlaceFrame(GFX_LCD_HEIGHT))
 void titleDraw(void);
 
