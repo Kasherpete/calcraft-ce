@@ -14,7 +14,7 @@
 #define CHUNK_LIT        2      // has lit voxels
 
 // shortcut: lit ground cells drawn (5 bytes each), the nearest lamps first; raise if far ones matter
-#define GROUND_LIT_MAX   192
+#define GROUND_LIT_MAX   255
 
 // loadChunk: sets CHUNK_LAMPS for the records just copied (none lit yet)
 void lightScan(chunk_t *ch);

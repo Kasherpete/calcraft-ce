@@ -78,7 +78,7 @@
 #define MAT_BOTTOM   3
 #define MAT_COUNT    16    // materials a world may use (the blocks, colours.c)
 #define MAT_LAMP     10    // the block that lights its surroundings (light.h)
-#define LAMP_REACH   5     // cells, Manhattan distance, a lamp lights (light.h, chunk.S)
+#define LAMP_REACH   7     // cells, Manhattan distance, a lamp lights (light.h, chunk.S)
 
 // the background behind every box: sky above the horizon (row CENTRE_Y: there is no pitch), ground
 // below: the top colour of the world's ground material, or GROUND_COLOUR if it has no ground plane

@@ -15,8 +15,9 @@ _Static_assert(SPAN <= 127, "ground cells relative to the window are int8");
 _Static_assert(SPAN * SPAN <= DBL_BUF2 - DBL_BUF1, "the ground grid must fit DBL_BUF1");
 
 // the level at distance d (0 .. LAMP_REACH + 1) from a lamp, as lampLight computes it
-#define LEVEL(d)     ((LAMP_REACH + 2 - (d)) >> 1)
+#define LEVEL(d)     ((d) < 2 ? LIGHT_MAX : (LAMP_REACH + 2 - (d)) >> 1)
 _Static_assert(LEVEL(0) == LIGHT_MAX && LEVEL(LAMP_REACH) == 1 && LEVEL(LAMP_REACH + 1) == 0, "the falloff");
+_Static_assert(LAMP_REACH < CHUNK_SIZE, "lightChunk looks at the 8 neighbours only");
 
 // chunk.S: sets the light bits of every voxel of the n records from its Manhattan distance to the
 // nearest of the lamps (a lamp: LIGHT_MAX). Nonzero if any voxel is lit

@@ -155,6 +155,8 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 
 ## Changelog
 
+**v1.5.2** - Added lamp to light up nearby blocks at night
+
 **v1.5.1** - Added day/night cycle with rotating color palette, added much smoother dithering technique (only 0.7% performance overhead), updated color palette and material/block types
 
 **v1.5.0** - Updated cursor behavior, removed steady FPS from settings, added autosave, block highlighting, various minor changes

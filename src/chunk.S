@@ -26,8 +26,8 @@
 ; All do nothing for n = 0.
 ;
 ; lampLight (light.c) stores in the light bits of each voxel (not run) record the level for its
-; least Manhattan distance d to the lamps ({x, Y, z} relative to the chunk): (7 - d) / 2, none from
-; d = 6, a lamp block LIGHT_MAX. It returns nonzero if any voxel is lit.
+; least Manhattan distance d to the lamps ({x, Y, z} relative to the chunk): (9 - d) / 2, at most
+; LIGHT_MAX (so 3 up to d = 3), none from d = 8. A lamp block gets LIGHT_MAX. It returns nonzero if any voxel is lit.
 ;
 ; In C these were about 500 (copy) and 1.5k (mark and expose) cycles per voxel, and 80 per
 ; neighbour record: sign extensions, 16-bit lookups, spills, library calls.
@@ -37,7 +37,7 @@
 
 #include "engine.h"
 
-#if MAT_COUNT != 16 || MAT_LIGHT != 64 || LIGHT_MAX != 3 || LAMP_REACH != 5
+#if MAT_COUNT != 16 || MAT_LIGHT != 64 || LIGHT_MAX != 3 || LAMP_REACH != 7
 #error "lampLight builds the light bits by shifting"
 #endif
 #if OCC_ROW != 10 || OCC_LAYER != 100
@@ -313,7 +313,7 @@ _lampLight:
 	ld	a, GRID_RANGE
 	sub	a, (iy + 2)
 	ld	(.Lll_z + 1), a
-	ld	ixl, 6
+	ld	ixl, LAMP_REACH + 1
 .Lll_lamps:
 	ld	a, 0			; patched: the number of lamps
 	or	a, a
@@ -347,9 +347,14 @@ _lampLight:
 .Lll_farther:
 	djnz	.Lll_loop
 .Lll_level:
-	ld	a, 7
-	sub	a, ixl
-	and	a, 6			; 2 (7 - d) / 2, rotated up to bits 6 and 7
+	ld	a, ixl
+	cp	a, 2			; nearer counts as 2: level 3, not 4
+	jr	nc, .Lll_clamped
+	ld	a, 2
+.Lll_clamped:
+	neg
+	add	a, LAMP_REACH + 2
+	and	a, 6			; 2 (9 - d) / 2, rotated up to bits 6 and 7
 	rrca
 	rrca
 	rrca

@@ -31,9 +31,21 @@ const uint8_t blocks[MAT_COUNT][4] = {
     {0xff, 0x99, 0xf9, 0x99},   // 15 sand
 };
 
-// the next darker and the next lighter palette colour of each
-static const uint8_t darker[16]  = {0, 0, 0, 0, 2, 0, 5, 13, 2, 4, 10, 3, 1, 6, 1, 9};
+// the next darker and the next lighter palette colour of each. The darkest colours stay as they
+// are, so no block turns black at night
+static const uint8_t darker[16]  = {0, 1, 2, 3, 2, 5, 5, 13, 2, 4, 10, 3, 1, 6, 1, 9};
 static const uint8_t lighter[16] = {5, 14, 4, 11, 9, 6, 13, 13, 9, 15, 15, 15, 7, 7, 12, 7};
+
+// night (level 0) faces of the blocks whose faces would otherwise match: {block, top, x side,
+// z side}, the bottom as the x side
+static const uint8_t night_faces[][4] = {
+    { 2, 0x40, 0x20, 0x40},     // dirt
+    { 4, 0x40, 0x40, 0x20},     // oak log
+    { 6, 0x60, 0x50, 0x60},     // stone
+    { 8, 0x80, 0x20, 0x40},     // bricks
+    {11, 0x30, 0x20, 0x30},     // oak leaves
+    {12, 0xe0, 0x10, 0xe0},     // water
+};
 
 #define FOG  (SKY_COLOUR & 0x0f)
 _Static_assert(MAT_FOGGED == MAT_COUNT && MAT_HI == 2 * MAT_COUNT && MAT_LIGHT == 4 * MAT_COUNT,
@@ -75,8 +87,39 @@ static void build(void) {
     for (uint8_t block = 0; block <= LIGHT_MAX; block++, mat += MAT_LIGHT) {
         const uint8_t level = block > sky_light ? block : sky_light;
         for (uint8_t m = 0; m < MAT_COUNT; m++) {
+            uint8_t face[4];
             for (uint8_t f = 0; f < 4; f++) {
-                const uint8_t v = shade(blocks[m][f], m == MAT_LAMP ? 0 : LIGHT_MAX - level);
+                face[f] = shade(blocks[m][f], m == MAT_LAMP ? 0 : LIGHT_MAX - level);
+            }
+            // at level 0 (night) every face is half black (one that starts black has it already). At
+            // level 1 (dusk), sides that came out as one solid colour get it on the x side, to keep
+            // the edge
+            const uint8_t side = face[MAT_XSIDE];
+            if (level == 0 && m != MAT_LAMP) {
+                for (uint8_t f = 0; f < 4; f++) {
+                    if (face[f] & 0xf0) {
+                        face[f] &= 0xf0;
+                    }
+                }
+                for (uint8_t i = 0; i < sizeof night_faces / sizeof night_faces[0]; i++) {
+                    if (night_faces[i][0] == m) {
+                        face[MAT_TOP] = night_faces[i][1];
+                        face[MAT_XSIDE] = face[MAT_BOTTOM] = night_faces[i][2];
+                        face[MAT_ZSIDE] = night_faces[i][3];
+                    }
+                }
+            } else if (level == 1 && side == face[MAT_ZSIDE] && side >> 4 == (side & 0x0f)) {
+                face[MAT_XSIDE] = side & 0xf0;
+            }
+            // the oak log (4) keeps its x side the lighter one whenever the sky is not at full
+            // light, as in its night_faces: its sides swap
+            if (m == 4 && level && sky_light < LIGHT_MAX) {
+                const uint8_t x = face[MAT_XSIDE];
+                face[MAT_XSIDE] = face[MAT_ZSIDE];
+                face[MAT_ZSIDE] = x;
+            }
+            for (uint8_t f = 0; f < 4; f++) {
+                const uint8_t v = face[f];
                 mat[m][f] = v;
                 // fogged: half the first colour, half the sky. Highlighted: the first colour and
                 // the next lighter one of the second
