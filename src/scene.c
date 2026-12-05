@@ -210,7 +210,9 @@ static void highlightGround(void) {
 // z >= half the eye height (the ground there is below the screen), z before the far plane and
 // |x| <= 16 z (keeps every projection inside expTable), projects it through the log tables and
 // writes it as quads (the top faces of GEN boxes): 1 to 3 per diamond instead of a face per cell.
-uint8_t groundQuads(int24_t cx, int24_t cz, int24_t hc, int24_t hs, projected_box_t *out, uint8_t mat);
+// the parallelogram with corners centre + u, + v, - u, - v (clockwise as a top face)
+uint8_t groundQuads(int24_t cx, int24_t cz, int24_t ux, int24_t uz, int24_t vx, int24_t vz,
+                    projected_box_t *out, uint8_t mat);
 extern int24_t ground_zn, ground_zf, ground_lh;
 
 // logTable of a >= 0 (x3), past its end by halving (an octave is 3 TABLE_LOG_STEPS)
@@ -223,18 +225,14 @@ static int24_t logOf(int24_t a) {
     return *(const int24_t *)((const uint8_t *)logTable + a + a + a) + e;
 }
 
-static void groundLight(void) {
-    static int24_t half_c[LAMP_REACH + 1], half_s[LAMP_REACH + 1];
-    static int24_t lamp_x[GROUND_LAMPS_MAX], lamp_z[GROUND_LAMPS_MAX];
-    static uint8_t lamp_fog[GROUND_LAMPS_MAX];
-    if (!ground_lamp_count || sky_light >= LIGHT_MAX) {
-        return;
-    }
-    // the eye height over the ground (y 0) and the window's first cell from the player, 1/SUB
-    // units from bytes 1 .. 3 of the 16.16 values (as cullChunks)
+// The ground's setup for this frame (ground.S), and the centre of the window's first cell from the
+// player, 1/SUB units from bytes 1 .. 3 of the 16.16 values (as cullChunks). 0: the eye is not
+// above the ground
+static int24_t ground_ox, ground_oz;
+static uint8_t groundSetup(void) {
     const int24_t h = -(*(const int24_t *)((const uint8_t *)&player_y + 1) >> 1);
     if (h <= 0) {
-        return;
+        return 0;
     }
     ground_zn = h >> 1;
     if (ground_zn < NEAR_PLANE) {
@@ -242,10 +240,88 @@ static void groundLight(void) {
     }
     ground_zf = cam_far - 2;
     ground_lh = logOf(h);
-    const int24_t ox = ((int24_t)((win_cx - WINDOW_HALF) * CHUNK_SIZE) << 7)
-                       - (*(const int24_t *)((const uint8_t *)&player_x + 1) >> 1) + SUB / 2;
-    const int24_t oz = ((int24_t)((win_cz - WINDOW_HALF) * CHUNK_SIZE) << 7)
-                       - (*(const int24_t *)((const uint8_t *)&player_z + 1) >> 1) + SUB / 2;
+    ground_ox = ((int24_t)((win_cx - WINDOW_HALF) * CHUNK_SIZE) << 7)
+                - (*(const int24_t *)((const uint8_t *)&player_x + 1) >> 1) + SUB / 2;
+    ground_oz = ((int24_t)((win_cz - WINDOW_HALF) * CHUNK_SIZE) << 7)
+                - (*(const int24_t *)((const uint8_t *)&player_z + 1) >> 1) + SUB / 2;
+    return 1;
+}
+
+// MAT_FOGGED if the ground cell (x, z) from the window's first is in the fog (as a box would be)
+static uint8_t groundFog(uint8_t x, uint8_t z) {
+    const int24_t fx = (win_cx - WINDOW_HALF) * CHUNK_SIZE + x - cam_cell_x;
+    const int24_t fz = (win_cz - WINDOW_HALF) * CHUNK_SIZE + z - cam_cell_z;
+    return fog_dist < render_dist && fx * fx + fz * fz >= (int24_t)fog_dist * fog_dist ? MAT_FOGGED : 0;
+}
+
+// ---- the ground in shadow (light.h) ----
+// the most a rectangle (at most a chunk) reaches from its centre, 1/SUB units
+#define SHADE_REACH  (CHUNK_SIZE * SUB * 3 / 4)
+// shortcut: shadows this many cells away or farther are not drawn (a few pixels there, and each
+// costs the same as a near one); raise if they visibly pop in
+#define SHADE_DIST   12
+
+// After every box, so only in pixels nothing covers
+static void groundShade(void) {
+    static int24_t nc[CHUNK_SIZE + 1], ns[CHUNK_SIZE + 1];     // n cos, n sin, by addition
+    if (!shadows_on || !ground_shade_count || !groundSetup()) {
+        return;
+    }
+    const int24_t s = cam_sin, c = cam_cos;
+    // 1/32 cell over each size: rectangles that share an edge round apart and showed seams
+    nc[0] = c >> 5;
+    ns[0] = s >> 5;
+    for (uint8_t i = 1; i <= CHUNK_SIZE; i++) {
+        nc[i] = nc[i - 1] + c;
+        ns[i] = ns[i - 1] + s;
+    }
+    // the camera's cell from the window's first (the window is centred on its chunk)
+    const uint8_t camx = (uint8_t)(cam_cell_x - (win_cx - WINDOW_HALF) * CHUNK_SIZE);
+    const uint8_t camz = (uint8_t)(cam_cell_z - (win_cz - WINDOW_HALF) * CHUNK_SIZE);
+    uint8_t n = 0;                      // projected[] used
+    for (uint8_t i = 0; i < ground_shade_count; i++) {
+        const uint8_t *r = ground_shades[i];
+        const uint8_t x = r[0], z = r[1], nx = r[2], nz = r[3];
+        // the rectangle's nearest cell, by bytes (window cells are under 64)
+        if ((int8_t)(x - camx) >= SHADE_DIST || (int8_t)(camx - x - nx) >= SHADE_DIST - 1 ||
+            (int8_t)(z - camz) >= SHADE_DIST || (int8_t)(camz - z - nz) >= SHADE_DIST - 1) {
+            continue;
+        }
+        const int24_t dx = ground_ox + ((int24_t)(2 * x + nx - 1) << 6);
+        const int24_t dz = ground_oz + ((int24_t)(2 * z + nz - 1) << 6);
+        const int24_t cz = (dx * s + dz * c) >> 7;
+        if (cz + SHADE_REACH < ground_zn || cz - SHADE_REACH > ground_zf) {
+            continue;
+        }
+        const int24_t cx = (dx * c - dz * s) >> 7;
+        // wholly left or right of the view (a wider one: |x| <= 2 z)
+        const int24_t side = 2 * (cz + SHADE_REACH) + SHADE_REACH;
+        if (cx > side || cx < -side) {
+            continue;
+        }
+        const uint8_t fog = groundFog((uint8_t)(x + (nx >> 1)), (uint8_t)(z + (nz >> 1)));
+        n += groundQuads(cx, cz, -((nc[nx] + ns[nz]) >> 1), (nc[nz] - ns[nx]) >> 1,
+                         (nc[nx] - ns[nz]) >> 1, (ns[nx] + nc[nz]) >> 1,
+                         &projected[n], (uint8_t)(world->ground + r[4] * MAT_LIGHT + fog));
+        if (n > PROJECT_BATCH - 3) {
+            num_projected += n;
+            if (!fillLogged(n)) {
+                return;                 // every row covered
+            }
+            n = 0;
+        }
+    }
+    num_projected += n;
+    fillLogged(n);
+}
+
+static void groundLight(void) {
+    static int24_t half_c[LAMP_REACH + 1], half_s[LAMP_REACH + 1];
+    static int24_t lamp_x[GROUND_LAMPS_MAX], lamp_z[GROUND_LAMPS_MAX];
+    static uint8_t lamp_fog[GROUND_LAMPS_MAX];
+    if (!ground_lamp_count || !groundSetup()) {
+        return;
+    }
     const int24_t s = cam_sin, c = cam_cos;
     // (R + 1/2) cos and sin for R = 0 .. LAMP_REACH, rounded down: by addition
     half_c[0] = c >> 1;
@@ -257,13 +333,10 @@ static void groundLight(void) {
     // per lamp: its cell centre in camera space and whether it is in the fog (as a box would be)
     for (uint8_t i = 0; i < ground_lamp_count; i++) {
         const int8_t *l = ground_lamps[i];
-        const int24_t dx = ox + ((int24_t)l[0] << 7), dz = oz + ((int24_t)l[1] << 7);
+        const int24_t dx = ground_ox + ((int24_t)l[0] << 7), dz = ground_oz + ((int24_t)l[1] << 7);
         lamp_x[i] = (dx * c - dz * s) >> 7;
         lamp_z[i] = (dx * s + dz * c) >> 7;
-        const int24_t fx = (win_cx - WINDOW_HALF) * CHUNK_SIZE + l[0] - cam_cell_x;
-        const int24_t fz = (win_cz - WINDOW_HALF) * CHUNK_SIZE + l[1] - cam_cell_z;
-        lamp_fog[i] = fog_dist < render_dist && fx * fx + fz * fz >= (int24_t)fog_dist * fog_dist
-                      ? MAT_FOGGED : 0;
+        lamp_fog[i] = groundFog((uint8_t)l[0], (uint8_t)l[1]);
     }
     uint8_t n = 0;                      // projected[] used
     for (uint8_t level = LIGHT_MAX; level > sky_light; level--) {
@@ -272,7 +345,7 @@ static void groundLight(void) {
             if (r < 0) {
                 continue;
             }
-            n += groundQuads(lamp_x[i], lamp_z[i], half_c[r], half_s[r], &projected[n],
+            n += groundQuads(lamp_x[i], lamp_z[i], -half_s[r], half_c[r], half_c[r], half_s[r], &projected[n],
                              (uint8_t)(world->ground + level * MAT_LIGHT + lamp_fog[i]));
             if (n > PROJECT_BATCH - 3) {
                 num_projected += n;
@@ -376,6 +449,10 @@ done:
     // also at the box cap: MAX_PROJECTED limits voxels only. Every row covered hides the ground
     if (fillBoxes(projected, 0)) {
         highlightGround();
-        groundLight();
+        if (sky_light >= LIGHT_MAX) {
+            groundShade();              // by day shadows, else lamp light
+        } else {
+            groundLight();
+        }
     }
 }

@@ -24,6 +24,9 @@ extern const uint8_t blocks[MAT_COUNT][4];
 // 0 (night) .. LIGHT_MAX (day)
 extern uint8_t sky_light;
 
+// the Shadows setting (title.c): daytime shadows (light.h) drawn
+extern uint8_t shadows_on;
+
 // The colour byte of the ground below the horizon, 3 times (fill.S reads it), for even and for odd
 // rows: the top colour of the world's ground material, or GROUND_COLOUR without a ground plane,
 // shaded. And the same half fogged. The background rows: fill.h

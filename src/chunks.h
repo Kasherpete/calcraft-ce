@@ -106,7 +106,9 @@ typedef struct {
                                      // runs off: farther, too tall, or runs_enabled is 0)
     uint8_t edited;                  // has entries of the edit log (edit.h): runs off, its exposed
                                      // faces computed at runtime
-    uint8_t light;                   // CHUNK_LAMPS, CHUNK_LIT (light.h)
+    uint8_t light;                   // CHUNK_LAMPS, CHUNK_LIT, CHUNK_SHADED (light.h)
+    uint8_t shade[CHUNK_SIZE];       // by day: shadowed ground cells, a row per z, bit x (light.c)
+    uint8_t stand[CHUNK_SIZE];       // by day: columns with a block standing on the ground
     int8_t  rec[CHUNK_MAX][5];       // {x, Y, z, material, exposed FACE_*}, or runs (above)
 } chunk_t;
 

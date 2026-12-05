@@ -3,6 +3,8 @@
 #include <graphx.h>
 
 #include "colours.h"
+#include "chunks.h"
+#include "light.h"
 #include "world.h"
 #include "day_palettes.h"
 
@@ -53,6 +55,8 @@ _Static_assert(MAT_FOGGED == MAT_COUNT && MAT_HI == 2 * MAT_COUNT && MAT_LIGHT =
 
 uint8_t materials[(LIGHT_MAX + 1) * MAT_LIGHT][4];
 uint8_t sky_light;
+uint8_t shadows_on = 1;
+static uint8_t built_shadows;       // shadows_on as materials[] were built
 uint24_t day_time;
 uint24_t ground_colour3[2];
 uint24_t bg_dither3[2];
@@ -83,6 +87,7 @@ static void rowPair(uint24_t *pair, uint8_t v) {
 // materials[] and the ground colours for sky_light. A set of MAT_LIGHT per block light level, each
 // showing the brighter of that and the sky. The lamp itself is never shaded
 static void build(void) {
+    built_shadows = shadows_on;
     uint8_t (*mat)[4] = materials;
     for (uint8_t block = 0; block <= LIGHT_MAX; block++, mat += MAT_LIGHT) {
         const uint8_t level = block > sky_light ? block : sky_light;
@@ -90,6 +95,14 @@ static void build(void) {
             uint8_t face[4];
             for (uint8_t f = 0; f < 4; f++) {
                 face[f] = shade(blocks[m][f], m == MAT_LAMP ? 0 : LIGHT_MAX - level);
+            }
+            // by day the SHADE_* sets are a block in shadow (light.h): its top darker
+            if (shadows_on && sky_light >= LIGHT_MAX && m != MAT_LAMP) {
+                if (block == SHADE_FULL) {
+                    face[MAT_TOP] = shade(face[MAT_TOP], 2);
+                } else if (block == SHADE_HALF) {
+                    face[MAT_TOP] = shade(face[MAT_TOP], 1);
+                }
             }
             // at level 0 (night) every face is half black (one that starts black has it already). At
             // level 1 (dusk), sides that came out as one solid colour get it on the x side, to keep
@@ -139,9 +152,13 @@ static void build(void) {
 
 void coloursUpdate(uint8_t menu) {
     const uint8_t sky = menu ? LIGHT_MAX : day_light[day_time >> 17];
-    if (sky != sky_light) {
+    if (sky != sky_light || shadows_on != built_shadows) {
+        const uint8_t was_day = sky_light >= LIGHT_MAX;
         sky_light = sky;
         build();
+        if (was_day != (sky >= LIGHT_MAX) && win_cx != CHUNK_NONE) {
+            lightRefresh();             // shadows <-> lamp light
+        }
     }
 }
 

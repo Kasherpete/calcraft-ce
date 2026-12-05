@@ -1,21 +1,21 @@
-; groundQuads: one diamond of a lamp light on the ground (scene.c, groundLight), clipped, projected
-; and written as quads for fill.S.
+; groundQuads: one parallelogram on the ground (scene.c: a diamond of lamp light, or a rectangle of
+; shadow), clipped, projected and written as quads for fill.S.
 ;
-;   uint8_t groundQuads(int24_t cx, int24_t cz, int24_t hc, int24_t hs, projected_box_t *out,
-;                       uint8_t mat)
+;   uint8_t groundQuads(int24_t cx, int24_t cz, int24_t ux, int24_t uz, int24_t vx, int24_t vz,
+;                       projected_box_t *out, uint8_t mat)
 ;
-; In camera space (1/SUB units, not x3) the diamond has its centre at (cx, cz) and the corners
-; (cx - hs, cz + hc), (cx + hc, cz + hs), (cx + hs, cz - hc), (cx - hc, cz - hs): +z, +x, -z, -x in
-; the world, the clockwise order of a top face. It is clipped (Sutherland-Hodgman) by the planes
+; In camera space (1/SUB units, not x3) it has its centre c at (cx, cz) and the corners c + u,
+; c + v, c - u, c - v: the clockwise order of a top face (a diamond: +z, +x, -z, -x in the world).
+; u and v are at most 960 per coordinate. It is clipped (Sutherland-Hodgman) by the planes
 ; its corners are outside of, plane k inside when f >= 0:
 ;   0: z - ground_zn    1: ground_zf - z    2: 16 z + x    3: 16 z - x
 ; Which planes its corners are outside of comes from the centre and a radius per plane (the
-; corners are the centre plus offsets in +- pairs): exact for planes 0 and 1, max(|hc|, |hs|),
-; and for 2 and 3 the bound 17 max(|hc|, |hs|), which at worst clips a diamond that needs none
+; corners are the centre plus offsets in +- pairs), r the largest of |ux| |uz| |vx| |vz|: r for
+; planes 0 and 1 and 17 r for 2 and 3 are bounds, which at worst clips a diamond that needs none
 ; (the same points come out) or clips one wholly outside to nothing. A diamond wholly outside one
 ; plane is dropped. A crossing point is a + trunc((b - a) t / 128) per coordinate, a the inside
 ; end, t = floor(128 fa / (fa - fb)) (0 .. 127, by 7 steps of division): within the edge x and z
-; range and inside the plane. The points all lie in the diamond, so an
+; range and inside the plane. The points all lie in the parallelogram, so an
 ; edge spans at most 1920 per coordinate and |fa - fb| at most 17 times that (no overflow below).
 ; Then each point is projected through the log tables (x = CENTRE_X +- 64 |x| / z,
 ; y = CENTRE_Y + 64 h / z, ground_lh = logTable of h): |x| <= 16 z and z <= ground_zf keep every
@@ -100,57 +100,58 @@
 _groundQuads:
 	push	ix
 	ld	ix, 0
-	add	ix, sp			; cx +6, cz +9, hc +12, hs +15, out +18, mat +21
+	add	ix, sp			; cx +6, cz +9, ux +12, uz +15, vx +18, vz +21, out +24, mat +27
 
 	; ---- the corners into .Lva ----
 	ld	iy, .Lva
 	ld	hl, (ix + 6)
-	ld	de, (ix + 15)
-	or	a, a
-	sbc	hl, de
-	ld	(iy + 0), hl		; cx - hs
-	ld	hl, (ix + 9)
 	ld	de, (ix + 12)
 	add	hl, de
-	ld	(iy + 3), hl		; cz + hc
-	ld	hl, (ix + 6)
-	add	hl, de
-	ld	(iy + 6), hl		; cx + hc
+	ld	(iy + 0), hl
 	ld	hl, (ix + 9)
 	ld	de, (ix + 15)
 	add	hl, de
-	ld	(iy + 9), hl		; cz + hs
+	ld	(iy + 3), hl
 	ld	hl, (ix + 6)
+	ld	de, (ix + 18)
 	add	hl, de
-	ld	(iy + 12), hl		; cx + hs
+	ld	(iy + 6), hl
 	ld	hl, (ix + 9)
+	ld	de, (ix + 21)
+	add	hl, de
+	ld	(iy + 9), hl
+	ld	hl, (ix + 6)
 	ld	de, (ix + 12)
 	or	a, a
 	sbc	hl, de
-	ld	(iy + 15), hl		; cz - hc
-	ld	hl, (ix + 6)
-	or	a, a
-	sbc	hl, de
-	ld	(iy + 18), hl		; cx - hc
+	ld	(iy + 12), hl
 	ld	hl, (ix + 9)
 	ld	de, (ix + 15)
 	or	a, a
 	sbc	hl, de
-	ld	(iy + 21), hl		; cz - hs
+	ld	(iy + 15), hl
+	ld	hl, (ix + 6)
+	ld	de, (ix + 18)
+	or	a, a
+	sbc	hl, de
+	ld	(iy + 18), hl
+	ld	hl, (ix + 9)
+	ld	de, (ix + 21)
+	or	a, a
+	sbc	hl, de
+	ld	(iy + 21), hl
 
 	; ---- the planes some corner is outside of (bit k) into c; none inside one: dropped ----
 	ld	hl, (ix + 12)
 	call	.Labs
 	ex	de, hl
 	ld	hl, (ix + 15)
-	call	.Labs
-	push	hl
-	or	a, a
-	sbc	hl, de
-	pop	hl
-	jr	nc, 1f
-	ex	de, hl
-1:	ld	(.Lra), hl		; max(|hc|, |hs|)
+	call	.Lmax
+	ld	hl, (ix + 18)
+	call	.Lmax
+	ld	hl, (ix + 21)
+	call	.Lmax
+	ld	(.Lra), de		; the largest of |ux| |uz| |vx| |vz|
 	ld	c, 0
 	ld	hl, (ix + 9)
 	ld	de, (_ground_zn)
@@ -172,7 +173,7 @@ _groundQuads:
 	add	hl, hl
 	add	hl, hl
 	add	hl, de
-	ld	(.Lrr), hl		; 17 max(|hc|, |hs|)
+	ld	(.Lrr), hl		; 17 times that
 	ld	hl, (ix + 9)
 	add	hl, hl
 	add	hl, hl
@@ -189,9 +190,9 @@ _groundQuads:
 	sbc	hl, de
 	ld	de, (.Lrr)
 	TEST	3			; 16 cz - cx
-	ld	hl, (ix + 18)
+	ld	hl, (ix + 24)
 	ld	(.Lbox), hl
-	ld	a, (ix + 21)
+	ld	a, (ix + 27)
 	ld	(.Lmat), a		; IX free from here (pop ix restores it)
 	ld	hl, .Lva
 	ld	(.Lsrc), hl
@@ -326,6 +327,18 @@ _groundQuads:
 .Lnone:
 	xor	a, a
 	pop	ix
+	ret
+
+
+; ---- de = max(de, |hl|)
+.Lmax:
+	call	.Labs
+	push	hl
+	or	a, a
+	sbc	hl, de
+	pop	hl
+	ret	c
+	ex	de, hl
 	ret
 
 

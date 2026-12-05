@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "light.h"
+#include "colours.h"
 #include "world.h"
 
 // Chunk loads and edits only: built for size (CLAUDE.md, "Memory")
@@ -22,6 +23,8 @@ uint8_t lampLight(int8_t (*rec)[5], uint8_t n, const int8_t (*lamp)[3], uint8_t 
 
 int8_t ground_lamps[GROUND_LAMPS_MAX][3];
 uint8_t ground_lamp_count;
+uint8_t ground_shades[GROUND_SHADES_MAX][5];
+uint8_t ground_shade_count;
 
 static uint8_t isLamp(const int8_t *r) {
     if ((uint8_t)r[4] & FACE_RUN_REC) {
@@ -31,12 +34,166 @@ static uint8_t isLamp(const int8_t *r) {
 }
 
 void lightScan(chunk_t *ch) {
-    ch->light &= CHUNK_LIT;
+    ch->light &= CHUNK_LIT | CHUNK_SHADED;
     for (uint8_t i = 0; i < ch->n; i++) {
         if (isLamp(ch->rec[i])) {
             ch->light |= CHUNK_LAMPS;
             return;
         }
+    }
+}
+
+// bit x, and 8 z: without the library shifts
+static const uint8_t bits[CHUNK_SIZE] = {1, 2, 4, 8, 16, 32, 64, 128};
+static const uint8_t row8[CHUNK_SIZE] = {0, 8, 16, 24, 32, 40, 48, 56};
+
+// By day: the shadows of one chunk (a column does not leave it). Sets every voxel's light bits, and
+// the ground cells under a block (not those a block stands on). lit: lampLight just set the bits
+// to the lamp levels, which brighten the shadows
+static void shadeChunk(chunk_t *ch, uint8_t lit) {
+    static int8_t top[CHUNK_SIZE * CHUNK_SIZE];     // per column, the least record Y (the highest)
+    // nothing above anything, and no light bits to clear
+    if (!lit && !(ch->light & (CHUNK_LIT | CHUNK_SHADED)) && (!ch->n || (ch->ymin == ch->ymax && ch->ymin >= 0))) {
+        ch->light &= CHUNK_LAMPS;
+        return;
+    }
+    memset(top, 127, sizeof top);
+    memset(ch->shade, 0, sizeof ch->shade);
+    memset(ch->stand, 0, sizeof ch->stand);
+    for (uint8_t i = 0; i < ch->n; i++) {
+        const int8_t *r = ch->rec[i];
+        if ((uint8_t)r[4] & FACE_RUN_REC) {
+            continue;
+        }
+        int8_t *t = &top[row8[(uint8_t)r[2]] + (uint8_t)r[0]];
+        if (r[1] < *t) {
+            *t = r[1];
+        }
+        // Y 0 and 1: the cells on the ground and in its surface
+        if (r[1] == 0 || r[1] == 1) {
+            ch->stand[(uint8_t)r[2]] |= bits[(uint8_t)r[0]];
+        }
+    }
+    uint8_t shaded = 0;
+    for (uint8_t i = 0; i < ch->n; i++) {
+        int8_t *r = ch->rec[i];
+        if ((uint8_t)r[4] & FACE_RUN_REC) {
+            continue;
+        }
+        uint8_t m = (uint8_t)r[3] & (MAT_LIGHT - 1);
+        const uint8_t lamp_bits = lit ? (uint8_t)r[3] - m : 0;
+        if (lamp_bits < LIGHT_MAX * MAT_LIGHT && ((uint8_t)r[4] & FACE_TOP) && (m & (MAT_COUNT - 1)) != MAT_LAMP &&
+            top[row8[(uint8_t)r[2]] + (uint8_t)r[0]] < r[1]) {
+            m |= lamp_bits ? SHADE_HALF * MAT_LIGHT : SHADE_FULL * MAT_LIGHT;
+            shaded = 1;
+        }
+        r[3] = (int8_t)m;
+    }
+    if (world->ground != WORLD_NO_GROUND) {
+        const int8_t *t = top;
+        for (uint8_t z = 0; z < CHUNK_SIZE; z++) {
+            uint8_t row = 0;
+            for (uint8_t bit = 1; bit; bit <<= 1, t++) {
+                if (*t < 0) {
+                    row |= bit;
+                }
+            }
+            row &= (uint8_t)~ch->stand[z];
+            ch->shade[z] = row;
+            if (row) {
+                shaded = 1;
+            }
+        }
+    }
+    ch->light &= CHUNK_LAMPS;
+    if (shaded) {
+        ch->light |= CHUNK_SHADED;
+    }
+}
+
+// the light level of ground cell (x, z) from the lamps (ground_lamps)
+static uint8_t lampGround(int8_t x, int8_t z) {
+    uint8_t level = 0;
+    for (uint8_t i = 0; i < ground_lamp_count; i++) {
+        const int8_t *l = ground_lamps[i];
+        const int8_t dx = (int8_t)(x - l[0]), dz = (int8_t)(z - l[1]);
+        const int8_t d = (int8_t)((dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) - l[2]);
+        if (d <= LAMP_REACH && LEVEL(d) > level) {
+            level = LEVEL(d);
+        }
+    }
+    return level;
+}
+
+// The cells need[] (a row per z, bit x) of a chunk whose first cell is (x0, z0) as rectangles of
+// one kind. A rectangle may also take cells a block stands on (nothing of them shows), so a tree
+// is one
+static void shadeRects(const uint8_t *cells, const uint8_t *stand, uint8_t x0, uint8_t z0, uint8_t kind) {
+    uint8_t need[CHUNK_SIZE];
+    memcpy(need, cells, sizeof need);
+    for (uint8_t z = 0; z < CHUNK_SIZE; z++) {
+        while (need[z]) {
+            const uint8_t ok = cells[z] | stand[z];
+            uint8_t x = 0, bit = 1;
+            while (!(need[z] & bit)) {
+                x++;
+                bit <<= 1;
+            }
+            uint8_t m = 0, nx = 0, nz = 1;
+            for (; ok & bit; bit <<= 1, nx++) {     // bit ends as 0 past x = 7
+                m |= bit;
+            }
+            need[z] &= (uint8_t)~m;
+            while (z + nz < CHUNK_SIZE && (need[z + nz] & m) && ((cells[z + nz] | stand[z + nz]) & m) == m) {
+                need[z + nz] &= (uint8_t)~m;
+                nz++;
+            }
+            if (ground_shade_count == GROUND_SHADES_MAX) {
+                return;
+            }
+            uint8_t *s = ground_shades[ground_shade_count++];
+            s[0] = (uint8_t)(x0 + x);
+            s[1] = (uint8_t)(z0 + z);
+            s[2] = nx;
+            s[3] = nz;
+            s[4] = kind;
+        }
+    }
+}
+
+// The shadowed ground of the window, nearest chunks first (the cap). Lamps brighten it cell by
+// cell, so ground_lamps must be listed first (lightGround)
+static void shadeGround(void) {
+    ground_shade_count = 0;
+    for (uint8_t k = 0; k < WINDOW_N; k++) {
+        const uint8_t w = visit_order[k];
+        const chunk_t *ch = win[w];
+        if (!(ch->light & CHUNK_SHADED)) {
+            continue;
+        }
+        const uint8_t x0 = (uint8_t)(w % WINDOW * CHUNK_SIZE), z0 = (uint8_t)(w / WINDOW * CHUNK_SIZE);
+        uint8_t full[CHUNK_SIZE], half[CHUNK_SIZE];
+        memcpy(full, ch->shade, sizeof full);
+        memset(half, 0, sizeof half);
+        if (ground_lamp_count) {
+            for (uint8_t z = 0; z < CHUNK_SIZE; z++) {
+                uint8_t bit = 1;
+                for (uint8_t x = 0; x < CHUNK_SIZE; x++, bit <<= 1) {
+                    if (!(full[z] & bit)) {
+                        continue;
+                    }
+                    const uint8_t level = lampGround((int8_t)(x0 + x), (int8_t)(z0 + z));
+                    if (level) {
+                        full[z] &= (uint8_t)~bit;
+                        if (level < LIGHT_MAX) {
+                            half[z] |= bit;
+                        }
+                    }
+                }
+            }
+        }
+        shadeRects(full, ch->stand, x0, z0, SHADE_FULL);
+        shadeRects(half, ch->stand, x0, z0, SHADE_HALF);
     }
 }
 
@@ -46,6 +203,7 @@ void lightScan(chunk_t *ch) {
 static void lightChunk(uint8_t w) {
     static int8_t lamp[LAMPS_MAX][3];
     chunk_t *ch = win[w];
+    const uint8_t day = sky_light >= LIGHT_MAX;
     uint8_t n = 0;
     const int8_t wx = (int8_t)(w % WINDOW), wz = (int8_t)(w / WINDOW);
     for (int8_t dz = -1; dz <= 1; dz++) {
@@ -75,10 +233,15 @@ static void lightChunk(uint8_t w) {
             }
         }
     }
-    if (n == 0 && !(ch->light & CHUNK_LIT)) {
+    if (!day && n == 0 && !(ch->light & (CHUNK_LIT | CHUNK_SHADED))) {
         return;                 // the usual case
     }
-    const uint8_t lit = lampLight(ch->rec, ch->n, (const int8_t (*)[3])lamp, n);
+    // by day without lamps there is nothing to ask lampLight (it would only clear the bits)
+    const uint8_t lit = n || !day ? lampLight(ch->rec, ch->n, (const int8_t (*)[3])lamp, n) : 0;
+    if (day) {
+        shadeChunk(ch, lit);    // no runs lost: only top faces are shaded
+        return;
+    }
     ch->light &= CHUNK_LAMPS;
     if (lit) {
         ch->light |= CHUNK_LIT;
@@ -134,16 +297,16 @@ static void lightGround(void) {
 }
 
 uint8_t groundLevel(int8_t x, int8_t z) {
-    uint8_t level = 0;
-    for (uint8_t i = 0; i < ground_lamp_count; i++) {
-        const int8_t *l = ground_lamps[i];
-        const int8_t dx = (int8_t)(x - l[0]), dz = (int8_t)(z - l[1]);
-        const int8_t d = (int8_t)((dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) - l[2]);
-        if (d <= LAMP_REACH && LEVEL(d) > level) {
-            level = LEVEL(d);
+    if (sky_light >= LIGHT_MAX) {
+        for (uint8_t i = 0; i < ground_shade_count; i++) {
+            const uint8_t *s = ground_shades[i];
+            if ((uint8_t)(x - s[0]) < s[2] && (uint8_t)(z - s[1]) < s[3]) {
+                return s[4];
+            }
         }
+        return 0;
     }
-    return level;
+    return lampGround(x, z);
 }
 
 // Light only adds up, so an old chunk changes only if a new chunk beside it brought a lamp (one
@@ -159,23 +322,35 @@ void lightWindow(const uint8_t *fresh) {
         }
     }
     lightGround();
+    if (sky_light >= LIGHT_MAX) {
+        shadeGround();
+    }
+}
+
+void lightRefresh(void) {
+    uint8_t all[WINDOW_N];
+    memset(all, 1, sizeof all);
+    lightWindow(all);
 }
 
 void lightEdit(uint8_t w, uint8_t lamp) {
     lightScan(win[w]);
     if (!lamp) {
         lightChunk(w);
-        return;
-    }
-    uint8_t changed[WINDOW_N];          // a lamp came or went: the 3 x 3 chunks around it
-    memset(changed, 0, sizeof changed);
-    changed[w] = 1;
-    for (uint8_t i = 0; i < WINDOW_N; i++) {
-        if (near(i, changed)) {
-            lightChunk(i);
+    } else {
+        uint8_t changed[WINDOW_N];      // a lamp came or went: the 3 x 3 chunks around it
+        memset(changed, 0, sizeof changed);
+        changed[w] = 1;
+        for (uint8_t i = 0; i < WINDOW_N; i++) {
+            if (near(i, changed)) {
+                lightChunk(i);
+            }
         }
+        lightGround();
     }
-    lightGround();
+    if (sky_light >= LIGHT_MAX) {
+        shadeGround();
+    }
 }
 
 #pragma clang attribute pop

@@ -46,7 +46,7 @@ void titleLowMemory(uint24_t need, uint24_t avail);
 void titlePause(uint8_t can_save);
 // Autosave setting (not used yet)
 extern uint8_t autosave_on;
-// the settings (render distance, fog, FPS info, autosave, crosshair hiding) from the AppVar CCSETUP, if valid
+// the settings (render distance, fog, FPS info, autosave, crosshair hiding, shadows) from the AppVar CCSETUP, if valid
 void titleLoadSettings(void);
 // writes and archives CCSETUP if the settings changed: after gfx_End (archiving may garbage collect)
 // and after the world is closed (creating a variable may move a world in RAM)
