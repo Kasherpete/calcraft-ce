@@ -7,8 +7,9 @@
 //   Below the list: New (an empty world, named first) and Rename (the world last selected), both
 //   on a name screen (keys type letters as with alpha lock; [alpha] switches capitals, small
 //   letters, digits). The AppVars they leave in RAM are archived at exit (worldArchivePending).
-// - Settings: render distance, fog, the FPS / frame time HUD (applied at once: camera.h, hud.h),
-//   and where to star the project.
+// - Settings (a scrolling list): render distance, fog, the FPS / frame time HUD (applied at once:
+//   camera.h, hud.h), autosave, how long until an unused crosshair hides (edit.h), How to Play
+//   (three pages), and under the list where to star the project.
 // With no world open (titleNoWorld) a message says where to get one, over a black background
 // (main draws no scene), with a Continue button to the main menu.
 // The pause menu (titlePause, [clear] in game) shares the screens: Back to Game, Settings, Save &
@@ -45,7 +46,7 @@ void titleLowMemory(uint24_t need, uint24_t avail);
 void titlePause(uint8_t can_save);
 // Autosave setting (not used yet)
 extern uint8_t autosave_on;
-// the settings (render distance, fog, FPS info, autosave) from the AppVar CCSETUP, if valid
+// the settings (render distance, fog, FPS info, autosave, crosshair hiding) from the AppVar CCSETUP, if valid
 void titleLoadSettings(void);
 // writes and archives CCSETUP if the settings changed: after gfx_End (archiving may garbage collect)
 // and after the world is closed (creating a variable may move a world in RAM)

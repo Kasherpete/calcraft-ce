@@ -25,7 +25,8 @@
 #define BUTTON_Y0  50
 #define BUTTON_DY  20
 
-#define TITLE_COLOUR     0xd5   // grey
+#define TITLE_COLOUR     0x65   // grey
+#define HEADER_COLOUR    0x55
 #define TEXT_COLOUR      0x77   // white
 #define SHADOW_COLOUR    0x00   // black
 #define BUTTON_COLOUR    0x55   // grey
@@ -45,7 +46,7 @@
 
 // PICO-8 text: lowercase shows as its capitals (pico8_font.h)
 #define EDITION_TEXT  "ti84+ edition"
-#define VERSION_TEXT  "v1.5.1"
+#define VERSION_TEXT  "v1.5.3"
 #define SITE_TEXT     "kasher.dev"
 
 // The splash: PICO-8 text rising 3 px per 8 to the right (about 20 degrees), centred here
@@ -75,6 +76,7 @@ static uint8_t splash_ready = 0;
 #define SCREEN_NAME      3      // typing a world name (rename, or a new world)
 #define SCREEN_NOWORLD   4      // no world could be opened: where to get one, Continue
 #define SCREEN_LOWMEM    5      // the chosen world cannot be saved: Continue plays it
+#define SCREEN_HELP      6      // how to play (from the settings); selected is the page
 
 static const char *const labels[BUTTONS] = {"Play", "Settings", "Quit"};
 static uint8_t screen = SCREEN_MAIN;
@@ -111,8 +113,10 @@ static uint8_t key_last[KEY_GROUPS], key_down[KEY_GROUPS], key_up[KEY_GROUPS];
 #define SET_FOG      1
 #define SET_HUD      2
 #define SET_AUTOSAVE 3
-#define SET_DONE     4
-#define SETTINGS     5
+#define SET_CROSSHAIR 4
+#define SET_HELP     5
+#define SET_DONE     6
+#define SETTINGS     7
 #define RENDER_MIN   8          // render distance steps, up to GRID_RANGE
 #define RENDER_STEP  4
 _Static_assert((GRID_RANGE - RENDER_MIN) % RENDER_STEP == 0, "the steps must reach GRID_RANGE");
@@ -120,9 +124,23 @@ _Static_assert((GRID_RANGE - RENDER_MIN) % RENDER_STEP == 0, "the steps must rea
 static uint8_t fog_on = FOG_DIST < GRID_RANGE;
 uint8_t autosave_on = 1;
 
-// the settings AppVar: render_dist, fog_on, hud_shown, autosave_on
+// crosshair_hide's choices, in seconds (0: never)
+#define HIDE_STEPS  5
+static const uint8_t hide_steps[HIDE_STEPS] = {5, 15, 30, 60, 0};
+
+// the index of s in hide_steps, or HIDE_STEPS
+static uint8_t hideStep(uint8_t s) {
+    uint8_t i = 0;
+    while (i < HIDE_STEPS && hide_steps[i] != s) {
+        i++;
+    }
+    return i;
+}
+
+// the settings AppVar: render_dist, fog_on, hud_shown, autosave_on, crosshair_hide
 #define SETTINGS_APPVAR "CCSETUP"
-#define SETTINGS_BYTES  4
+#define SETTINGS_BYTES  5
+#define SETTINGS_OLD    4       // an older file: without crosshair_hide
 static uint8_t settings_saved[SETTINGS_BYTES];  // as in the AppVar: unchanged settings are not rewritten
 
 static void settingsGet(uint8_t *b) {
@@ -130,6 +148,7 @@ static void settingsGet(uint8_t *b) {
     b[1] = fog_on;
     b[2] = hud_shown;
     b[3] = autosave_on;
+    b[4] = crosshair_hide;
 }
 
 // render_dist and fog_dist from the settings: fog over the last third, so 16 at 24 (FOG_DIST)
@@ -154,6 +173,15 @@ static void changeSetting(uint8_t item, int8_t dir, uint8_t wrap) {
         hud_shown = !hud_shown;
     } else if (item == SET_AUTOSAVE) {
         autosave_on = !autosave_on;
+    } else if (item == SET_CROSSHAIR) {
+        int24_t i = hideStep(crosshair_hide) + dir;
+        if (i >= HIDE_STEPS) {
+            i = wrap ? 0 : HIDE_STEPS - 1;
+        }
+        if (i < 0) {
+            i = 0;
+        }
+        crosshair_hide = hide_steps[i];
     }
     applySettings();
 }
@@ -165,11 +193,12 @@ void titleLoadSettings(void) {
     if (!h) {
         return;
     }
-    const uint8_t ok = ti_Read(b, SETTINGS_BYTES, 1, h) == 1;
+    memcpy(b, settings_saved, SETTINGS_BYTES);     // what a shorter file lacks keeps its default
+    const uint8_t ok = ti_Read(b, 1, SETTINGS_BYTES, h) >= SETTINGS_OLD;
     ti_Close(h);
     // a file from elsewhere: every value checked
     if (!ok || b[0] < RENDER_MIN || b[0] > GRID_RANGE || (b[0] - RENDER_MIN) % RENDER_STEP ||
-        b[1] > 1 || b[2] > 1 || b[3] > 1) {
+        b[1] > 1 || b[2] > 1 || b[3] > 1 || hideStep(b[4]) == HIDE_STEPS) {
         return;
     }
     memcpy(settings_saved, b, SETTINGS_BYTES);
@@ -177,6 +206,7 @@ void titleLoadSettings(void) {
     fog_on = b[1];
     hud_shown = b[2];
     autosave_on = b[3];
+    crosshair_hide = b[4];
     applySettings();
 }
 
@@ -207,6 +237,48 @@ static uint8_t list_sel = 0;    // the world last selected (Rename renames it, t
 static uint8_t bottom = BOTTOM_NEW;    // the bottom button last selected
 static const char *list_error = NULL;
 static uint8_t chosen_world = 0;
+
+// ---- how to play ----
+// PICO-8 text, so lowercase; at most 31 characters a line
+#define HELP_PAGES  3
+#define HELP_LINES  10
+static const char *const help_titles[HELP_PAGES] = {"Moving", "Building", "Good to Know"};
+static const char *const help_text[HELP_PAGES][HELP_LINES] = {
+    {
+        "up / down      walk",
+        "left / right   turn",
+        "alpha / stat   strafe",
+        "2nd            jump",
+        "math           crouch",
+        "clear          pause menu",
+        "",
+        "in menus: arrows move,",
+        "2nd or enter choose,",
+        "clear goes back.",
+    }, {
+        "del            break",
+        "x,t,n          place",
+        "graph          next block",
+        "mode / apps    aim up / down",
+        "",
+        "you cannot look up or down:",
+        "move the crosshair instead.",
+        "tap: next block, hold: glide.",
+        "the square beside it is the",
+        "block you will place.",
+    }, {
+        "reach is 5 blocks.",
+        "an x on the crosshair means",
+        "the edit was refused.",
+        "the ground cannot be dug.",
+        "lamps light up the night.",
+        "",
+        "save & quit keeps changes.",
+        "autosave: every 5 minutes.",
+        "play > new makes an empty",
+        "world.",
+    },
+};
 
 // ---- the name screen ----
 // Keys type like the OS with alpha lock: [math] A, [apps] B ... [0] space, [.] ':', [(-)] '?'.
@@ -484,6 +556,21 @@ uint8_t titleUpdate(uint24_t dt) {
     if (screen == SCREEN_WORLDS) {
         return worldsUpdate(pressed, released);
     }
+    if (screen == SCREEN_HELP) {
+        if ((pressed & KEY_LEFT) && selected > 0) {
+            selected--;
+        }
+        if ((pressed & KEY_RIGHT) && selected < HELP_PAGES - 1) {
+            selected++;
+        }
+        // [2nd] turns the page too, and leaves from the last one
+        if ((pressed & KEY_BACK) || ((released & KEY_CHOOSE) && selected == HELP_PAGES - 1)) {
+            openScreen(SCREEN_SETTINGS, SET_HELP);
+        } else if (released & KEY_CHOOSE) {
+            selected++;
+        }
+        return TITLE_STAY;
+    }
 
     // the buttons of this screen
     const uint8_t n = screen == SCREEN_SETTINGS ? SETTINGS : paused ? PAUSE_BUTTONS : BUTTONS;
@@ -533,6 +620,8 @@ uint8_t titleUpdate(uint24_t dt) {
         if (released & KEY_CHOOSE) {
             if (selected == SET_DONE) {
                 openScreen(SCREEN_MAIN, 1);
+            } else if (selected == SET_HELP) {
+                openScreen(SCREEN_HELP, 0);
             } else {
                 changeSetting(selected, 1, 1);
             }
@@ -622,8 +711,9 @@ static void splashRender(void) {
 #define MENU_HEAD_Y   4         // the heading (legacy font)
 #define MENU_Y0       16        // the first button
 #define MENU_DY       16
-#define SETTINGS_X    30
-#define SETTINGS_W    100
+#define SETTINGS_X    20
+#define SETTINGS_W    120
+#define SETTINGS_ROWS 5          // shown at once; the star text under them stays put
 #define STAR_Y        98        // the star text: 3 PICO-8 lines, under the settings
 #define LINE_DY       7         // a PICO-8 line: 5 rows, the shadow, a blank row
 #define LIST_X        20
@@ -727,13 +817,35 @@ static char *putStr(char *p, const char *s) {
 }
 
 static void drawHeading(const char *s) {
-    printShadowed(s, centredX(s), MENU_HEAD_Y, TITLE_COLOUR);
+    printShadowed(s, centredX(s), MENU_HEAD_Y, HEADER_COLOUR);
+}
+
+// list_top moved so that row sel is among the rows shown
+static void scrollTo(uint8_t sel, uint8_t rows) {
+    if (sel < list_top) {
+        list_top = sel;
+    }
+    if (sel >= list_top + rows) {
+        list_top = sel - (rows - 1);
+    }
+}
+
+// ^ and v beside a list of n buttons with more above or below
+static void drawScrollMarks(uint8_t n, uint8_t rows, uint8_t x) {
+    if (list_top > 0) {
+        pico8Boxed("^", x, MENU_Y0 + 4, TEXT_COLOUR);
+    }
+    if (list_top + rows < n) {
+        pico8Boxed("v", x, MENU_Y0 + (rows - 1) * MENU_DY + 4, TEXT_COLOUR);
+    }
 }
 
 static void drawSettings(void) {
     drawHeading("Settings");
+    scrollTo(selected, SETTINGS_ROWS);
     char label[LABEL_MAX];
-    for (uint8_t i = 0; i < SETTINGS; i++) {
+    for (uint8_t r = 0; r < SETTINGS_ROWS; r++) {
+        const uint8_t i = list_top + r;
         char *p = label;
         if (i == SET_RENDER) {
             p = putStr(p, "Render: ");
@@ -747,26 +859,51 @@ static void drawSettings(void) {
         } else if (i == SET_AUTOSAVE) {
             p = putStr(p, "Autosave: ");
             putStr(p, autosave_on ? "On" : "Off");
+        } else if (i == SET_CROSSHAIR) {
+            p = putStr(p, "Hide aim: ");
+            if (crosshair_hide) {
+                p = putUInt(p, crosshair_hide);
+                putStr(p, "s");
+            } else {
+                putStr(p, "Never");
+            }
+        } else if (i == SET_HELP) {
+            putStr(p, "How to Play");
         } else {
             putStr(p, "Done");
         }
-        drawButton(SETTINGS_X, MENU_Y0 + i * MENU_DY, SETTINGS_W, label, buttonColour(i == selected));
+        drawButton(SETTINGS_X, MENU_Y0 + r * MENU_DY, SETTINGS_W, label, buttonColour(i == selected));
     }
+    drawScrollMarks(SETTINGS, SETTINGS_ROWS, SETTINGS_X + SETTINGS_W + 3);
     // PICO-8 text is lowercase (its capitals)
     pico8Centred("leave a star on github!", STAR_Y, TEXT_COLOUR);
     pico8Centred("github.com/kasherpete/", STAR_Y + LINE_DY, SPLASH_COLOUR);
     pico8Centred("wireframe-engine-ce", STAR_Y + 2 * LINE_DY, SPLASH_COLOUR);
 }
 
+#define HELP_X       18
+#define HELP_Y       22
+#define HELP_FOOT_Y  104
+
+static void drawHelp(void) {
+    drawHeading(help_titles[selected]);
+    for (uint8_t i = 0; i < HELP_LINES; i++) {
+        if (help_text[selected][i][0]) {
+            pico8Boxed(help_text[selected][i], HELP_X, HELP_Y + i * LINE_DY, TEXT_COLOUR);
+        }
+    }
+    char text[TEXT_MAX];
+    char *p = putStr(text, "left/right: page ");
+    p = putUInt(p, selected + 1);
+    p = putStr(p, "/");
+    putUInt(p, HELP_PAGES);
+    pico8Centred(text, HELP_FOOT_Y, SPLASH_COLOUR);
+    pico8Centred("clear: back", HELP_FOOT_Y + LINE_DY, SPLASH_COLOUR);
+}
+
 static void drawWorlds(void) {
     drawHeading("Select World");
-    // the last selected world in view
-    if (list_sel < list_top) {
-        list_top = list_sel;
-    }
-    if (list_sel >= list_top + LIST_ROWS) {
-        list_top = list_sel - (LIST_ROWS - 1);
-    }
+    scrollTo(list_sel, LIST_ROWS);      // the last selected world in view
     char label[LABEL_MAX];
     for (uint8_t r = 0; r < LIST_ROWS && list_top + r < world_count; r++) {
         const uint8_t i = list_top + r;
@@ -778,13 +915,7 @@ static void drawWorlds(void) {
         }
         drawButton(LIST_X, MENU_Y0 + r * MENU_DY, LIST_W, label, colour);
     }
-    // more above or below
-    if (list_top > 0) {
-        pico8Boxed("^", LIST_X + LIST_W + 3, MENU_Y0 + 4, TEXT_COLOUR);
-    }
-    if (list_top + LIST_ROWS < world_count) {
-        pico8Boxed("v", LIST_X + LIST_W + 3, MENU_Y0 + (LIST_ROWS - 1) * MENU_DY + 4, TEXT_COLOUR);
-    }
+    drawScrollMarks(world_count, LIST_ROWS, LIST_X + LIST_W + 3);
 
     // the last selected world: its AppVar, its place in the list, when it was last played
     char text[TEXT_MAX];
@@ -850,7 +981,7 @@ static void drawName(void) {
 #define PAUSE_NOTE_Y  111       // under the buttons
 
 static void drawPause(void) {
-    printShadowed("Game Paused", centredX("Game Paused"), PAUSE_HEAD_Y, TITLE_COLOUR);
+    printShadowed("Game Paused", centredX("Game Paused"), PAUSE_HEAD_Y, HEADER_COLOUR);
     for (uint8_t i = 0; i < PAUSE_BUTTONS; i++) {
         drawButton(PAUSE_X, PAUSE_Y0 + i * PAUSE_DY, PAUSE_W, pause_labels[i],
                    buttonColour(i == selected));
@@ -982,6 +1113,8 @@ void titleDraw(void) {
         drawSettings();
     } else if (screen == SCREEN_WORLDS) {
         drawWorlds();
+    } else if (screen == SCREEN_HELP) {
+        drawHelp();
     } else {
         drawName();
     }

@@ -38,11 +38,14 @@ If you're having trouble installing everything, there's a more detailed guide on
 
 In menus, use the arrows to move, [2nd] or [enter] to choose and [clear] to go back.
 
+The same controls are in the game, under **Settings > How to Play**.
+
 ## Building and breaking
 
 ![The crosshair, its material swatch and the highlighted block](docs/editing.png)
 
-- You can't look up or down: move the crosshair instead. It shows while you are editing.
+- You can't look up or down: move the crosshair instead. It shows while you are editing, and
+  hides after 15 seconds unused (**Settings > Hide aim**: 5-60 seconds, or never).
 - The block you are aiming at is highlighted, and the square beside the crosshair is the material
   you will place.
 - Blocks can be placed and broken up to 5 cells away. Holding the key repeats.
@@ -133,27 +136,28 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [ ] Add entities and items
 - [x] Make the world editable (place and break blocks)
 - ~~[ ] Every other turning frame, shift the whole frame (ripoff DLSS)~~
-- [ ] Add other screens in settings (update, changelog, credits)
+- [x] Add other screens in settings (update, changelog, credits)
 - [x] Add wireframe around the voxel the cursor's facing
-- ~~[ ] Fix steady FPS (it seems to lower FPS below the 60/n snap)~~ just remove steady FPS bro smh
+- ~~[ ] Fix steady FPS (it seems to lower FPS below the 60/n snap)~~ just remove steady FPS bro
 - [x] Toggling "show FPS on world load decreases render dist, toggling it back doesn't have any effect
 - [x] Show cursor again when an edit is made, not just when the cursor is moved
-- [ ] Add game tutorial
+- [x] Add game tutorial
 - [x] Make crosshair X for only a second, even while button is being held
-
 - [x] Make zoom/trace buttons increment the length of entire selected voxel, rather than just by pixel
 - [x] Prompt user to save when 1024 edits are made (when autosave is off)
 - [x] Implement autosave
 - [x] Better handle the garbage collector
 - [x] Add lighting/shadows
 - [ ] Add HUD and/or inventory
-- [ ] Make settings menu scroll, add auto-hide crosshair toggle
+- [x] Make settings menu scroll, add auto-hide crosshair toggle
 - [ ] autosave makes keys act up even in CEmu
 - [ ] add weather
 - [x] Fix lighting glitch
 - [ ] Make leaves have a bit of day lighting
 
 ## Changelog
+
+**v1.5.3** - Performance optimizations for lighting, updated menu colors
 
 **v1.5.2** - Added lamp to light up nearby blocks at night
 

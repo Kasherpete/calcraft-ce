@@ -67,7 +67,9 @@ void editPoll(void);
 // editTargetGround: the target's cell {x, y, z} if it is the ground, else NULL
 uint8_t editTargetRecord(const chunk_t *ch);
 const int24_t *editTargetGround(void);
-// the crosshair is wanted: aimed, an edit tried or the material changed in the last IDLE_TIME
+// the crosshair is wanted: aimed, an edit tried or the material changed in the last
+// crosshair_hide seconds (a setting, title.c; 0: it never hides)
+extern uint8_t crosshair_hide;
 extern uint8_t edit_active;
 
 #endif

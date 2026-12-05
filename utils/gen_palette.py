@@ -13,22 +13,22 @@ import os
 
 # the blocks (colours.c) mix these; the UI relies on 0 black, 5 dark grey, 7 white and 12 sky
 COLOURS = [
-    (0, 0, 0),          # 0 black
-    (36, 56, 140),      # 1 deep blue
-    (88, 60, 40),       # 2 dark brown
-    (56, 100, 32),      # 3 leaf green
-    (136, 96, 64),      # 4 dirt brown
-    (88, 88, 88),       # 5 dark grey
-    (128, 128, 128),    # 6 stone grey
-    (248, 252, 248),    # 7 white
-    (160, 76, 60),      # 8 brick red
-    (168, 136, 80),     # 9 plank tan
-    (255, 188, 72),     # 10 lamp amber
-    (112, 172, 64),     # 11 grass green
-    (120, 168, 255),    # 12 sky
-    (168, 164, 160),    # 13 light grey
-    (56, 108, 224),     # 14 water blue
-    (220, 208, 160),    # 15 sand
+    (0, 0, 0),          # 0 black        rgb(0, 0, 0)
+    (36, 56, 140),      # 1 deep blue    rgb(36, 56, 140)
+    (88, 60, 40),       # 2 dark brown   rgb(88, 60, 40)
+    (56, 100, 32),      # 3 leaf green   rgb(56, 100, 32)
+    (136, 96, 64),      # 4 dirt brown   rgb(136, 96, 64)
+    (88, 88, 88),       # 5 dark grey    rgb(88, 88, 88)
+    (128, 128, 128),    # 6 stone grey   rgb(128, 128, 128)
+    (248, 252, 248),    # 7 white        rgb(248, 252, 248)
+    (160, 76, 60),      # 8 brick red    rgb(160, 76, 60)
+    (168, 136, 80),     # 9 plank tan    rgb(168, 136, 80)
+    (255, 188, 72),     # 10 lamp amber  rgb(255, 188, 72)
+    (112, 172, 64),     # 11 grass green rgb(112, 172, 64)
+    (120, 168, 255),    # 12 sky         rgb(120, 168, 255)
+    (168, 164, 160),    # 13 light grey  rgb(168, 164, 160)
+    (56, 108, 224),     # 14 water blue  rgb(56, 108, 224)
+    (220, 208, 160),    # 15 sand        rgb(220, 208, 160)
 ]
 SKY = 12            # engine.h SKY_COLOUR; no block uses it
 GLOW = (10,)        # the lamp: it stays bright at night

@@ -41,7 +41,6 @@ static uint8_t editKeys(void) {
                                               // in 1/256 rows: dt is 1/32768 s)
 #define AIM_TAP       (2 << 8)                // 1/256 LCD rows
 #define NOT_FOUND     0xff
-#define IDLE_TIME     (15L * CLOCKS_PER_SEC)   // the crosshair hides after this long unused
 
 static uint8_t  material = 0;
 static uint8_t  keys_last = 0;               // editKeys at the last editUpdate
@@ -52,6 +51,7 @@ static uint24_t repeat_time = 0;
 static uint24_t denied_time = 0;
 static uint24_t idle_time = 0;
 uint8_t edit_active = 1;
+uint8_t crosshair_hide = 15;
 // what target was cast from: the eye, the step angle, the crosshair row, 0 (STALE there: cast
 // again, the world changed or the crosshair was hidden)
 static uint8_t target_from[15];
@@ -575,7 +575,8 @@ void editUpdate(uint24_t dt) {
     if (down & (KEY_AIM_UP | KEY_AIM_DOWN | KEY_MATERIAL | KEY_BREAK | KEY_PLACE)) {
         idle_time = 0;
         edit_active = 1;
-    } else if (edit_active && (idle_time += dt) >= IDLE_TIME) {
+    } else if (edit_active && crosshair_hide &&
+               (idle_time += dt) >= (uint24_t)crosshair_hide * CLOCKS_PER_SEC) {
         edit_active = 0;
     }
 
