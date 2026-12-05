@@ -174,18 +174,19 @@ compiler path to `CEdev/bin/ez80-clang` and the include path to `CEdev/include` 
 - [x] Make the world editable (place and break blocks)
 - ~~[ ] Every other turning frame, shift the whole frame (ripoff DLSS)~~
 - [ ] Add other screens in settings (update, changelog, credits)
-- [ ] Add wireframe around the voxel the cursor's facing
+- [x] Add wireframe around the voxel the cursor's facing
 - ~~[ ] Fix steady FPS (it seems to lower FPS below the 60/n snap)~~ just remove steady FPS bro smh
 - [x] Toggling "show FPS on world load decreases render dist, toggling it back doesn't have any effect
 - [x] Show cursor again when an edit is made, not just when the cursor is moved
 - [ ] Add game tutorial
 - [x] Make crosshair X for only a second, even while button is being held
 
-- [ ] Make zoom/trace buttons increment the length of entire selected voxel, rather than just by pixel
+- [x] Make zoom/trace buttons increment the length of entire selected voxel, rather than just by pixel
 - [x] Prompt user to save when 1024 edits are made (when autosave is off)
 - [x] Implement autosave
 - [x] Better handle the garbage collector
 - [ ] Add lighting/shadows
+- [ ] Add HUD and/or inventory
 
 ## Changelog
 

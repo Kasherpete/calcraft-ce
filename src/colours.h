@@ -10,7 +10,7 @@ extern const uint8_t palette[32];
 
 // {top, x side, z side, bottom} colour bytes per material, then the same fogged: declared in
 // engine.h (fill.S reads it)
-// extern const uint8_t materials[2 * MAT_COUNT][4];
+// extern const uint8_t materials[4 * MAT_COUNT][4];
 
 // The colour byte of the ground below the horizon, 3 times (fill.S reads it): the top colour of
 // the world's ground material, or GROUND_COLOUR without a ground plane. And the same half fogged

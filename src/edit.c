@@ -40,7 +40,7 @@ static uint8_t editKeys(void) {
                                               // in 1/256 rows: dt is 1/32768 s)
 #define AIM_TAP       (2 << 8)                // 1/256 LCD rows
 #define NOT_FOUND     0xff
-#define IDLE_TIME     (5L * CLOCKS_PER_SEC)   // the crosshair hides after this long unused
+#define IDLE_TIME     (15L * CLOCKS_PER_SEC)   // the crosshair hides after this long unused
 
 static uint8_t  material = 0;
 static uint8_t  keys_last = 0;               // editKeys at the last editUpdate
@@ -51,6 +51,10 @@ static uint24_t repeat_time = 0;
 static uint24_t denied_time = 0;
 static uint24_t idle_time = 0;
 uint8_t edit_active = 1;
+// what target was cast from: the eye, the step angle, the crosshair row, 0 (STALE there: cast
+// again, the world changed or the crosshair was hidden)
+static uint8_t target_from[15];
+#define STALE  (target_from[14] = 1)
 
 
 // ---- the log ----
@@ -129,16 +133,24 @@ static uint8_t logSet(int24_t cx, int24_t cz, uint8_t xz, int8_t y, uint8_t mat)
 
 // ---- chunk records ----
 
+#pragma clang attribute pop     // per frame: for speed
+
 // the voxel record of chunk-local cell (x, Y = y + 1, z), or NOT_FOUND (runs are skipped)
+// (raycast calls it every frame for each cell: a pointer walk, Y first, which rejects most)
 static uint8_t findRecord(const chunk_t *ch, uint8_t x, int8_t Y, uint8_t z) {
-    for (uint8_t i = 0; i < ch->n; i++) {
-        const int8_t *r = ch->rec[i];
-        if (r[0] == (int8_t)x && r[1] == Y && r[2] == (int8_t)z && !((uint8_t)r[4] & FACE_RUN_REC)) {
-            return i;
+    const int8_t *r = ch->rec[0];
+    for (uint8_t n = ch->n; n != 0; n--, r += 5) {
+        if (r[1] != Y) {
+            continue;
+        }
+        if (r[0] == (int8_t)x && r[2] == (int8_t)z && !((uint8_t)r[4] & FACE_RUN_REC)) {
+            return (uint8_t)(ch->n - n);
         }
     }
     return NOT_FOUND;
 }
+
+#pragma clang attribute push (__attribute__((minsize)), apply_to = function)
 
 // the voxel records of a chunk (runs not counted)
 static uint8_t voxelCount(const chunk_t *ch) {
@@ -319,8 +331,11 @@ static uint8_t editSet(int24_t x, int24_t y, int24_t z, uint8_t mat) {
         computeExposure(w + WINDOW);
     }
     collideInvalidate();
+    STALE;
     return 1;
 }
+
+#pragma clang attribute pop     // per frame: for speed
 
 // what a ray meets in cell (x, y, z): a material, EDIT_AIR, or OUTSIDE (beyond the window)
 #define OUTSIDE  0xfe
@@ -331,6 +346,10 @@ static uint8_t cellAt(int24_t x, int24_t y, int24_t z) {
     const chunk_t *ch = windowChunk(x >> 3, z >> 3);
     if (ch == NULL) {
         return OUTSIDE;
+    }
+    // most ray cells are above or below the chunk's records: no search (raycast runs every frame)
+    if (ch->n == 0 || y + 1 < ch->ymin || y + 1 > ch->ymax) {
+        return EDIT_AIR;
     }
     const uint8_t r = findRecord(ch, x & 7, (int8_t)(y + 1), z & 7);
     return r == NOT_FOUND ? EDIT_AIR : (uint8_t)ch->rec[r][3];
@@ -343,6 +362,9 @@ typedef struct {
     uint8_t ground;              // the cell hit is the ground (y >= 0), not a voxel
 } hit_t;
 
+static hit_t   target;          // what the crosshair points at, for the highlight
+static uint8_t target_ok = 0;
+
 // From the eye through the crosshair: along the view direction at the step angle (as the camera:
 // setupCamera), and down (row - CROSSHAIR_CENTRE) / 128 per unit forward (the projection: a
 // logical row is 2 LCD rows, the focal length 64 logical pixels). Cell by cell (Amanatides & Woo)
@@ -350,9 +372,9 @@ typedef struct {
 // parameter t is the distance forward, in 1/256 units: everything fits 24 bits (32-bit maths
 // was three times the code)
 #define T_ONE  256
-static uint8_t raycast(hit_t *h) {
+static uint8_t raycast(hit_t *h, uint8_t row) {
     const uint8_t angle = ((const uint8_t *)&player_yaw)[2];
-    const int24_t d[3] = {sinTable[angle], (int24_t)(aim >> 8) - CROSSHAIR_CENTRE,
+    const int24_t d[3] = {sinTable[angle], (int24_t)row - CROSSHAIR_CENTRE,
                           sinTable[(uint8_t)(angle + 64)]};
     // the eye's cells, and the high bytes of its fractions (1/256 units). Read from the globals:
     // CELL_OF of a local copy read stack bytes clang never stored (an int16_t read of an int32_t
@@ -408,9 +430,44 @@ static uint8_t raycast(hit_t *h) {
     return 0;
 }
 
+#pragma clang attribute push (__attribute__((minsize)), apply_to = function)
+
+// A tap of the aim keys: the crosshair to the next block on screen up (dir -1) or down (+1),
+// whatever its depth: rows are cast every AIM_SCAN from the crosshair until the ray hits another
+// cell than now (the ground's cells count), and the crosshair goes to the middle of that cell's
+// rows. 0 if no other cell is hit before the edge of the screen (the caller moves it a pixel).
+// Up to ~100 rays (~25k cycles each at most): a hitch on the tap only
+#define AIM_SCAN  2                           // LCD rows: one logical row
+static uint8_t aimBlock(int8_t dir) {
+    hit_t cur, h;
+    uint8_t cur_ok = raycast(&cur, (uint8_t)(aim >> 8));
+    uint8_t first = 0, last = 0;
+    for (int24_t r = (int24_t)(aim >> 8) + dir * AIM_SCAN; r >= CROSSHAIR_MIN && r <= CROSSHAIR_MAX;
+         r += dir * AIM_SCAN) {
+        const uint8_t ok = raycast(&h, (uint8_t)r);
+        const uint8_t same = ok && cur_ok && memcmp(h.cell, cur.cell, sizeof cur.cell) == 0;
+        if (!first) {
+            if (ok && !same) {
+                first = last = (uint8_t)r;   // a new cell: now the one to stay on
+                cur = h;
+                cur_ok = 1;
+            }
+        } else if (same) {
+            last = (uint8_t)r;
+        } else {
+            break;
+        }
+    }
+    if (!first) {
+        return 0;
+    }
+    aim = (uint24_t)((first + last) >> 1) << 8;
+    return 1;
+}
+
 static uint8_t breakBlock(void) {
     hit_t h;
-    if (!raycast(&h) || h.ground) {
+    if (!raycast(&h, (uint8_t)(aim >> 8)) || h.ground) {
         return 0;
     }
     return editSet(h.cell[0], h.cell[1], h.cell[2], EDIT_AIR);
@@ -418,7 +475,7 @@ static uint8_t breakBlock(void) {
 
 static uint8_t placeBlock(void) {
     hit_t h;
-    if (!raycast(&h)) {
+    if (!raycast(&h, (uint8_t)(aim >> 8))) {
         return 0;
     }
     const int24_t *b = h.before;
@@ -439,6 +496,7 @@ void editResume(void) {
     keys_seen = 0;
     repeat_time = aim_held = idle_time = 0;
     edit_active = 1;
+    STALE;                      // a world opened or the game resumed
 }
 
 void editPoll(void) {
@@ -465,8 +523,10 @@ void editUpdate(uint24_t dt) {
     if (aim_keys == KEY_AIM_UP || aim_keys == KEY_AIM_DOWN) {
         uint24_t move = 0;
         if (pressed & aim_keys) {
-            move = AIM_TAP;
             aim_held = 0;
+            if (!aimBlock(aim_keys == KEY_AIM_UP ? -1 : 1)) {
+                move = AIM_TAP;
+            }
         } else {
             aim_held += dt;
             if (aim_held > AIM_DELAY) {
@@ -516,6 +576,41 @@ void editUpdate(uint24_t dt) {
             crosshairDenied(0);
         }
     }
+
+    // after the edits: the highlight shows the world as it is now. Cast only when something moved
+    // (a few hundred cycles per cell of the ray)
+    uint8_t from[15];
+    memcpy(from, (const void *)&player_x, 4);
+    memcpy(from + 4, (const void *)&player_y, 4);
+    memcpy(from + 8, (const void *)&player_z, 4);
+    from[12] = ((const uint8_t *)&player_yaw)[2];
+    from[13] = (uint8_t)(aim >> 8);
+    from[14] = 0;
+    if (!edit_active) {
+        target_ok = 0;
+        STALE;
+    } else if (memcmp(from, target_from, sizeof from) != 0) {
+        memcpy(target_from, from, sizeof from);
+        target_ok = raycast(&target, (uint8_t)(aim >> 8));
+    }
 }
 
 #pragma clang attribute pop
+
+// ---- the highlight: asked for by projectScene every frame, so built for speed ----
+
+uint8_t editTargetRecord(const chunk_t *ch) {
+    if (!target_ok || target.ground) {
+        return NOT_FOUND;
+    }
+    // chunk local by subtraction: a 24-bit shift is a library call, and this is every chunk drawn
+    const int24_t x = target.cell[0] - (ch->ox - 1), z = target.cell[2] - (ch->oz - 1);
+    if ((uint24_t)x >= CHUNK_SIZE || (uint24_t)z >= CHUNK_SIZE) {
+        return NOT_FOUND;
+    }
+    return findRecord(ch, (uint8_t)x, (int8_t)(target.cell[1] + 1), (uint8_t)z);
+}
+
+const int24_t *editTargetGround(void) {
+    return target_ok && target.ground ? target.cell : NULL;
+}

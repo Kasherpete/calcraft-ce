@@ -3,7 +3,9 @@
 #include "camera.h"
 #include "fill.h"
 #include "hud.h"
+#include "edit.h"
 #include "player.h"
+#include "world.h"
 
 #define MIN(x, y) (((x) < (y)) ? (x) : (y))
 #define MAX(x, y) (((x) > (y)) ? (x) : (y))
@@ -118,6 +120,77 @@ _Static_assert(GRID_RANGE + MAX_DXZ < RAD_FOG, "radTab[RAD_CULL + GRID_RANGE + d
 // the faces a chunk's runs draw, by chunk_t.mode (WORLD_RUNS_*)
 static const uint8_t run_faces[3] = {0, FACE_XP | FACE_XN, FACE_ZP | FACE_ZN};
 
+// Projects and fills records rec[0 .. n) of chunk ch a batch at a time. 0 when the frame is done:
+// every row covered or the most boxes projected
+static uint8_t projectRange(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n, uint8_t runs) {
+    for (;;) {
+        PROF(const uint24_t tp = CYCLES();)
+        uint8_t room = PROJECT_BATCH;
+        if (MAX_PROJECTED - num_projected < PROJECT_BATCH) {
+            room = (uint8_t)(MAX_PROJECTED - num_projected);
+        }
+        project_full = 0;
+        const uint8_t kept = projectRecords(rec, n, projected, room,
+                                            cam_bias_x + ch->ox, cam_bias_z + ch->oz, runs);
+        PROF(const uint24_t tf = CYCLES(); prof_proj_cycles += tf - tp;)
+        num_projected += kept;
+#ifdef FILL_REFERENCE
+        for (uint8_t i = 0; i < kept && num_logged < PROJECTED_LOG; i++) {
+            projected_log[num_logged++] = projected[i];
+        }
+#endif
+        const uint8_t open = fillBoxes(projected, kept);
+        PROF(prof_fill_cycles += CYCLES() - tf;)
+        if (!open) {
+            return 0;                   // every row is covered: the rest is hidden
+        }
+        if (!project_full) {
+            return 1;
+        }
+        if (num_projected >= MAX_PROJECTED || !kept) {
+            return 0;                   // the most boxes per frame (or a run would pass it)
+        }
+        // projected[] was full: the rest of the chunk
+        rec += n - project_left;
+        n = project_left;
+        if (!n) {
+            return 1;
+        }
+    }
+}
+
+// projectRecords with no runs takes every record for a voxel (runs are normally left out by n:
+// they come last in a plain sort). For the highlighted block's chunk, sorted with its runs among the
+// voxels, they are hidden for the moment instead: exposed byte 0, "no face can show"
+static uint8_t run_exposed[CHUNK_MAX];
+static void hideRuns(chunk_t *ch, uint8_t hide) {
+    for (uint8_t i = 0; i < ch->n; i++) {
+        int8_t *e = &ch->rec[i][4];
+        if (hide) {
+            run_exposed[i] = (uint8_t)*e & FACE_RUN_REC ? (uint8_t)*e : 0;
+            if (run_exposed[i]) {
+                *e = 0;
+            }
+        } else if (run_exposed[i]) {
+            *e = (int8_t)run_exposed[i];
+        }
+    }
+}
+
+// The ground under the crosshair is background, not a box: its top face is filled after every box,
+// so only in the pixels nothing covers
+static void highlightGround(void) {
+    const int24_t *cell = editTargetGround();
+    if (cell != NULL) {
+        static int8_t rec[1][5] = {{0, 0, 0, 0, FACE_TOP}};
+        const uint8_t g = world->ground != WORLD_NO_GROUND ? world->ground : GROUND_COLOUR & 0x0f;
+        rec[0][1] = (int8_t)(cell[1] + 1);
+        rec[0][3] = (int8_t)(g + MAT_HI);
+        fillBoxes(projected, projectRecords((const int8_t (*)[5])rec, 1, projected, 1,
+                                            cam_bias_x + cell[0] + 1, cam_bias_z + cell[2] + 1, 0));
+    }
+}
+
 // Chunks nearest first (visit_order), the boxes of each near to far (sortChunk), so the boxes reach
 // fillBoxes near to far (chunks.h, painter's order). A box with no face both towards the camera and
 // not covered by a neighbour is skipped before projecting. The per-box loop is in project.S.
@@ -177,42 +250,32 @@ void projectScene(uint24_t base) {
         }
         const int8_t (*rec)[5] = ch->rec;
         PROF(prof_records += n; prof_chunks++;)
-        for (;;) {
-            PROF(const uint24_t tp = CYCLES();)
-            uint8_t room = PROJECT_BATCH;
-            if (MAX_PROJECTED - num_projected < PROJECT_BATCH) {
-                room = (uint8_t)(MAX_PROJECTED - num_projected);
+        const uint8_t runs = run_faces[ch->mode];
+        // The block under the crosshair in its highlight colours (edit.h). If runs draw some of
+        // its faces (in the plain colours), its chunk is drawn without them
+        const uint8_t t = editTargetRecord(ch);
+        if (t == 0xff) {
+            if (!projectRange(ch, rec, n, runs)) {
+                goto done;
             }
-            project_full = 0;
-            const uint8_t kept = projectRecords(rec, n, projected, room,
-                                                cam_bias_x + ch->ox, cam_bias_z + ch->oz,
-                                                run_faces[ch->mode]);
-            PROF(const uint24_t tf = CYCLES(); prof_proj_cycles += tf - tp;)
-            num_projected += kept;
-#ifdef FILL_REFERENCE
-            for (uint8_t i = 0; i < kept && num_logged < PROJECTED_LOG; i++) {
-                projected_log[num_logged++] = projected[i];
+        } else {
+            int8_t *r = ch->rec[t];
+            const uint8_t hide = runs && ((uint8_t)r[4] & FACE_RUN);
+            if (hide) {
+                hideRuns(ch, 1);
             }
-#endif
-            const uint8_t open = fillBoxes(projected, kept);
-            PROF(prof_fill_cycles += CYCLES() - tf;)
-            if (!open) {
-                goto done;              // every row is covered: the rest is hidden
+            r[3] += MAT_HI;
+            const uint8_t more = projectRange(ch, rec, n, hide ? 0 : runs);
+            r[3] -= MAT_HI;
+            if (hide) {
+                hideRuns(ch, 0);
             }
-            if (!project_full) {
-                break;
-            }
-            if (num_projected >= MAX_PROJECTED || !kept) {
-                goto done;              // the most boxes per frame (or a run would pass it)
-            }
-            // projected[] was full: the rest of the chunk
-            rec += n - project_left;
-            n = project_left;
-            if (!n) {
-                break;
+            if (!more) {
+                goto done;
             }
         }
     }
+    highlightGround();           // (goto done skips it: every row covered hides the ground)
 done:
     chunks_done = k;
 }

@@ -39,11 +39,20 @@ const uint8_t palette[32] = {
     M(4, 2, 1),    M(5, 1, 0),    M(6, 13, 5),   M(7, 6, 13), \
     M(8, 2, 1),    M(9, 4, 2),    M(10, 9, 4),   M(11, 3, 1), \
     M(12, 13, 5),  M(13, 5, 1),   M(14, 8, 2),   M(15, 14, 8)
-const uint8_t materials[2 * MAT_COUNT][4] = {
+// Highlighted (materials[MAT_HI + m]): every byte half the face colour, half the next lighter
+// palette colour (of the darker nibble of the z side). White has none: light grey. LIGHT: that
+// colour of palette colour n in nibble n
+#define LIGHT(n)             ((unsigned)(0x7F66A7AE67D9B8D5ULL >> (4 * (n))) & 15)
+#define HIMAT(m, dark, darker) {(m) * 0x10 + LIGHT(m), (dark) * 0x10 + LIGHT(dark), \
+                                (m) * 0x10 + LIGHT(dark), (darker) * 0x10 + LIGHT(darker)}
+const uint8_t materials[4 * MAT_COUNT][4] = {
     PALETTE_MATS(MAT),
     PALETTE_MATS(FOGMAT),
+    PALETTE_MATS(HIMAT),
+    PALETTE_MATS(HIMAT),
 };
 _Static_assert(MAT_FOGGED == MAT_COUNT, "the fogged materials follow the plain ones");
+_Static_assert(MAT_HI == 2 * MAT_COUNT, "the highlighted materials follow the fogged ones");
 
 uint24_t ground_colour3;
 uint24_t bg_dither3;

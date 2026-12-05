@@ -10,7 +10,8 @@
 // Keys (in game; editKeys gathers them from kb_Data[1] and [3] into one byte):
 //   [del]      break the block under the crosshair
 //   [x,t,θ,n]  place a block of the selected material against the face the crosshair points at
-//   [mode]     crosshair up      [apps]   crosshair down   (there is no pitch: the crosshair moves)
+//   [mode]     crosshair up      [apps]   crosshair down   (there is no pitch: the crosshair moves;
+//              a tap jumps to the centre of the face one block above / below the one aimed at)
 //   [graph]    next material
 // Place and break act on the press and repeat while held. A refused edit (nothing in reach, in the
 // player's way, the chunk full, the log full) shows an X for a moment.
@@ -59,6 +60,11 @@ void editResume(void);
 void editUpdate(uint24_t dt);
 // in game, a few times a frame (as titlePoll): a key tapped for less than a frame still counts
 void editPoll(void);
+// The highlight of the block the crosshair points at (while it shows): projectScene draws it in
+// materials[MAT_HI + m]. editTargetRecord: the record of the target in chunk ch (sorted), or 0xff.
+// editTargetGround: the target's cell {x, y, z} if it is the ground, else NULL
+uint8_t editTargetRecord(const chunk_t *ch);
+const int24_t *editTargetGround(void);
 // the crosshair is wanted: aimed, an edit tried or the material changed in the last IDLE_TIME
 extern uint8_t edit_active;
 
