@@ -145,9 +145,13 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [x] Prompt user to save when 1024 edits are made (when autosave is off)
 - [x] Implement autosave
 - [x] Better handle the garbage collector
-- [ ] Add lighting/shadows
+- [x] Add lighting/shadows
 - [ ] Add HUD and/or inventory
 - [ ] Make settings menu scroll, add auto-hide crosshair toggle
+- [ ] autosave makes keys act up even in CEmu
+- [ ] add weather
+- [ ] Fix lighting glitch
+- [ ] Make leaves have a bit of day lighting
 
 ## Changelog
 

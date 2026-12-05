@@ -25,6 +25,10 @@
 ; (and leaves runs, FACE_RUN_REC, as they are).
 ; All do nothing for n = 0.
 ;
+; lampLight (light.c) stores in the light bits of each voxel (not run) record the level for its
+; least Manhattan distance d to the lamps ({x, Y, z} relative to the chunk): (7 - d) / 2, none from
+; d = 6, a lamp block LIGHT_MAX. It returns nonzero if any voxel is lit.
+;
 ; In C these were about 500 (copy) and 1.5k (mark and expose) cycles per voxel, and 80 per
 ; neighbour record: sign extensions, 16-bit lookups, spills, library calls.
 ;
@@ -33,6 +37,9 @@
 
 #include "engine.h"
 
+#if MAT_COUNT != 16 || MAT_LIGHT != 64 || LIGHT_MAX != 3 || LAMP_REACH != 5
+#error "lampLight builds the light bits by shifting"
+#endif
 #if OCC_ROW != 10 || OCC_LAYER != 100
 #error "occExpose reads the neighbours as (ix + d): OCC_LAYER must stay under 128"
 #endif
@@ -269,4 +276,104 @@ _occExpose:
 	pop	ix
 	ret
 
+; uint8_t lampLight(int8_t (*rec)[5], uint8_t n, const int8_t (*lamp)[3], uint8_t lamps)
+; ixl: the least distance, ixh: the light bits seen. The record cell is patched into the loop over
+; the lamps. Distances through gridDist (sort.S, 256 aligned): |d| at d + GRID_RANGE
+	.section	.text._lampLight,"ax",@progbits
+	.global	_lampLight
+_lampLight:
+	push	ix
+	ld	iy, 0
+	add	iy, sp
+	ld	hl, (iy + 12)
+	ld	(.Lll_lamp + 1), hl
+	ld	a, (iy + 15)
+	ld	(.Lll_lamps + 1), a
+	ld	ix, 0
+	ld	a, (iy + 9)
+	or	a, a
+	jp	z, .Lll_done
+	ld	(.Lll_left), a
+	ld	iy, (iy + 6)
+	ld	de, _gridDist
+.Lll_rec:
+	bit	7, (iy + 4)		; a run
+	jr	nz, .Lll_next
+	ld	a, (iy + 3)
+	and	a, MAT_COUNT - 1
+	cp	a, MAT_LAMP
+	ld	a, LIGHT_MAX * MAT_LIGHT	; (also a lamp left out of the list)
+	jr	z, .Lll_set
+	ld	a, GRID_RANGE
+	sub	a, (iy + 0)
+	ld	(.Lll_x + 1), a
+	ld	a, GRID_RANGE
+	sub	a, (iy + 1)
+	ld	(.Lll_y + 1), a
+	ld	a, GRID_RANGE
+	sub	a, (iy + 2)
+	ld	(.Lll_z + 1), a
+	ld	ixl, 6
+.Lll_lamps:
+	ld	a, 0			; patched: the number of lamps
+	or	a, a
+	jr	z, .Lll_level
+	ld	b, a
+.Lll_lamp:
+	ld	hl, 0			; patched
+.Lll_loop:
+	ld	a, (hl)
+	inc	hl
+.Lll_x:	add	a, 0
+	ld	e, a
+	ld	a, (de)
+	ld	c, a
+	ld	a, (hl)
+	inc	hl
+.Lll_y:	add	a, 0
+	ld	e, a
+	ld	a, (de)
+	add	a, c
+	ld	c, a
+	ld	a, (hl)
+	inc	hl
+.Lll_z:	add	a, 0
+	ld	e, a
+	ld	a, (de)
+	add	a, c			; at most 12 + 127 + 12
+	cp	a, ixl
+	jr	nc, .Lll_farther
+	ld	ixl, a
+.Lll_farther:
+	djnz	.Lll_loop
+.Lll_level:
+	ld	a, 7
+	sub	a, ixl
+	and	a, 6			; 2 (7 - d) / 2, rotated up to bits 6 and 7
+	rrca
+	rrca
+	rrca
+.Lll_set:
+	ld	c, a
+	or	a, ixh
+	ld	ixh, a
+	ld	a, (iy + 3)
+	and	a, MAT_COUNT - 1
+	or	a, c
+	ld	(iy + 3), a
+.Lll_next:
+	lea	iy, iy + 5
+	ld	hl, .Lll_left
+	dec	(hl)
+	jp	nz, .Lll_rec
+.Lll_done:
+	ld	a, ixh
+	pop	ix
+	ret
+
+	.section	.bss._lampLight,"aw",@nobits
+.Lll_left:
+	.zero	1
+
+	.extern	_gridDist
 	.extern	_occ_layer

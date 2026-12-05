@@ -356,12 +356,9 @@ _fillBoxes:
 	ld	ix, .Lpage + 128
 	ld	a, (iy + PB_FACES)
 	ld	(V(L_FACES)), a
-	ld	a, (iy + PB_MAT)	; hl = materials[mat]
-	add	a, a
-	add	a, a
-	or	a, a
-	sbc	hl, hl
-	ld	l, a
+	ld	l, (iy + PB_MAT)	; hl = materials[mat]
+	ld	h, 4
+	mlt	hl
 	ld	de, _materials
 	add	hl, de
 	ld	a, (iy + PB_KIND)
@@ -1520,13 +1517,19 @@ _drawSpans:
 	ld	hl, (.Lfield)
 	ld	ix, .Lrows
 	ld	de, SKY_COLOUR * 0x010101
+	ld	(.Lbg_now), de
+	ld	(.Lbg_next), de
 	ld	a, (_bg_rows)		; at least CENTRE_Y (fill.h)
 	ld	iyl, a
 	; A row nothing was drawn in (one open interval, [0, VIEW_W)) gets both of its LCD rows here,
 	; 320 bytes by push (about 3.3 cycles per byte), and deinterlaceFrame skips it (ldir would cost
 	; about 7.7 per byte). Other open rows get the background in their drawn LCD row only
 	.macro	BG_ROWS
-1:	ld	a, (ix + B_N)
+1:	ld	de, (.Lbg_now)		; this row the colour of one phase of the checkerboard,
+	ld	bc, (.Lbg_next)		; the next row the other
+	ld	(.Lbg_now), bc
+	ld	(.Lbg_next), de
+	ld	a, (ix + B_N)
 	or	a, (ix + B_BG)
 	jp	z, 2f			; spans cover the whole row
 	dec	a			; (B_BG is only ever set with several intervals)
@@ -1569,14 +1572,35 @@ _drawSpans:
 	or	a, a
 	jp	z, .Lbg_ground
 	ld	iyl, a
-	ld	de, (_bg_dither3)
+	ld	de, (_bg_dither3)	; even rows
+	ld	bc, (_bg_dither3 + 3)	; odd rows
+	ld	a, (_bg_rows)		; the first row of the band
+	rrca
+	jr	nc, .Lbg_fog_even
+	ld	de, (_bg_dither3 + 3)
+	ld	bc, (_bg_dither3)
+.Lbg_fog_even:
+	ld	(.Lbg_now), de
+	ld	(.Lbg_next), bc
 	BG_ROWS
 .Lbg_ground:
 	ld	a, (_bg_rows + 2)	; the ground (none when fog reaches the bottom row)
 	or	a, a
 	jp	z, .Lspans
 	ld	iyl, a
+	ld	a, (_bg_rows + 1)	; the first row of the band (no push: sp is in
+	ld	b, a			; the frame)
+	ld	a, (_bg_rows)
+	add	a, b
+	rrca
 	ld	de, (_ground_colour3)	; the world ground plane (colours.c)
+	ld	bc, (_ground_colour3 + 3)
+	jr	nc, .Lbg_ground_even
+	ld	de, (_ground_colour3 + 3)
+	ld	bc, (_ground_colour3)
+.Lbg_ground_even:
+	ld	(.Lbg_now), de
+	ld	(.Lbg_next), bc
 	BG_ROWS
 
 	; ---- the spans ----
@@ -1820,6 +1844,8 @@ _lod_slot:	.zero	64		; MAT_* slot of a rectangle by FACE_* bits (scene.c)
 .Lfaces_axis:	.zero	6 * 16		; .Lfaces_gen for the AXIS layout (.Laxis_table)
 .Lfield:	.zero	3		; first viewport column of row 0 in the frame being drawn
 .Lcol3:		.zero	4		; EMIT: the colour of a long span, 3 times
+.Lbg_now:	.zero	3		; the background colour of the row, 3 times
+.Lbg_next:	.zero	3		; ... of the row after it
 .Lspanp:	.zero	3		; the span list: lowest record (the list grows down)
 .Lsave_sp:	.zero	3
 .Lrow_sp:	.zero	3

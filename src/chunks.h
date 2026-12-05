@@ -106,6 +106,7 @@ typedef struct {
                                      // runs off: farther, too tall, or runs_enabled is 0)
     uint8_t edited;                  // has entries of the edit log (edit.h): runs off, its exposed
                                      // faces computed at runtime
+    uint8_t light;                   // CHUNK_LAMPS, CHUNK_LIT (light.h)
     int8_t  rec[CHUNK_MAX][5];       // {x, Y, z, material, exposed FACE_*}, or runs (above)
 } chunk_t;
 
@@ -157,6 +158,10 @@ void sortChunk(chunk_t *ch);
 // neighbours, then collideInvalidate(). Never while spans are listed (between projectScene and
 // drawSpans): its occupancy grid is in the span list's frame, DBL_BUF1
 void computeExposure(uint8_t w);
+
+// Removes the run records: the chunk is drawn voxel by voxel, each voxel with all its exposed
+// faces (edit.c)
+void stripRuns(chunk_t *ch);
 
 // Save & Quit (worldMerge, after the last frame): chunkMergeBegin moves the occupancy grid to
 // DBL_BUF2 (the window is unusable after it); chunkMerged(cx, cz) is the chunk with the edit log

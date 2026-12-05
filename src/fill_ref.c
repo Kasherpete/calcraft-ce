@@ -61,9 +61,9 @@ static uint8_t bgColour(uint8_t y) {
         return SKY_COLOUR;
     }
     if (y < bg_rows[0] + bg_rows[1]) {
-        return (uint8_t)bg_dither3;
+        return (uint8_t)bg_dither3[y & 1];
     }
-    return (uint8_t)ground_colour3;
+    return (uint8_t)ground_colour3[y & 1];
 }
 
 // at most GAP_MAX + 1 spans per row and face

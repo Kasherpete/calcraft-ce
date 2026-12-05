@@ -608,7 +608,7 @@ static uint24_t mergeBuild(void) {
                         }
                         o->xz = (uint8_t)(r[0] + (r[2] << 3));
                         o->y = (int8_t)(r[1] - 1);
-                        o->mat = (uint8_t)r[3];
+                        o->mat = (uint8_t)r[3] & (MAT_COUNT - 1);
                         o->faces = (uint8_t)r[4];
                         o++;
                         n++;

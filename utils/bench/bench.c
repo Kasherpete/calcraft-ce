@@ -207,6 +207,10 @@ int main(void) {
         return 0;
     }
     coloursInit();
+#ifdef BENCH_NIGHT       // the shaded materials and the lit ground (with a world of lamps)
+    day_time = (uint24_t)100 << 17;
+    coloursUpdate(0);
+#endif
     playerSpawn();
     hudInit();
     displayInit();

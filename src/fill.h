@@ -51,7 +51,7 @@ extern uint8_t lod_slot[64];
 void waitForBufferScan(void);
 // colours.c: the colour byte of the ground below the horizon, 3 times (the world's ground plane),
 // and the ground half fogged
-extern uint24_t ground_colour3, bg_dither3;
+extern uint24_t ground_colour3[2], bg_dither3[2];
 // The background rows, top to bottom: sky colour (the sky, then the ground beyond the far plane
 // when fogged), bg_dither3, ground_colour3. They add up to VIEW_H; the first is at least CENTRE_Y.
 // setupCamera (camera.c) sets them per frame; {CENTRE_Y, 0, VIEW_H - CENTRE_Y} when fog_dist is at

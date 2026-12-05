@@ -1,4 +1,4 @@
-// The palette and the material colours (colours.h).
+// The palette and the material colours (colours.h): the blocks, shaded for the light they are in.
 #include <string.h>
 #include <graphx.h>
 
@@ -12,45 +12,95 @@
 // The blocks: material numbers as in utils/make_world.py, {top, x side, z side, bottom} colour
 // bytes mixing the palette (utils/gen_palette.py). A byte of two different colours shows as a
 // texture; coal and obsidian swap theirs between top and z side, which keeps the edge visible
-#define BLOCKS(F) \
-    B(F, 0x05, 0x00, 0x50, 0x00),   /*  0 coal block */ \
-    B(F, 0x10, 0x00, 0x01, 0x00),   /*  1 obsidian */ \
-    B(F, 0x44, 0x22, 0x42, 0x22),   /*  2 dirt */ \
-    B(F, 0xbb, 0x22, 0x42, 0x22),   /*  3 grass: dirt sides */ \
-    B(F, 0x94, 0x22, 0x42, 0x22),   /*  4 oak log */ \
-    B(F, 0xd5, 0x55, 0x65, 0x50),   /*  5 cobblestone */ \
-    B(F, 0x66, 0x55, 0x65, 0x55),   /*  6 stone */ \
-    B(F, 0x77, 0xdd, 0x7d, 0xdd),   /*  7 snow */ \
-    B(F, 0x88, 0x22, 0x82, 0x22),   /*  8 bricks */ \
-    B(F, 0x99, 0x44, 0x94, 0x44),   /*  9 oak planks */ \
-    B(F, 0xaa, 0xa9, 0xaa, 0xa9),   /* 10 lamp */ \
-    B(F, 0x3b, 0x32, 0x33, 0x32),   /* 11 oak leaves */ \
-    B(F, 0xee, 0x11, 0xe1, 0x11),   /* 12 water */ \
-    B(F, 0xd4, 0x52, 0x64, 0x52),   /* 13 gravel */ \
-    B(F, 0x3d, 0x35, 0x65, 0x35),   /* 14 mossy cobblestone */ \
-    B(F, 0xff, 0x99, 0xf9, 0x99)    /* 15 sand */
-#define B(F, top, x, z, bottom) {F(top), F(x), F(z), F(bottom)}
-#define PLAIN(v)             (v)
-// Fogged (materials[MAT_FOGGED + m]): every byte half its first colour, half the sky (FOG)
-#define FOG                  (SKY_COLOUR & 0x0f)
-#define FOGGED(v)            (((v) & 0xf0) | FOG)
-// Highlighted (materials[MAT_HI + m]): every byte its first colour and the next lighter one of its
-// second. LIGHT: that colour of palette colour n in nibble n
-#define LIGHT(n)             ((unsigned)(0x7C77FFF9DD69B4E5ULL >> (4 * (n))) & 15)
-#define HIGHLIGHT(v)         (((v) & 0xf0) | LIGHT((v) & 0x0f))
-const uint8_t materials[4 * MAT_COUNT][4] = {
-    BLOCKS(PLAIN),
-    BLOCKS(FOGGED),
-    BLOCKS(HIGHLIGHT),
-    BLOCKS(HIGHLIGHT),
+const uint8_t blocks[MAT_COUNT][4] = {
+    {0x05, 0x00, 0x50, 0x00},   //  0 coal block
+    {0x10, 0x00, 0x01, 0x00},   //  1 obsidian
+    {0x44, 0x22, 0x42, 0x22},   //  2 dirt
+    {0xbb, 0x22, 0x42, 0x22},   //  3 grass: dirt sides
+    {0x94, 0x22, 0x42, 0x22},   //  4 oak log
+    {0xd5, 0x55, 0x65, 0x50},   //  5 cobblestone
+    {0x66, 0x55, 0x65, 0x55},   //  6 stone
+    {0x77, 0xdd, 0x7d, 0xdd},   //  7 snow
+    {0x88, 0x22, 0x82, 0x22},   //  8 bricks
+    {0x99, 0x44, 0x94, 0x44},   //  9 oak planks
+    {0xaa, 0xa9, 0xaa, 0xa9},   // 10 lamp (MAT_LAMP)
+    {0x3b, 0x32, 0x33, 0x32},   // 11 oak leaves
+    {0xee, 0x11, 0xe1, 0x11},   // 12 water
+    {0xd4, 0x52, 0x64, 0x52},   // 13 gravel
+    {0x3d, 0x35, 0x65, 0x35},   // 14 mossy cobblestone
+    {0xff, 0x99, 0xf9, 0x99},   // 15 sand
 };
-_Static_assert(MAT_FOGGED == MAT_COUNT, "the fogged materials follow the plain ones");
-_Static_assert(MAT_HI == 2 * MAT_COUNT, "the highlighted materials follow the fogged ones");
 
+// the next darker and the next lighter palette colour of each
+static const uint8_t darker[16]  = {0, 0, 0, 0, 2, 0, 5, 13, 2, 4, 10, 3, 1, 6, 1, 9};
+static const uint8_t lighter[16] = {5, 14, 4, 11, 9, 6, 13, 13, 9, 15, 15, 15, 7, 7, 12, 7};
+
+#define FOG  (SKY_COLOUR & 0x0f)
+_Static_assert(MAT_FOGGED == MAT_COUNT && MAT_HI == 2 * MAT_COUNT && MAT_LIGHT == 4 * MAT_COUNT,
+               "a material byte: the block, then the fog, highlight and light bits");
+
+uint8_t materials[(LIGHT_MAX + 1) * MAT_LIGHT][4];
+uint8_t sky_light;
 uint24_t day_time;
-uint24_t ground_colour3;
-uint24_t bg_dither3;
+uint24_t ground_colour3[2];
+uint24_t bg_dither3[2];
 uint8_t bg_rows[3] = {CENTRE_Y, 0, VIEW_H - CENTRE_Y};
+
+// colour byte v, s half steps darker (0 .. 3). The second colour darkens first, so a plain colour
+// passes through a checkerboard of itself and the darker one
+static uint8_t shade(uint8_t v, uint8_t s) {
+    uint8_t a = v >> 4, b = v & 0x0f;
+    if (s >= 1) {
+        b = darker[b];
+    }
+    if (s >= 2) {
+        a = darker[a];
+    }
+    if (s >= 3) {
+        b = darker[b];
+    }
+    return (uint8_t)(a << 4 | b);
+}
+
+// a background colour byte, 3 times, for even and for odd rows (the checkerboard)
+static void rowPair(uint24_t *pair, uint8_t v) {
+    pair[0] = v * (uint24_t)0x010101;
+    pair[1] = (uint8_t)(v << 4 | v >> 4) * (uint24_t)0x010101;
+}
+
+// materials[] and the ground colours for sky_light. A set of MAT_LIGHT per block light level, each
+// showing the brighter of that and the sky. The lamp itself is never shaded
+static void build(void) {
+    uint8_t (*mat)[4] = materials;
+    for (uint8_t block = 0; block <= LIGHT_MAX; block++, mat += MAT_LIGHT) {
+        const uint8_t level = block > sky_light ? block : sky_light;
+        for (uint8_t m = 0; m < MAT_COUNT; m++) {
+            for (uint8_t f = 0; f < 4; f++) {
+                const uint8_t v = shade(blocks[m][f], m == MAT_LAMP ? 0 : LIGHT_MAX - level);
+                mat[m][f] = v;
+                // fogged: half the first colour, half the sky. Highlighted: the first colour and
+                // the next lighter one of the second
+                mat[MAT_FOGGED + m][f] = (uint8_t)((v & 0xf0) | FOG);
+                mat[MAT_HI + m][f] = (uint8_t)((v & 0xf0) | lighter[v & 0x0f]);
+                mat[MAT_HI + MAT_FOGGED + m][f] = mat[MAT_HI + m][f];
+            }
+        }
+    }
+    uint8_t g = shade(GROUND_COLOUR, LIGHT_MAX - sky_light);
+    if (world && world->ground != WORLD_NO_GROUND) {
+        g = materials[world->ground][MAT_TOP];
+    }
+    rowPair(ground_colour3, g);
+    rowPair(bg_dither3, (uint8_t)((g & 0xf0) | FOG));
+}
+
+void coloursUpdate(uint8_t menu) {
+    const uint8_t sky = menu ? LIGHT_MAX : day_light[day_time >> 17];
+    if (sky != sky_light) {
+        sky_light = sky;
+        build();
+    }
+}
 
 void coloursShow(uint8_t menu) {
     memcpy(gfx_palette, day_palettes[menu ? 0 : day_map[day_time >> 17]], 32);
@@ -58,12 +108,8 @@ void coloursShow(uint8_t menu) {
 
 void coloursInit(void) {
     day_time = world ? (uint24_t)world->time << 16 : 0;
-    uint8_t g = GROUND_COLOUR;
-    if (world && world->ground != WORLD_NO_GROUND) {
-        g = materials[world->ground][MAT_TOP];
-    }
-    ground_colour3 = g * (uint24_t)0x010101;
-    bg_dither3 = (uint8_t)((g & 0xf0) | FOG) * (uint24_t)0x010101;
+    sky_light = LIGHT_MAX;
+    build();
 }
 
 #pragma clang attribute pop

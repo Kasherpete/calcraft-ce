@@ -17,16 +17,21 @@ extern uint24_t day_time;
 // the selected button are too dark to read)
 void coloursShow(uint8_t menu);
 
-// {top, x side, z side, bottom} colour bytes per material, then the same fogged: declared in
-// engine.h (fill.S reads it)
-// extern const uint8_t materials[4 * MAT_COUNT][4];
+// the blocks in full light: {top, x side, z side, bottom} colour bytes per material
+extern const uint8_t blocks[MAT_COUNT][4];
 
-// The colour byte of the ground below the horizon, 3 times (fill.S reads it): the top colour of
-// the world's ground material, or GROUND_COLOUR without a ground plane. And the same half fogged
-// Set by coloursInit. The background rows: fill.h
-extern uint24_t ground_colour3, bg_dither3;
+// materials[] (engine.h) is blocks[] shaded, fogged and highlighted for the sky's light level,
+// 0 (night) .. LIGHT_MAX (day)
+extern uint8_t sky_light;
 
-// after worldOpen: the ground colour and the time of day of the open world
+// The colour byte of the ground below the horizon, 3 times (fill.S reads it), for even and for odd
+// rows: the top colour of the world's ground material, or GROUND_COLOUR without a ground plane,
+// shaded. And the same half fogged. The background rows: fill.h
+extern uint24_t ground_colour3[2], bg_dither3[2];
+
+// after worldOpen: the time of day of the open world, and the colours in daylight
 void coloursInit(void);
+// before projectScene: the colours for the time of day (daylight with a menu up)
+void coloursUpdate(uint8_t menu);
 
 #endif

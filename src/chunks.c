@@ -7,6 +7,7 @@
 #include "collide.h"
 #include "display.h"
 #include "edit.h"
+#include "light.h"
 #include "hud.h"
 
 // chunk (cx, cz) lives in slot (cx mod 7) * 7 + (cz mod 7). The first CHUNKS_BSS slots are in
@@ -187,9 +188,11 @@ static void loadChunk(chunk_t *ch, int24_t cx, int24_t cz) {
     ch->nruns = r;
     ch->mixed = 0;
     ch->edited = 0;
+    ch->light = 0;
     if (edit_count) {
         editApplyChunk(ch);     // (no call without edits: chunk loads are ~5% faster)
     }
+    lightScan(ch);
 }
 
 
@@ -470,6 +473,7 @@ static void updateWindow(int24_t cx, int24_t cz) {
     if (edit_count) {
         exposeEdited(fresh);
     }
+    lightWindow(fresh);             // after the exposure: lit chunks lose their runs
     collideInvalidate();
     PROF(prof_load_cycles += CYCLES() - t; prof_loads++;)
 }

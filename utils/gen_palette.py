@@ -3,6 +3,7 @@
 
 Run from anywhere: python3 utils/gen_palette.py
 
+The palette only tints; the darkness itself is in the block colours (SKY_LIGHT, colours.c).
 A day is SLOTS slots (colours.c picks one by the time of day). KEYS gives the light at some of
 them, interpolated between: a tint for the colours, a gentler one for the GLOW colours, and the
 sky colour itself. Equal palettes are stored once. Slot 0, full daylight, is the first palette:
@@ -33,10 +34,12 @@ SKY = 12            # engine.h SKY_COLOUR; no block uses it
 GLOW = (10,)        # the lamp: it stays bright at night
 
 SLOTS = 128         # per day (colours.c: a slot is 2^17 time units)
+# the sky's light level (colours.c shades the blocks by it, 3 day .. 0 night): from slot, level
+SKY_LIGHT = [(0, 3), (73, 2), (77, 1), (80, 0), (120, 1), (122, 2), (125, 3)]
 # (slot, tint, glow tint, sky), the day wrapping round from the last to the first
 DAY = ((1.0, 1.0, 1.0), (1.0, 1.0, 1.0), COLOURS[SKY])
 SUNSET = ((1.0, 0.72, 0.55), (1.0, 0.90, 0.75), (255, 140, 70))
-NIGHT = ((0.38, 0.44, 0.68), (1.0, 0.92, 0.80), (28, 36, 80))
+NIGHT = ((0.70, 0.74, 0.96), (1.0, 0.92, 0.80), (28, 36, 80))
 DAWN = ((0.85, 0.66, 0.70), (1.0, 0.85, 0.80), (200, 120, 150))
 KEYS = [(0, *DAY), (68, *DAY), (74, *SUNSET), (82, *NIGHT), (118, *NIGHT), (123, *DAWN), (SLOTS, *DAY)]
 
@@ -84,6 +87,10 @@ def main():
     text += "};\n"
     text += f"const uint8_t day_map[{SLOTS}] = {{\n"
     text += "".join("    " + ", ".join(map(str, day_map[i:i + 16])) + ",\n" for i in range(0, SLOTS, 16))
+    text += "};\n"
+    light = [[level for first, level in SKY_LIGHT if first <= slot][-1] for slot in range(SLOTS)]
+    text += f"const uint8_t day_light[{SLOTS}] = {{\n"
+    text += "".join("    " + ", ".join(map(str, light[i:i + 16])) + ",\n" for i in range(0, SLOTS, 16))
     text += "};\n"
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "day_palettes.h")
     with open(path, "w") as f:

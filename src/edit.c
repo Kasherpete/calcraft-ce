@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "edit.h"
+#include "light.h"
 #include "collide.h"
 #include "crosshair.h"
 #include "engine.h"
@@ -163,9 +164,7 @@ static uint8_t voxelCount(const chunk_t *ch) {
     return n;
 }
 
-// Removes the run records: the chunk is drawn voxel by voxel (computeExposure must follow, so
-// the voxels draw the faces the runs drew)
-static void stripRuns(chunk_t *ch) {
+void stripRuns(chunk_t *ch) {
     uint8_t k = 0;
     for (uint8_t i = 0; i < ch->n; i++) {
         if (!((uint8_t)ch->rec[i][4] & FACE_RUN_REC)) {
@@ -302,6 +301,9 @@ static uint8_t editSet(int24_t x, int24_t y, int24_t z, uint8_t mat) {
         return 0;
     }
 
+    const uint8_t lamp = mat == MAT_LAMP ||
+                         (r != NOT_FOUND && ((uint8_t)ch->rec[r][3] & (MAT_COUNT - 1)) == MAT_LAMP);
+
     // the records: runs off first (stripping them moves the records)
     stripRuns(ch);
     const uint8_t i = findRecord(ch, lx, Y, lz);
@@ -330,6 +332,7 @@ static uint8_t editSet(int24_t x, int24_t y, int24_t z, uint8_t mat) {
     if (lz == CHUNK_SIZE - 1 && w < WINDOW_N - WINDOW) {
         computeExposure(w + WINDOW);
     }
+    lightEdit(w, lamp);
     collideInvalidate();
     STALE;
     return 1;
@@ -352,7 +355,7 @@ static uint8_t cellAt(int24_t x, int24_t y, int24_t z) {
         return EDIT_AIR;
     }
     const uint8_t r = findRecord(ch, x & 7, (int8_t)(y + 1), z & 7);
-    return r == NOT_FOUND ? EDIT_AIR : (uint8_t)ch->rec[r][3];
+    return r == NOT_FOUND ? EDIT_AIR : (uint8_t)ch->rec[r][3] & (MAT_COUNT - 1);     // not its light
 }
 
 // what the crosshair points at

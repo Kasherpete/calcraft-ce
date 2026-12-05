@@ -1,9 +1,11 @@
 // The scene (scene.h): chunk culling and projection.
 #include "scene.h"
 #include "camera.h"
+#include "colours.h"
 #include "fill.h"
 #include "hud.h"
 #include "edit.h"
+#include "light.h"
 #include "player.h"
 #include "world.h"
 
@@ -120,9 +122,9 @@ _Static_assert(GRID_RANGE + MAX_DXZ < RAD_FOG, "radTab[RAD_CULL + GRID_RANGE + d
 // the faces a chunk's runs draw, by chunk_t.mode (WORLD_RUNS_*)
 static const uint8_t run_faces[3] = {0, FACE_XP | FACE_XN, FACE_ZP | FACE_ZN};
 
-// Projects and fills records rec[0 .. n) of chunk ch a batch at a time. 0 when the frame is done:
+// Projects and fills records rec[0 .. n), ox and oz their origin (chunk_t), a batch at a time. 0 when the frame is done:
 // every row covered or the most boxes projected
-static uint8_t projectRange(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n, uint8_t runs) {
+__attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, const int8_t (*rec)[5], uint8_t n, uint8_t runs) {
     for (;;) {
         PROF(const uint24_t tp = CYCLES();)
         uint8_t room = PROJECT_BATCH;
@@ -131,7 +133,7 @@ static uint8_t projectRange(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n
         }
         project_full = 0;
         const uint8_t kept = projectRecords(rec, n, projected, room,
-                                            cam_bias_x + ch->ox, cam_bias_z + ch->oz, runs);
+                                            cam_bias_x + ox, cam_bias_z + oz, runs);
         PROF(const uint24_t tf = CYCLES(); prof_proj_cycles += tf - tp;)
         num_projected += kept;
 #ifdef FILL_REFERENCE
@@ -185,9 +187,28 @@ static void highlightGround(void) {
         static int8_t rec[1][5] = {{0, 0, 0, 0, FACE_TOP}};
         const uint8_t g = world->ground != WORLD_NO_GROUND ? world->ground : GROUND_COLOUR & 0x0f;
         rec[0][1] = (int8_t)(cell[1] + 1);
-        rec[0][3] = (int8_t)(g + MAT_HI);
+        uint8_t mat = (uint8_t)(g + MAT_HI);
+        // lit by a lamp: highlight its lit colour
+        const int8_t x = (int8_t)(cell[0] - (win_cx - WINDOW_HALF) * CHUNK_SIZE);
+        const int8_t z = (int8_t)(cell[2] - (win_cz - WINDOW_HALF) * CHUNK_SIZE);
+        for (uint8_t i = 0; i < ground_lit_count[0]; i++) {
+            if (ground_lit[i][0] == x && ground_lit[i][2] == z) {
+                mat |= (uint8_t)ground_lit[i][3] & (LIGHT_MAX * MAT_LIGHT);
+            }
+        }
+        rec[0][3] = (int8_t)mat;
         fillBoxes(projected, projectRecords((const int8_t (*)[5])rec, 1, projected, 1,
                                             cam_bias_x + cell[0] + 1, cam_bias_z + cell[2] + 1, 0));
+    }
+}
+
+// The ground lit by lamps (light.h), after every box: only the pixels nothing covers. Cells no
+// brighter than the sky would look like the background
+static void groundLight(void) {
+    const uint8_t n = sky_light < LIGHT_MAX ? ground_lit_count[sky_light] : 0;
+    if (n) {
+        projectRange((win_cx - WINDOW_HALF) * CHUNK_SIZE + 1, (win_cz - WINDOW_HALF) * CHUNK_SIZE + 1,
+                     (const int8_t (*)[5])ground_lit, n, 0);
     }
 }
 
@@ -255,7 +276,7 @@ void projectScene(uint24_t base) {
         // its faces (in the plain colours), its chunk is drawn without them
         const uint8_t t = editTargetRecord(ch);
         if (t == 0xff) {
-            if (!projectRange(ch, rec, n, runs)) {
+            if (!projectRange(ch->ox, ch->oz, rec, n, runs)) {
                 goto done;
             }
         } else {
@@ -265,7 +286,7 @@ void projectScene(uint24_t base) {
                 hideRuns(ch, 1);
             }
             r[3] += MAT_HI;
-            const uint8_t more = projectRange(ch, rec, n, hide ? 0 : runs);
+            const uint8_t more = projectRange(ch->ox, ch->oz, rec, n, hide ? 0 : runs);
             r[3] -= MAT_HI;
             if (hide) {
                 hideRuns(ch, 0);
@@ -275,7 +296,8 @@ void projectScene(uint24_t base) {
             }
         }
     }
-    highlightGround();           // (goto done skips it: every row covered hides the ground)
+    highlightGround();           // (goto done skips them: every row covered hides the ground)
+    groundLight();
 done:
     chunks_done = k;
 }

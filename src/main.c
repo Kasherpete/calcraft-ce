@@ -197,6 +197,7 @@ static int play(void) {
         }
         const uint8_t menu = title || paused;
         crosshairShow(!menu && edit_active);
+        coloursUpdate(menu);         // before the chunks are filled
         if (world) {
             setupCamera();
             windowFollow();

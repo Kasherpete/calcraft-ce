@@ -76,7 +76,9 @@
 #define MAT_XSIDE    1
 #define MAT_ZSIDE    2
 #define MAT_BOTTOM   3
-#define MAT_COUNT    16    // materials a world may use; materials[] has 4 sets: plain, fogged, 2 highlighted
+#define MAT_COUNT    16    // materials a world may use (the blocks, colours.c)
+#define MAT_LAMP     10    // the block that lights its surroundings (light.h)
+#define LAMP_REACH   5     // cells, Manhattan distance, a lamp lights (light.h, chunk.S)
 
 // the background behind every box: sky above the horizon (row CENTRE_Y: there is no pitch), ground
 // below: the top colour of the world's ground material, or GROUND_COLOUR if it has no ground plane
@@ -107,6 +109,13 @@
 // the block under the crosshair (edit.h) uses material + MAT_HI: a slightly lighter shade. Two sets,
 // as project.S may add MAT_FOGGED to it too (a short render distance)
 #define MAT_HI          32
+
+// ---- light (light.h) ----
+// Bits 6-7 of a voxel's material byte: its light level from lamps, 0 .. LIGHT_MAX (so materials[]
+// has a set of MAT_LIGHT entries per level: plain, fogged, 2 highlighted). The sky has a level too
+// (colours.h), and the brighter of the two shows. Fog and highlight add to the byte as before
+#define MAT_LIGHT       64
+#define LIGHT_MAX       3      // full daylight, or next to a lamp
 
 // ---- the circles (radTab, built by setupCamera when a distance changes) ----
 // The render distance, the fog and the runs end at a distance from the camera, not at a depth, so
@@ -185,8 +194,8 @@ extern uint8_t project_full, project_left;
 uint8_t projectRecords(const int8_t (*rec)[5], uint8_t n, projected_box_t *out, uint8_t room,
                        int24_t bias_x, int24_t bias_z, uint8_t runs);
 
-// {top, x side, z side, bottom} colour bytes per material, then the same fogged (colours.c)
-extern const uint8_t materials[4 * MAT_COUNT][4];
+// {top, x side, z side, bottom} colour bytes per material byte (colours.c)
+extern uint8_t materials[(LIGHT_MAX + 1) * MAT_LIGHT][4];
 // AXIS layout -> GEN corners: the world corner k (0..3) of the near-left, near-right, far-left and
 // far-right vertical edge while facing N/E/S/W. Written by setupCamera()
 extern uint8_t cam_axis_corner[4];
