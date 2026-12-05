@@ -45,7 +45,7 @@
 
 // PICO-8 text: lowercase shows as its capitals (pico8_font.h)
 #define EDITION_TEXT  "ti84+ edition"
-#define VERSION_TEXT  "v1.4.0"
+#define VERSION_TEXT  "v1.5.0"
 #define SITE_TEXT     "kasher.dev"
 
 // The splash: PICO-8 text rising 3 px per 8 to the right (about 20 degrees), centred here
@@ -118,7 +118,7 @@ static uint8_t key_last[KEY_GROUPS], key_down[KEY_GROUPS], key_up[KEY_GROUPS];
 _Static_assert((GRID_RANGE - RENDER_MIN) % RENDER_STEP == 0, "the steps must reach GRID_RANGE");
 
 static uint8_t fog_on = FOG_DIST < GRID_RANGE;
-uint8_t autosave_on = 0;
+uint8_t autosave_on = 1;
 
 // the settings AppVar: render_dist, fog_on, hud_shown, autosave_on
 #define SETTINGS_APPVAR "CCSETUP"

@@ -13,6 +13,8 @@
 //   [mode]     crosshair up      [apps]   crosshair down   (there is no pitch: the crosshair moves;
 //              a tap jumps to the centre of the face one block above / below the one aimed at)
 //   [graph]    next material
+// After a break the crosshair moves to the middle of the voxel then under it; after a place, to
+// the middle of the new voxel's side face towards the player (by yaw). Up and down only.
 // Place and break act on the press and repeat while held. A refused edit (nothing in reach, in the
 // player's way, the chunk full, the log full) shows an X for a moment.
 #ifndef EDIT_H

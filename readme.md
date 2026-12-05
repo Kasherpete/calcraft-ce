@@ -1,160 +1,120 @@
 # CALCRAFT
 
-A real-time voxel renderer for the **TI-84 Plus CE**: filled, shaded faces with hidden surface
-removal, a chunked world streamed from an AppVar, and a first-person player that walks, jumps and
-collides with the world. It runs on a 48 MHz eZ80 with no FPU and no hardware divide, so the hot
-paths are hand-written eZ80 assembly and everything else is table lookups and additions.
+A Minecraft-style voxel game for the **TI-84 Plus CE**. Walk, jump and crouch around 3D worlds,
+break and place blocks, and save what you build.
 
 
 ![Walking through the test world](docs/screen43254.png)
-
 ![The random boxes world](docs/screen3258943285.png)
 
-## Features
+## Getting started
 
-- **Filled voxels with exact hidden surface removal.** Boxes are drawn front to back, and every
-  screen row keeps a list of the x intervals nothing has covered yet, so hidden pixels are never
-  written and boxes behind a full screen are not looked at.
-- **Exact painter's order** without per-frame sorting: voxels are kept sorted by Manhattan distance
-  from the camera's cell, which is exact for unit cubes, and a chunk is only re-sorted when the
-  camera moves into a cell that changes its order.
-- **Chunked worlds** of up to ~16k voxels in an AppVar (archived worlds are read straight from
-  flash). The 7 x 7 chunks around the camera are kept in RAM and streamed in as you walk.
-- **Render distance 24**, adjustable at runtime (`render_dist`).
-- **Level of detail:** distant boxes become single rectangles.
-- **Near-plane clipping:** walls stay solid when you stand right against them.
-- **Distance fog:** distant boxes and the ground fade into the
-  sky colour, so nothing pops in at the far plane.
-- **Ground plane** drawn as background for free, so a floor costs nothing.
-- **Collision and physics:** the player slides along walls, falls off ledges, jumps onto voxels,
-  hits ceilings and crouches under overhangs.
-- **Placing and breaking blocks**, saved to the world AppVar with Save & Quit (an edit log of up
-  to 1024 changed cells, appended to the file). The crosshair is the LCD controller's hardware
-  cursor, so it costs no drawing time.
-- 160 x 120 logical pixels at 16 colours, using the LCD's 4bpp mode with 2 x 2 pixels.
-- Frame rate depends on the view: high teens with big objects up close (the slowest case), up to
-  40+ in open views.
+1. Get `CALCRAFT.8xp` and a world (`.8xv`) from the [releases](https://github.com/Kasherpete/calcraft-ce/releases) page,
+   or [build them yourself](#building).
+2. Send them to your calculator, along with the
+   [CE C libraries](https://github.com/CE-Programming/libraries/releases) (`clibs.8xg`).
+3. Run `CALCRAFT`. On TI-OS 5.8 and later you need [arTIfiCE](https://yvantt.github.io/arTIfiCE/)
+   to run it.
+
+If the calculator asks to garbage collect when the game starts, choose Yes: it makes room for
+autosave. With no world on the calculator, the game still starts, and Play > New makes an empty one.
+
+If you're having trouble installing everything, there's a more detailed guide on [my website](https://kasher.dev/calcraft).
 
 ## Controls
 
 | Key | Action |
 |---|---|
 | [up] / [down] | walk forwards / backwards |
-| [left] / [right] | turn (releasing near north, east, south or west snaps onto it) |
+| [left] / [right] | turn |
 | [alpha] / [stat] | strafe left / right |
 | [2nd] | jump (hold to keep jumping) |
 | [math] | crouch |
-| [del] | break the block under the crosshair |
-| [x,t,θ,n] | place a block against the face under the crosshair |
-| [mode] / [apps] | move the crosshair up / down (tap: one pixel, hold: steadily) |
-| [graph] | next material (the swatch beside the crosshair) |
-| [clear] | pause menu: back to the game, settings, save & quit (keeps your position and your edits), quit without saving |
+| [del] | break a block |
+| [x,t,θ,n] | place a block |
+| [mode] / [apps] | move the crosshair up / down (tap: next block, hold: steadily) |
+| [graph] | next material |
+| [clear] | pause menu |
 
-Place and break repeat while held. A refused edit (nothing in reach, the player in the way, a full
-chunk or a full edit log) shows an X instead of the crosshair for a moment. The reach is 5 cells.
-CEmu 2.0 does not draw the hardware cursor (CEmu builds since May 2025 do); the game is the same
-either way.
+In menus, use the arrows to move, [2nd] or [enter] to choose and [clear] to go back.
+
+## Building and breaking
+
+![The crosshair, its material swatch and the highlighted block](docs/editing.png)
+
+- You can't look up or down: move the crosshair instead. It shows while you are editing.
+- The block you are aiming at is highlighted, and the square beside the crosshair is the material
+  you will place.
+- Blocks can be placed and broken up to 5 cells away. Holding the key repeats.
+- An X in place of the crosshair means the edit was refused: nothing in reach, you are in the way,
+  or there is no room for more changes there.
+- The ground itself can't be dug.
+
+## Worlds
+
+![World list](docs/worlds.png)
+
+**Play** lists the worlds on your calculator (up to 16). You can also make a **New** empty world or
+**Rename** one.
+
+## Saving and settings
+
+| ![Pause menu](docs/pause.png) | ![Settings](docs/settings.png) |
+|:-:|:-:|
+
+- **Save & Quit** keeps your changes and your position. **Quit Without Saving** discards changes
+  since the last save, without asking.
+- **Autosave** (on by default) saves every 5 minutes.
+- Saving needs free RAM and storage. The game tells you if there isn't enough.
+- **Render distance** (8-24) and **fog** trade view for speed. **FPS info** shows a performance
+  readout.
+
+---
+
+The rest of this page is for developers. [CLAUDE.md](CLAUDE.md) has the full technical description.
+
+## How it works
+
+A real-time voxel renderer in C and eZ80 assembly, for a 48 MHz CPU with no FPU and no hardware
+divide.
+
+- **Display:** 160 x 120 logical pixels in 16 colours (4bpp mode), double buffered.
+- **World:** 8 x 8 chunk columns in an AppVar; the 7 x 7 around the player are kept in RAM.
+- **Projection** (`src/project.S`): culling, then perspective from log/exp tables.
+- **Rasterizer** (`src/fill.S`): front to back with per-row coverage, so hidden pixels are never
+  written.
+- **Extras:** distance fog, level of detail, merged wall faces, near-plane clipping, and the LCD's
+  hardware cursor as the crosshair.
 
 ## Building
 
 You need the [CE C toolchain](https://ce-programming.github.io/toolchain/) (CEdev v15) with
-**ez80-clang v22 or newer**. CEdev bundles an older compiler, so install the
-[nightly compiler release](https://github.com/CE-Programming/llvm-project/releases/nightly) and
-extract `ez80-clang` and `ez80-link` into `CEdev/bin`. Python 3 is used to generate the world.
+**ez80-clang v22 or newer** (take `ez80-clang` and `ez80-link` from the
+[nightly release](https://github.com/CE-Programming/llvm-project/releases/nightly) into
+`CEdev/bin`), and Python 3.
 
 ```sh
-make          # bin/CALCRAFT.8xp, the test world bin/WORLD.8xv and the big worlds (TUTORIAL, ISLANDS, PLAINS .8xv)
+make          # bin/CALCRAFT.8xp and the worlds (WORLD, TUTORIAL, ISLANDS, PLAINS .8xv)
 make debug    # -O0 with dbg_printf
+make emu      # draws the crosshair in software, for CEmu 2.0 (no hardware cursor)
 ```
 
-Send `CALCRAFT.8xp`, `WORLD.8xv` and the [CE C libraries](https://github.com/CE-Programming/libraries/releases)
-(`clibs.8xg`) to the calculator. On TI-OS 5.8 and later, native programs need a jailbreak such as
-[arTIfiCE](https://yvantt.github.io/arTIfiCE/) to run. Besides the program itself, the chunk window
-needs about 15 KB of free RAM (a temporary AppVar, deleted on exit).
+Custom worlds: `utils/make_world.py` (its docstring documents the options and file format).
 
-### Worlds
-
-`utils/make_world.py` builds the world AppVar. Its docstring documents the file format.
-
-```sh
-python3 utils/make_world.py bin/WORLD.8xv                    # the test world (default)
-python3 utils/make_world.py bin/WORLD.8xv --preset random    # random boxes on a ground plane
-python3 utils/make_world.py bin/WORLD.8xv --preset dense     # worst case: every chunk nearly full
-python3 utils/make_world.py bin/TUTORIAL.8xv --preset tutorial --appvar TUTORIAL   # big and sparse:
-python3 utils/make_world.py bin/ISLANDS.8xv --preset islands --appvar ISLANDS      #   192 x 192 cells,
-python3 utils/make_world.py bin/PLAINS.8xv --preset plains --appvar PLAINS         #   a few features in view
-```
-
-With no world on the calculator the game starts anyway: it says where to download one, and
-Play > New makes an empty one.
-
-A world is split into 8 x 8 cell chunk columns of up to 255 voxels each, with 16 materials (the
-palette colours, shaded per face). The file stores which faces of each voxel are exposed, so
-loading a chunk is a copy. The engine checks the file's CRC and every value on load, and records
-the last played date when you quit. Blocks placed and broken are kept as an edit log at the end of
-the file (Save & Quit writes it), applied to each chunk as it loads; the chunk data itself is
-never rewritten.
-
-## Project layout
-
-| Path | Contents |
-|---|---|
-| `src/main.c` | the main loop |
-| `src/display.{h,c}` | LCD setup, double buffering, de-interlacing |
-| `src/colours.{h,c}` | palette and material colours |
-| `src/player.{h,c}` | input, movement, jumping and crouching |
-| `src/edit.{h,c}` | placing and breaking blocks, the edit log, the crosshair's ray |
-| `src/crosshair.{h,c}` | the crosshair: the LCD's hardware cursor |
-| `src/collide.{h,c,S}` | collision with the world |
-| `src/camera.{h,c,S}` | per-frame camera setup |
-| `src/chunks.{h,c}` | the chunk window: loading, painter's sort, face exposure |
-| `src/scene.{h,c}` | chunk culling and projection of the visible voxels |
-| `src/world.{h,c}` | the world file |
-| `src/hud.{h,c}` | HUD (FPS, voxels on screen, frame time; toggled in settings) and the bench's profiling counters |
-| `src/project.S` | per-voxel culling and projection |
-| `src/fill.S`, `fill.h` | the rasterizer; `fill_ref.c` is the same algorithm in C, for testing |
-| `src/sort.S`, `chunk.S`, `deinterlace.S` | sorting, chunk loading and exposure, the row copy |
-| `src/engine.h` | constants and layouts shared by C and assembly |
-| `src/projection_tables.{h,c}` | generated by `utils/gen_tables.py` |
-| `utils/` | world and table generators, CEmu scripts, benchmark and collision tests |
-
-`CLAUDE.md` is the detailed technical description: units, memory layout, the culling proofs,
-the rasterizer, and measured costs.
-
-## How a frame works
-
-1. **Player:** keys set target speeds; the player moves and is pushed out of walls, floors and
-   ceilings through a small bit grid of the voxels around it.
-2. **Camera:** per-frame tables of `(grid line - camera) * cos/sin`, so every voxel corner is two
-   lookups and an add.
-3. **Chunks:** culled against the view as a whole, visited nearest first, re-sorted only when needed.
-4. **Projection** (`project.S`): voxels whose visible faces are all covered by neighbours are
-   skipped first, the rest culled in camera space and projected with
-   `64 * a / z = exp(log |a| - log z)` from tables, with no multiply or divide.
-5. **Rasterization** (`fill.S`), before waiting for the LCD: front to back, each face is clipped
-   against the still-open parts of its rows, and only visible spans are listed.
-6. **Drawing**, after the LCD has finished showing the previous frame: background in open rows, then
-   the spans (unrolled `push` runs for long ones), a row copy for the 2 x 2 pixels, and a swap.
+For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.json` to
+`CEdev/bin/ez80-clang` and the include path to `CEdev/include`.
 
 ## Testing
 
-All of these run the program in [CEmu](https://ce-programming.github.io/CEmu/) and save screenshots:
+These run in [CEmu](https://ce-programming.github.io/CEmu/) and need a ROM image, `clibs.8xg` and
+`arTIfiCE_v2.1.8xp` (paths at the top of `utils/run_cemu.sh`).
 
 ```sh
 utils/run_cemu.sh                                  # run the build, screenshots in /tmp/cemu_run
-utils/bench/run_bench.sh /tmp/b -DBENCH_VIEWS=100  # cycle counts per phase over 100 views
-utils/bench/run_bench.sh /tmp/b -DFILL_REFERENCE   # + compare every frame with fill_ref.c
-utils/test/run_collide_test.sh /tmp/c              # scripted walks, jumps and crouches
+utils/bench/run_bench.sh /tmp/b -DBENCH_VIEWS=100  # cycle counts per phase
+utils/bench/run_bench.sh /tmp/b -DFILL_REFERENCE   # compare frames with the C rasterizer
+utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 ```
-
-They need a ROM image and `clibs.8xg` and `arTIfiCE_v2.1.8xp` (paths at the top of
-`utils/run_cemu.sh`).
-
-## VS Code
-
-If IntelliSense complains, edit `.vscode/c_cpp_properties.json` to point at your CEdev: set the
-compiler path to `CEdev/bin/ez80-clang` and the include path to `CEdev/include` (replacing
-`${default}`, not appending to it).
 
 ## TODO
 
@@ -187,8 +147,11 @@ compiler path to `CEdev/bin/ez80-clang` and the include path to `CEdev/include` 
 - [x] Better handle the garbage collector
 - [ ] Add lighting/shadows
 - [ ] Add HUD and/or inventory
+- [ ] Make settings menu scroll, add auto-hide crosshair toggle
 
 ## Changelog
+
+**v1.5.0** - Updated cursor behavior, removed steady FPS from settings, added autosave, block highlighting, various minor changes
 
 ***v1.4.0*** - Added world editing (crosshair with vertical movement), blocks can be placed and deleted
 

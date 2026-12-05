@@ -465,12 +465,55 @@ static uint8_t aimBlock(int8_t dir) {
     return 1;
 }
 
+// After an edit: the crosshair to the middle of the rows around it that hit the voxel now under it
+// (none: it stays). Of those rows, only the ones entering by the face on side (-1 or 1) of axis, if
+// there are any (side 2: no face, the whole voxel). The crosshair only moves up and down
+static void aimCentre(uint8_t axis, int8_t side) {
+    const uint8_t row = (uint8_t)(aim >> 8);
+    hit_t cur, h;
+    if (!raycast(&cur, row) || cur.ground) {
+        return;
+    }
+    uint8_t lo = row, hi = row, face_lo = 0xff, face_hi = 0;
+    for (int8_t step = -AIM_SCAN; step <= AIM_SCAN; step += 2 * AIM_SCAN) {
+        for (int24_t r = row; r >= CROSSHAIR_MIN && r <= CROSSHAIR_MAX; r += step) {
+            if (!raycast(&h, (uint8_t)r) || memcmp(h.cell, cur.cell, sizeof cur.cell) != 0) {
+                break;
+            }
+            if (r < lo) {
+                lo = (uint8_t)r;
+            }
+            if (r > hi) {
+                hi = (uint8_t)r;
+            }
+            if (h.before[axis] - h.cell[axis] == side) {
+                if (r < face_lo) {
+                    face_lo = (uint8_t)r;
+                }
+                if (r > face_hi) {
+                    face_hi = (uint8_t)r;
+                }
+            }
+        }
+    }
+    if (face_hi) {
+        lo = face_lo;
+        hi = face_hi;
+    }
+    aim = (uint24_t)((lo + hi) >> 1) << 8;
+    crosshairSetRow((uint8_t)(aim >> 8));
+}
+
 static uint8_t breakBlock(void) {
     hit_t h;
     if (!raycast(&h, (uint8_t)(aim >> 8)) || h.ground) {
         return 0;
     }
-    return editSet(h.cell[0], h.cell[1], h.cell[2], EDIT_AIR);
+    if (!editSet(h.cell[0], h.cell[1], h.cell[2], EDIT_AIR)) {
+        return 0;
+    }
+    aimCentre(0, 2);
+    return 1;
 }
 
 static uint8_t placeBlock(void) {
@@ -483,7 +526,20 @@ static uint8_t placeBlock(void) {
     if (b[1] >= 0 || playerInCell(b[0], b[1], b[2])) {
         return 0;
     }
-    return editSet(b[0], b[1], b[2], material);
+    if (!editSet(b[0], b[1], b[2], material)) {
+        return 0;
+    }
+    // the side face towards the player, by the axis the view runs along most (NNE: south face,
+    // ENE: west face; +z is north)
+    const uint8_t angle = ((const uint8_t *)&player_yaw)[2];
+    const int24_t dx = sinTable[angle], dz = sinTable[(uint8_t)(angle + 64)];
+    const int24_t ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
+    if (ax > az) {
+        aimCentre(0, dx > 0 ? -1 : 1);
+    } else {
+        aimCentre(2, dz > 0 ? -1 : 1);
+    }
+    return 1;
 }
 
 static void denied(void) {

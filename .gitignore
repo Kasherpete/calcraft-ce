@@ -2,3 +2,4 @@ obj/
 bin/
 optimizations.md
 bugreports/
+utils/__pycache__
