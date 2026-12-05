@@ -7,6 +7,7 @@
 // rasterize the scene (before the wait: none of it touches a frame buffer, so it overlaps the LCD
 // showing the last frame), wait for the back buffer, draw the spans, de-interlace and swap.
 #include <fileioc.h>
+#include <intce.h>
 #include <keypadc.h>
 #include <time.h>
 #include <sys/timers.h>
@@ -90,14 +91,6 @@ static int play(void) {
     // the keypad rescans by itself, so kb_Data stays current without kb_Scan(). Restored on exit
     const uint8_t kb_mode = kb_GetMode();
     kb_SetMode(MODE_3_CONTINUOUS);
-    // the keypad controller as the game runs it (control: mode, row and scan waits; size; interrupt
-    // enable). The OS archive call in worldAutosave can leave it changed: afterwards keys showed up
-    // in other groups (arrows as edit keys, same bit positions) until the program restarted
-    uint8_t kb_regs[7];
-    for (uint8_t i = 0; i < 6; i++) {
-        kb_regs[i] = ((volatile uint8_t *)0xF50000)[i];
-    }
-    kb_regs[6] = kb_EnableInt;
 
     for (;;) {
 
@@ -181,10 +174,6 @@ static int play(void) {
                 if (autosave_time >= AUTOSAVE_TICKS && autosave_on && edit_count) {
                     playerSave();
                     note = worldAutosave();
-                    for (uint8_t i = 0; i < 6; i++) {
-                        ((volatile uint8_t *)0xF50000)[i] = kb_regs[i];
-                    }
-                    kb_EnableInt = kb_regs[6];
                     note_time = NOTE_TICKS;
                     windowInit();       // windowFollow below loads it all again
                 }
@@ -194,6 +183,12 @@ static int play(void) {
                 }
             }
             clear_last = clear;
+        }
+        // The OS archive calls (autosave, renaming a world) return with interrupts on, and the OS
+        // handler then takes the keypad: mode 1, where a key reads in other groups too. Take it back
+        if (kb_GetMode() != MODE_3_CONTINUOUS) {
+            int_Disable();
+            kb_SetMode(MODE_3_CONTINUOUS);
         }
         const uint8_t menu = title || paused;
         crosshairShow(!menu && edit_active);

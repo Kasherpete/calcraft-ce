@@ -11,8 +11,9 @@ COMPRESSED = YES
 COMPRESSED_MODE = zx7
 ARCHIVED = YES
 
-CFLAGS = -Wall -Wextra -O3 -ffast-math
-CXXFLAGS = -Wall -Wextra -O3 -ffast-math
+# only -Oz and -O2 are worth doing.
+CFLAGS = -Wall -Wextra -Oz -ffast-math
+CXXFLAGS = -Wall -Wextra -Oz -ffast-math
 
 # The eZ80 has no executable-stack concept, so the linker's missing .note.GNU-stack warnings
 # (from CEdev's own crt0.o and libraries) are meaningless here.

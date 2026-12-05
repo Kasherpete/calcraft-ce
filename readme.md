@@ -154,6 +154,7 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [ ] add weather
 - [x] Fix lighting glitch
 - [ ] Make leaves have a bit of day lighting
+- [ ] Add shadows
 
 ## Changelog
 
