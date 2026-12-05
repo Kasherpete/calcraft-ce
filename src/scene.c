@@ -206,107 +206,12 @@ static void highlightGround(void) {
 // the square with corners R + 1/2 from the cell centre along x and z (its straight edges pass
 // through the middle of the cells' steps). After every box, so only in pixels nothing covers, and
 // brightest first, so where lamps overlap the brightest shows; levels no brighter than the sky
-// would look like the background. In camera space (1/SUB units, not x3) a diamond is clipped to
+// would look like the background. groundQuads (ground.S) clips each diamond in camera space to
 // z >= half the eye height (the ground there is below the screen), z before the far plane and
-// |x| <= 16 z, which keeps every projection inside expTable, then projected through the log tables
-// and filled as quads (the top faces of GEN boxes): 1 to 3 per diamond instead of a face per cell.
-#define POLY_MAX  8                     // a quad clipped by 4 planes
-static int24_t clip_zn, clip_zf;
-
-// how far (x, z) is inside clip plane k: >= 0 inside
-static int24_t planeIn(uint8_t k, int24_t x, int24_t z) {
-    if (k == 0) {
-        return z - clip_zn;
-    }
-    if (k == 1) {
-        return clip_zf - z;
-    }
-    z <<= 4;
-    return k == 2 ? z + x : z - x;
-}
-
-// the clip planes (x, z) is outside of, as bits 1 << k
-static uint8_t outside(int24_t x, int24_t z) {
-    uint8_t o = 0;
-    if (z < clip_zn) {
-        o |= 1;
-    }
-    if (z > clip_zf) {
-        o |= 2;
-    }
-    z <<= 4;
-    if (z + x < 0) {
-        o |= 4;
-    }
-    if (z - x < 0) {
-        o |= 8;
-    }
-    return o;
-}
-
-// Sutherland-Hodgman: the n points (x, z) clipped by plane k into (ox, oz), their number returned,
-// or CLIP_KEEP if all are inside (nothing copied). A crossing point is within its edge's x and z
-// range, rounded towards its inside end (1/128 out of the plane at most: the planes have slack).
-// The points all lie in the diamond, so an edge is at most 15 units (1920) and |fa - fb| at most
-// 17 times that: no product overflows 24 bits
-#define CLIP_KEEP  0xff
-__attribute__((noinline)) static uint8_t clipPlane(uint8_t k, const int24_t *x, const int24_t *z, uint8_t n,
-                                                   int24_t *ox, int24_t *oz) {
-    if (n < 3) {
-        return 0;
-    }
-    int24_t f[POLY_MAX];
-    uint8_t out = 0;
-    for (uint8_t i = 0; i < n; i++) {
-        f[i] = planeIn(k, x[i], z[i]);
-        if (f[i] < 0) {
-            out = 1;
-        }
-    }
-    if (!out) {
-        return CLIP_KEEP;
-    }
-    uint8_t m = 0, p = n - 1;
-    int24_t fp = f[p];
-    for (uint8_t i = 0; i < n; i++) {
-        const int24_t fi = f[i];
-        uint8_t a = 0xff, b = 0;                // a crossing: a inside, b outside
-        int24_t fa = 0, fb = 0;
-        if (fi < 0) {
-            if (fp >= 0) {
-                a = p, b = i, fa = fp, fb = fi;
-            }
-        } else if (fp < 0) {
-            a = i, b = p, fa = fi, fb = fp;
-        }
-        // m < POLY_MAX: rounding may leave the polygon a hair from convex, and more crossings
-        if (a != 0xff && m < POLY_MAX) {
-            // t = 128 fa / (fa - fb), 0 .. 127 (fa < fa - fb): 7 steps, not a library division
-            const uint24_t den = (uint24_t)(fa - fb);
-            uint24_t num = (uint24_t)fa;
-            int24_t t = 0;
-            for (uint8_t s = 0; s < 7; s++) {
-                num += num;
-                t += t;
-                if (num >= den) {
-                    num -= den;
-                    t++;
-                }
-            }
-            ox[m] = x[a] + (((x[b] - x[a]) * t) >> 7);
-            oz[m] = z[a] + (((z[b] - z[a]) * t) >> 7);
-            m++;
-        }
-        if (fi >= 0 && m < POLY_MAX) {
-            ox[m] = x[i];
-            oz[m] = z[i];
-            m++;
-        }
-        p = i;
-        fp = fi;
-    }
-    return m;
-}
+// |x| <= 16 z (keeps every projection inside expTable), projects it through the log tables and
+// writes it as quads (the top faces of GEN boxes): 1 to 3 per diamond instead of a face per cell.
+uint8_t groundQuads(int24_t cx, int24_t cz, int24_t hc, int24_t hs, projected_box_t *out, uint8_t mat);
+extern int24_t ground_zn, ground_zf, ground_lh;
 
 // logTable of a >= 0 (x3), past its end by halving (an octave is 3 TABLE_LOG_STEPS)
 static int24_t logOf(int24_t a) {
@@ -317,44 +222,11 @@ static int24_t logOf(int24_t a) {
     }
     return *(const int24_t *)((const uint8_t *)logTable + a + a + a) + e;
 }
-// FOCAL_LENGTH a / z from d = logOf(a) - logOf(z)
-#define EXP_OF(d)  (*(const int24_t *)((const uint8_t *)expTable - 3 * EXP_TABLE_MIN + (d)))
-
-// per frame: (R + 1/2) cos and sin by R; per lamp its centre in camera space, fog, and clipping
-static int24_t half_c[LAMP_REACH + 1], half_s[LAMP_REACH + 1];
-static int24_t lamp_x[GROUND_LAMPS_MAX], lamp_z[GROUND_LAMPS_MAX];
-static uint8_t lamp_fog[GROUND_LAMPS_MAX], lamp_clip[GROUND_LAMPS_MAX];
-#define CLIP_NONE  0                    // its diamonds are inside every clip plane
-#define CLIP_SOME  1                    // ... cross one
-#define CLIP_OFF   2                    // ... are wholly outside one: not drawn
-
-// The corners of lamp i's diamond of R = r into (x, z): +z, +x, -z, -x, the clockwise order of a
-// top face (fill.S). With any: the planes some corner is outside of into *any, and the planes all
-// are outside of returned (otherwise 0)
-static uint8_t diamond(uint8_t i, uint8_t r, int24_t *x, int24_t *z, uint8_t *any) {
-    const int24_t hc = half_c[r], hs = half_s[r], cx = lamp_x[i], cz = lamp_z[i];
-    x[0] = cx - hs;
-    z[0] = cz + hc;
-    x[1] = cx + hc;
-    z[1] = cz + hs;
-    x[2] = cx + hs;
-    z[2] = cz - hc;
-    x[3] = cx - hc;
-    z[3] = cz - hs;
-    if (any == NULL) {
-        return 0;
-    }
-    uint8_t all = 0x0f, some = 0;
-    for (uint8_t j = 0; j < 4; j++) {
-        const uint8_t o = outside(x[j], z[j]);
-        all &= o;
-        some |= o;
-    }
-    *any = some;
-    return all;
-}
 
 static void groundLight(void) {
+    static int24_t half_c[LAMP_REACH + 1], half_s[LAMP_REACH + 1];
+    static int24_t lamp_x[GROUND_LAMPS_MAX], lamp_z[GROUND_LAMPS_MAX];
+    static uint8_t lamp_fog[GROUND_LAMPS_MAX];
     if (!ground_lamp_count || sky_light >= LIGHT_MAX) {
         return;
     }
@@ -364,12 +236,12 @@ static void groundLight(void) {
     if (h <= 0) {
         return;
     }
-    clip_zn = h >> 1;
-    if (clip_zn < NEAR_PLANE) {
-        clip_zn = NEAR_PLANE;
+    ground_zn = h >> 1;
+    if (ground_zn < NEAR_PLANE) {
+        ground_zn = NEAR_PLANE;
     }
-    clip_zf = cam_far - 2;
-    const int24_t lh = logOf(h);
+    ground_zf = cam_far - 2;
+    ground_lh = logOf(h);
     const int24_t ox = ((int24_t)((win_cx - WINDOW_HALF) * CHUNK_SIZE) << 7)
                        - (*(const int24_t *)((const uint8_t *)&player_x + 1) >> 1) + SUB / 2;
     const int24_t oz = ((int24_t)((win_cz - WINDOW_HALF) * CHUNK_SIZE) << 7)
@@ -382,9 +254,7 @@ static void groundLight(void) {
         half_c[r] = half_c[r - 1] + c;
         half_s[r] = half_s[r - 1] + s;
     }
-    // per lamp: its cell centre in camera space, whether it is in the fog (as a box would be), and
-    // how its largest diamond is clipped: its smaller ones lie inside it, so they are clipped no more
-    int24_t xa[POLY_MAX], za[POLY_MAX], xb[POLY_MAX], zb[POLY_MAX];
+    // per lamp: its cell centre in camera space and whether it is in the fog (as a box would be)
     for (uint8_t i = 0; i < ground_lamp_count; i++) {
         const int8_t *l = ground_lamps[i];
         const int24_t dx = ox + ((int24_t)l[0] << 7), dz = oz + ((int24_t)l[1] << 7);
@@ -394,83 +264,25 @@ static void groundLight(void) {
         const int24_t fz = (win_cz - WINDOW_HALF) * CHUNK_SIZE + l[1] - cam_cell_z;
         lamp_fog[i] = fog_dist < render_dist && fx * fx + fz * fz >= (int24_t)fog_dist * fog_dist
                       ? MAT_FOGGED : 0;
-        lamp_clip[i] = CLIP_NONE;
-        const int8_t r = (int8_t)(LAMP_REACH + 2 - 2 * (sky_light + 1) + l[2]);
-        uint8_t any;
-        if (r < 0 || diamond(i, (uint8_t)r, xa, za, &any)) {
-            lamp_clip[i] = CLIP_OFF;
-        } else if (any) {
-            lamp_clip[i] = CLIP_SOME;
-        }
     }
     uint8_t n = 0;                      // projected[] used
     for (uint8_t level = LIGHT_MAX; level > sky_light; level--) {
         for (uint8_t i = 0; i < ground_lamp_count; i++) {
             const int8_t r = (int8_t)(LAMP_REACH + 2 - 2 * level + ground_lamps[i][2]);
-            if (r < 0 || lamp_clip[i] == CLIP_OFF) {
+            if (r < 0) {
                 continue;
             }
-            uint8_t any = 0;
-            if (diamond(i, (uint8_t)r, xa, za, lamp_clip[i] == CLIP_SOME ? &any : NULL)) {
-                continue;
+            if (num_projected + n + 3 > MAX_PROJECTED) {
+                goto done;              // the most boxes per frame, as projectRange
             }
-            int24_t *px = xa, *pz = za, *qx = xb, *qz = zb;
-            uint8_t m = 4;
-            for (uint8_t p = 0; p < 4; p++, any >>= 1) {
-                if (any & 1) {
-                    const uint8_t k = clipPlane(p, px, pz, m, qx, qz);
-                    if (k == CLIP_KEEP) {
-                        continue;
-                    }
-                    m = k;
-                    int24_t *t = px;
-                    px = qx;
-                    qx = t;
-                    t = pz;
-                    pz = qz;
-                    qz = t;
+            n += groundQuads(lamp_x[i], lamp_z[i], half_c[r], half_s[r], &projected[n],
+                             (uint8_t)(world->ground + level * MAT_LIGHT + lamp_fog[i]));
+            if (n > PROJECT_BATCH - 3) {
+                num_projected += n;
+                if (!fillLogged(n)) {
+                    return;             // every row covered
                 }
-            }
-            if (m < 3) {
-                continue;
-            }
-            // the screen points: x into qx, y into qy. y only grows as z falls, and z rises and
-            // falls once around the polygon (clipping keeps that: a crossing point is within its
-            // edge's z range), so each side runs down from the top vertex as fill.S needs
-            int24_t *const qy = qz;
-            for (uint8_t j = 0; j < m; j++) {
-                const int24_t lz = logOf(pz[j]);
-                qx[j] = px[j] < 0 ? CENTRE_X - EXP_OF(logOf(-px[j]) - lz)
-                                  : CENTRE_X + EXP_OF(logOf(px[j]) - lz);
-                qy[j] = CENTRE_Y + EXP_OF(lh - lz);
-            }
-            const uint8_t mat = (uint8_t)(world->ground + level * MAT_LIGHT + lamp_fog[i]);
-            // a fan of quads 0, j, j + 1, j + 2 (the last repeated for a triangle), as the top
-            // face of a GEN box: corners 2, 3, 1, 0 in that order (only its top y is read)
-            for (uint8_t j = 1; j + 1 < m; j += 2) {
-                if (num_projected + n >= MAX_PROJECTED) {
-                    goto done;              // the most boxes per frame, as projectRange
-                }
-                const uint8_t e = j + 2 < m ? j + 2 : j + 1;
-                projected_box_t *b = &projected[n++];
-                b->kind = BOX_GEN;
-                b->faces = FACE_TOP;
-                b->mat = mat;
-                b->v[2] = qx[0];
-                b->v[6] = qy[0];
-                b->v[3] = qx[j];
-                b->v[7] = qy[j];
-                b->v[1] = qx[j + 1];
-                b->v[5] = qy[j + 1];
-                b->v[0] = qx[e];
-                b->v[4] = qy[e];
-                if (n == PROJECT_BATCH) {
-                    num_projected += n;
-                    if (!fillLogged(n)) {
-                        return;             // every row covered
-                    }
-                    n = 0;
-                }
+                n = 0;
             }
         }
     }
