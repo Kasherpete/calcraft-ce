@@ -214,10 +214,10 @@ static void fillSideBars(void) {
 }
 
 
-// The loading screen: white, with a progress bar in the middle, in BUFFER_1 from displayLoading
-// until the first frame. Palette entry 7 (PICO-8's warm white) is pure white meanwhile.
-#define LOADING_BG    0x88      // white
-#define LOADING_FG    0x77      // black
+// The loading screen: brick red, with a white progress bar in the middle, in BUFFER_1 from
+// displayLoading until the first frame. Palette entry 7 is pure white meanwhile.
+#define LOADING_BG    0x88      // brick red
+#define LOADING_FG    0x77      // white
 #define LOADING_WHITE 0xffff    // gfx_palette entry 7 while loading (1555: bit 15 is the low green bit)
 
 // the bar, in logical pixels (each 2x2 LCD pixels): a 1 px outline, a 1 px gap, then the fill
@@ -250,6 +250,7 @@ static void loadingRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint8_t colo
 
 // the loading screen into BUFFER_1, shown, with palette entry 7 white
 static void loadingShow(void) {
+    gfx_SetPalette(palette, sizeof palette, 0);    // daylight, whatever the time
     gfx_palette[LOADING_FG & 0x0f] = LOADING_WHITE;
     memset((void *)BUFFER_1, LOADING_BG, BUFFER_2 - BUFFER_1);
     loadingRect(BAR_X, BAR_Y, BAR_W, BAR_H, LOADING_FG);

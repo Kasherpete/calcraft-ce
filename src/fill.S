@@ -162,7 +162,6 @@
 #define L_CLAMPE	167		/* bit 0: this edge has an end outside 0 .. 255 */
 #define L_FACES		168		/* FACE_* bits of the box */
 #define L_FTAB		169		/* its face table */
-#define L_COL3		172		/* the colour of the face, 3 times (long spans) */
 #define L_FACE		175		/* the face entry */
 #define L_RECT		178		/* non-zero: a rectangle, columns [L_RXL, L_RXR) in every row */
 #define L_RXL		179
@@ -571,12 +570,17 @@ _fillBoxes:
 	ret
 
 
-; ---- a = the colour: into the row loop, and 3 times for long spans
+; ---- a = the colour: into the row loop, and what turns it into the other phase of the
+; checkerboard (its nibbles swapped, on every other row) and back. Clobbers a, l
 .Lcolour:
 	ld	(.Lsm_col + 1), a
-	ld	(V(L_COL3)), a
-	ld	(V(L_COL3 + 1)), a
-	ld	(V(L_COL3 + 2)), a
+	ld	l, a
+	rrca
+	rrca
+	rrca
+	rrca
+	xor	a, l
+	ld	(.Lsm_mask + 1), a
 	ret
 
 
@@ -895,6 +899,15 @@ _fillBoxes:
 	ld	de, 0			; d and the upper byte stay 0 in the row loop
 .Lsm_col:
 	ld	c, 0			; the colour (patched)
+	; the phase follows the screen row, so faces line up: from an odd first row, swapped
+	ld	a, (.Lpage + L_R0)
+	rrca
+	jr	nc, .Lsm_even
+	ld	hl, .Lsm_mask + 1
+	ld	a, c
+	xor	a, (hl)
+	ld	c, a
+.Lsm_even:
 	ld	(.Lrow_sp), sp
 	ld	sp, (.Lspanp)
 	jp	.Lrow
@@ -913,7 +926,7 @@ _fillBoxes:
 
 ; ==================================================================================================
 ; ---- the row loop. SP = span list pointer (no calls, no stack), ix = block of the first row,
-; b = rows, c = colour, d and the upper byte of de = 0. Ends with jp .Lrows_done
+; b = rows, c = colour of this row, d and the upper byte of de = 0. Ends with jp .Lrows_done
 
 ; a span: e = first x, a = len (1 .. VIEW_W). Clobbers a, e, hl
 	.macro	EMIT
@@ -928,7 +941,11 @@ _fillBoxes:
 	add	hl, de
 	push	hl			; the address
 	jr	8f
-7:	ld	hl, (.Lpage + L_COL3)
+7:	ld	l, c
+	ld	h, c
+	ld	(.Lcol3), hl
+	ld	(.Lcol3 + 1), hl
+	ld	hl, (.Lcol3)
 	push	hl			; the colour, 3 times
 	ld	hl, .Llong_tab
 	ld	l, a
@@ -946,6 +963,10 @@ _fillBoxes:
 	.endm
 
 .Lrow_next:
+	ld	a, c			; the other phase of the checkerboard
+.Lsm_mask:
+	xor	a, 0			; patched: the colour xor itself with the nibbles swapped
+	ld	c, a
 	lea	ix, ix + GAP_BLOCK
 	dec	b
 	jp	z, .Lrows_done
@@ -957,7 +978,7 @@ _fillBoxes:
 	ld	hl, (ix + B_XL)		; l = xl, h = xr
 	ld	a, (ix + B_GAPS)
 	cp	a, l
-	jr	c, .Lr_left		; g0 < xl: [g0, xl) stays open
+	jp	c, .Lr_left		; g0 < xl: [g0, xl) stays open
 	ld	e, a			; xl <= g0: the span starts at g0
 	ld	a, h
 	cp	a, (ix + B_GAPS + 1)
@@ -1798,6 +1819,7 @@ _lod_slot:	.zero	64		; MAT_* slot of a rectangle by FACE_* bits (scene.c)
 	.balign	16
 .Lfaces_axis:	.zero	6 * 16		; .Lfaces_gen for the AXIS layout (.Laxis_table)
 .Lfield:	.zero	3		; first viewport column of row 0 in the frame being drawn
+.Lcol3:		.zero	4		; EMIT: the colour of a long span, 3 times
 .Lspanp:	.zero	3		; the span list: lowest record (the list grows down)
 .Lsave_sp:	.zero	3
 .Lrow_sp:	.zero	3

@@ -116,6 +116,9 @@ static void rasterChain(uint8_t *out, const int24_t *vx, const int24_t *vy, uint
 // unordered here; fill.S keeps them sorted, which changes which interval is looked at first but
 // not which pixels a face gets (they are disjoint, and a split happens inside just one)
 static void coverRow(uint8_t y, uint8_t xl, uint8_t xr, uint8_t colour) {
+    if (y & 1) {        // a checkerboard: the two pixels of a face colour swap on every other row
+        colour = (uint8_t)(colour << 4 | colour >> 4);
+    }
     if (xr > VIEW_W) {
         xr = VIEW_W;
     }

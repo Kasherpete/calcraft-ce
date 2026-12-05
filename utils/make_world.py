@@ -36,7 +36,7 @@ File format (all little endian, src/world.h has the same as C structs):
     43  2  saved cell z (int16)
     45  1  saved feet cell y (int8)
     46  1  saved yaw (256 steps per turn)
-    47  1  reserved, 0
+    47  1  time of day, 256 steps per day, 0 the start of daylight (written by the game)
   chunk index, 4 bytes per chunk, chunk (cx, cz) at entry cz * size_x + cx
     0   2  offset of its records from the start of the file
     2   1  record count (0 .. 255): voxels and runs
@@ -46,7 +46,7 @@ File format (all little endian, src/world.h has the same as C structs):
     1   1  y cell (int8, -96 .. 95). y grows downward and the ground is at y = 0, so a floor
            tile is y = 0 and a block standing on it y = -1
     voxel:
-    2   1  material (0 .. 15, a palette colour)
+    2   1  material (0 .. 15, a block: COAL .. SAND below)
     3   1  exposed faces: +x 1, -x 2, +z 4, -z 8, top 16, bottom 32 (engine.h FACE_*): the
            faces whose neighbouring cell is empty (outside the world counts as empty). Plus 64
            (FACE_RUN): every exposed face of the chunk orientation is drawn by a run
@@ -99,6 +99,9 @@ NO_GROUND = 255
 FACE_RUN = 0x40                 # a voxel record: its exposed faces of the chunk orientation are in runs
 RUN = 0x80                      # a run record
 RUN_MAX = 8                     # cells per run (a chunk row)
+# the materials (colours.c)
+COAL, OBSIDIAN, DIRT, GRASS, LOG, COBBLE, STONE, SNOW = range(8)
+BRICKS, PLANKS, LAMP, LEAVES, WATER, GRAVEL, MOSSY, SAND = range(8, 16)
 RUN_MIN = 3                     # shorter rows of faces stay faces: a run costs about what 2 save
 FACES = ((1, 0, 0, 0x01), (-1, 0, 0, 0x02), (0, 0, 1, 0x04), (0, 0, -1, 0x08),
          (0, -1, 0, 0x10), (0, 1, 0, 0x20))         # neighbour offset, FACE_* (y grows downward)
@@ -135,7 +138,7 @@ class World:
                 for z in range(z0, z1 + 1):
                     self.set(x, y, z, mat)
 
-    def tree(self, x, z, height=3, trunk=4, leaves=11):
+    def tree(self, x, z, height=3, trunk=LOG, leaves=LEAVES):
         for y in range(-1, -height - 1, -1):
             self.set(x, y, z, trunk)
         top = -height - 1
@@ -254,7 +257,7 @@ def to_8xv(data, appvar, archived):
             struct.pack("<H", sum(entry) & 0xffff))
 
 
-def floor(w, a=3, b=11):
+def floor(w, a=GRASS, b=LEAVES):
     for x in range(w.size_x * CHUNK):
         for z in range(w.size_z * CHUNK):
             w.set(x, 0, z, a if (x + z) % 2 == 0 else b)
@@ -263,57 +266,57 @@ def floor(w, a=3, b=11):
 def preset_test():
     """6 x 6 chunks (48 x 48 cells) on a green ground plane, spawn in the middle facing +z. Most
     features cross chunk borders (multiples of 8), to exercise the painter order between chunks"""
-    w = World(6, 6, "Test World", ground=3)
+    w = World(6, 6, "Test World", ground=GRASS)
     n = 6 * CHUNK
 
     # on the ground plane: a checkered plaza around the spawn and a sand path to the house door
     for x in range(18, 31):
         for z in range(18, 31):
             if (x + z) % 2:
-                w.set(x, 0, z, 11)
+                w.set(x, 0, z, STONE)
     for z in range(22, 30):
-        w.set(16, 0, z, 15)
+        w.set(16, 0, z, SAND)
 
     # a low wall around the edge of the world
     for i in range(n):
         for y in (-1, -2):
             for x, z in ((i, 0), (i, n - 1), (0, i), (n - 1, i)):
-                w.set(x, y, z, 6)
+                w.set(x, y, z, STONE)
 
     # around the spawn (24, 24): roughly the old single-scene layout
-    w.box(21, 21, -2, -1, 26, 31, 6)          # a wall, across the z = 32 border... ends at 31
-    w.box(27, 27, -4, -1, 24, 24, 8)          # a red pillar
-    w.box(24, 26, -5, -5, 28, 28, 12)         # a floating slab
-    w.box(25, 25, -5, -5, 29, 29, 12)
+    w.box(21, 21, -2, -1, 26, 31, STONE)          # a wall, across the z = 32 border... ends at 31
+    w.box(27, 27, -4, -1, 24, 24, BRICKS)     # a brick pillar
+    w.box(24, 26, -5, -5, 28, 28, OBSIDIAN)         # a floating slab
+    w.box(25, 25, -5, -5, 29, 29, OBSIDIAN)
     w.tree(29, 29)
 
     # a house across the x = 16 border: walls 3 high with a door, a flat roof
     x0, x1, z0, z1 = 13, 19, 30, 35
     for y in (-1, -2, -3):
-        w.box(x0, x1, y, y, z0, z0, 9)
-        w.box(x0, x1, y, y, z1, z1, 9)
-        w.box(x0, x0, y, y, z0, z1, 9)
-        w.box(x1, x1, y, y, z0, z1, 9)
+        w.box(x0, x1, y, y, z0, z0, PLANKS)
+        w.box(x0, x1, y, y, z1, z1, PLANKS)
+        w.box(x0, x0, y, y, z0, z1, PLANKS)
+        w.box(x1, x1, y, y, z0, z1, PLANKS)
     for y in (-1, -2):
         w.cells.pop((16, y, z0), None)          # the door, facing -z
-    w.box(x0, x1, -4, -4, z0, z1, 2)
+    w.box(x0, x1, -4, -4, z0, z1, BRICKS)
 
     # a stepped hill centred on the chunk corner (40, 8): 4 chunks share it
     for level, r in enumerate((5, 4, 3, 2, 1)):
         y = -1 - level
         for x in range(40 - r, 40 + r):
             for z in range(8 - r, 8 + r):
-                w.set(x, y, z, 15 if level < 4 else 10)
+                w.set(x, y, z, SAND if level < 4 else SNOW)
 
     # a row of pillars along x, one every 3 cells, crossing three chunks
     for x in range(6, 42, 3):
-        w.box(x, x, -3, -1, 18, 18, 13)
+        w.box(x, x, -3, -1, 18, 18, COBBLE)
 
     # a long wall with gaps along the z = 40 chunk border (cells 39 and 40)
     for x in range(4, 44):
         if x % 10 in (3, 4):
             continue
-        w.box(x, x, -2, -1, 40, 40, 14)
+        w.box(x, x, -2, -1, 40, 40, MOSSY)
 
     # trees
     for x, z in ((5, 5), (11, 9), (42, 30), (36, 36), (6, 28), (30, 6), (44, 44), (12, 44),
@@ -322,12 +325,12 @@ def preset_test():
 
     # a staircase going up towards +x, ending in a platform across the x = 8 / z = 8 corner
     for i in range(5):
-        w.box(3 + i, 3 + i, -1 - i, -1, 12, 14, 7)
-    w.box(8, 11, -5, -5, 10, 15, 7)
+        w.box(3 + i, 3 + i, -1 - i, -1, 12, 14, SNOW)
+    w.box(8, 11, -5, -5, 10, 15, SNOW)
 
     # distant towers in the corners (level of detail, far plane)
     for x, z in ((2, 2), (45, 2), (2, 45), (45, 45)):
-        w.box(x, x, -8, -1, z, z, 8)
+        w.box(x, x, -8, -1, z, z, BRICKS)
 
     w.spawn = (24, 24, 0)
     return w
@@ -363,14 +366,14 @@ def preset_random():
     high, random material), spawn in the middle with a clear patch around it. Fixed seed"""
     import random
     rng = random.Random(84)
-    w = World(6, 6, "Random Boxes", ground=3)
+    w = World(6, 6, "Random Boxes", ground=GRASS)
     n = 6 * CHUNK
     for _ in range(120):
         x, z = rng.randrange(n), rng.randrange(n)
         if abs(x - 24) < 3 and abs(z - 24) < 3:
             continue
         dx, dz, h = rng.randint(0, 2), rng.randint(0, 2), rng.randint(1, 5)
-        mat = rng.choice([m for m in range(1, 16) if m != 3])
+        mat = rng.choice([m for m in range(1, 16) if m != GRASS])
         w.box(x, x + dx, -h, -1, z, z + dz, mat)
     w.spawn = (24, 24, 0)
     return w
@@ -382,11 +385,9 @@ def preset_random():
 BIG = 24                # chunks per side: 192 x 192 cells
 BIG_WORLD_MAX = 30000   # bytes (the CRC check at load takes ~2 s per 36 KB)
 
-DARK_BLUE, PURPLE, DARK_GREEN, BROWN, DARK_GREY = 1, 2, 3, 4, 5
-GREY, WHITE, RED, ORANGE, YELLOW, GREEN, BLUE, LAVENDER, PINK, SAND = 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
 
 
-def house(w, x0, z0, wd, dp, h=3, wall=ORANGE, roof=PURPLE, door="-z", base=0):
+def house(w, x0, z0, wd, dp, h=3, wall=PLANKS, roof=BRICKS, door="-z", base=0):
     """walls h high around [x0, x0 + wd) x [z0, z0 + dp) standing on y = base, a 2-high door in
     the middle of one side ("-z", "+z", "-x", "+x"), a flat roof"""
     x1, z1 = x0 + wd - 1, z0 + dp - 1
@@ -405,11 +406,11 @@ def house(w, x0, z0, wd, dp, h=3, wall=ORANGE, roof=PURPLE, door="-z", base=0):
 def big_tree(w, x, z, height=4, base=0):
     """a trunk on y = base and a 3 x 3 crown topped by a cross"""
     for y in range(base - 1, base - height - 1, -1):
-        w.set(x, y, z, BROWN)
+        w.set(x, y, z, LOG)
     top = base - height - 1
-    w.box(x - 1, x + 1, top, top, z - 1, z + 1, GREEN)
+    w.box(x - 1, x + 1, top, top, z - 1, z + 1, LEAVES)
     for dx, dz in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
-        w.set(x + dx, top - 1, z + dz, GREEN)
+        w.set(x + dx, top - 1, z + dz, LEAVES)
 
 
 def path(w, a, b, mat=SAND):
@@ -428,7 +429,7 @@ def hill(w, cx, cz, radii, mats):
         w.box(cx - r, cx + r, y, y, cz - r, cz + r, mats[min(level, len(mats) - 1)])
 
 
-def tower(w, cx, cz, r=2, h=8, wall=GREY, top=RED, battlements=True, base=0):
+def tower(w, cx, cz, r=2, h=8, wall=STONE, top=BRICKS, battlements=True, base=0):
     """a hollow square tower (walls r from the centre) on y = base, a door facing -z, a roof"""
     for y in range(base - 1, base - h - 1, -1):
         for i in range(-r, r + 1):
@@ -463,28 +464,29 @@ def preset_tutorial():
     the well and the forest path beyond"""
     import random
     rng = random.Random(1)
-    w = World(BIG, BIG, "Tutorial", ground=DARK_GREEN)
+    w = World(BIG, BIG, "Tutorial", ground=GRASS)
     n, c = BIG * CHUNK, BIG * CHUNK // 2         # 192 cells, centre 96
 
-    # the plaza: a grey ring of tiles around a well with a roof
+    # the plaza: a stone ring of tiles around a well with a roof
     for x in range(c - 5, c + 6):
         for z in range(c - 5, c + 6):
             if max(abs(x - c), abs(z - c)) in (4, 5):
-                w.set(x, 0, z, GREY)
-    w.box(c - 1, c + 1, -1, -1, c - 1, c + 1, GREY)
+                w.set(x, 0, z, STONE)
+    w.box(c - 1, c + 1, -1, -1, c - 1, c + 1, STONE)
     w.cells.pop((c, -1, c), None)
-    w.set(c, 0, c, BLUE)
+    w.set(c, 0, c, WATER)
     for dx, dz in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-        w.box(c + dx, c + dx, -3, -2, c + dz, c + dz, BROWN)
-    w.box(c - 1, c + 1, -4, -4, c - 1, c + 1, PURPLE)
+        w.box(c + dx, c + dx, -3, -2, c + dz, c + dz, LOG)
+    w.box(c - 1, c + 1, -4, -4, c - 1, c + 1, PLANKS)
 
     # four houses on the diagonals, doors towards the plaza, and two lamps
     house(w, c - 14, c - 14, 6, 5, door="+z")
-    house(w, c + 9, c - 14, 5, 6, wall=SAND, roof=RED, door="-x")
-    house(w, c - 14, c + 9, 5, 6, wall=SAND, roof=RED, door="+x")
+    house(w, c + 9, c - 14, 5, 6, wall=SAND, roof=PLANKS, door="-x")
+    house(w, c - 14, c + 9, 5, 6, wall=SAND, roof=PLANKS, door="+x")
     house(w, c + 9, c + 10, 6, 5, door="-z")
     for x, z in ((c - 8, c - 9), (c + 8, c + 9)):
-        w.box(x, x, -2, -1, z, z, YELLOW)
+        w.set(x, -1, z, LOG)
+        w.set(x, -2, z, LAMP)
 
     # the paths
     path(w, (c, c + 6), (c, c + 40))
@@ -503,32 +505,32 @@ def preset_tutorial():
         for z in range(lz - 9, lz + 10):
             d = (x - lx) ** 2 + (z - lz) ** 2
             if d <= 49:
-                w.set(x, 0, z, BLUE)
+                w.set(x, 0, z, WATER)
             elif d <= 81:
                 w.set(x, 0, z, SAND)
-    w.box(lx - 9, lx - 3, -1, -1, lz, lz, BROWN)
-    w.box(lx, lx + 4, -1, -1, lz - 3, lz - 3, BROWN)
-    w.box(lx + 1, lx + 3, -1, -1, lz - 4, lz - 2, BROWN)
+    w.box(lx - 9, lx - 3, -1, -1, lz, lz, PLANKS)
+    w.box(lx, lx + 4, -1, -1, lz - 3, lz - 3, PLANKS)
+    w.box(lx + 1, lx + 3, -1, -1, lz - 4, lz - 2, PLANKS)
     w.cells.pop((lx + 2, -1, lz - 3), None)
 
     # south: a stepped hill with a flag on top
     hx, hz = c, c - 54
-    hill(w, hx, hz, (6, 5, 4, 3, 2, 1, 0), (GREEN, GREEN, GREEN, GREY, GREY, WHITE))
-    w.box(hx, hx, -11, -8, hz, hz, BROWN)
-    w.box(hx + 1, hx + 2, -11, -10, hz, hz, RED)
+    hill(w, hx, hz, (6, 5, 4, 3, 2, 1, 0), (GRASS, GRASS, GRASS, STONE, STONE, SNOW))
+    w.box(hx, hx, -11, -8, hz, hz, LOG)
+    w.box(hx + 1, hx + 2, -11, -10, hz, hz, BRICKS)
 
     # west: a tower, and ruined walls around it
     tx, tz = c - 52, c
     tower(w, tx, tz, r=2, h=9)
     for i in range(-10, 11):
         if rng.random() < 0.55:
-            w.box(tx + i, tx + i, -rng.randint(1, 3), -1, tz - 10, tz - 10, DARK_GREY)
+            w.box(tx + i, tx + i, -rng.randint(1, 3), -1, tz - 10, tz - 10, COBBLE)
         if rng.random() < 0.55:
-            w.box(tx - 10, tx - 10, -rng.randint(1, 3), -1, tz + i, tz + i, DARK_GREY)
+            w.box(tx - 10, tx - 10, -rng.randint(1, 3), -1, tz + i, tz + i, COBBLE)
 
-    # the corners: tall coloured pillars, seen from afar
+    # the corners: tall pillars of different blocks, seen from afar
     for (x, z), mat in zip(((16, 16), (n - 18, 16), (16, n - 18), (n - 18, n - 18)),
-                           (RED, YELLOW, PINK, LAVENDER)):
+                           (BRICKS, LAMP, MOSSY, COBBLE)):
         w.box(x, x + 1, -10, -1, z, z + 1, mat)
 
     # lone trees and rocks elsewhere, off the paths
@@ -539,7 +541,7 @@ def preset_tutorial():
         if rng.random() < 0.8:
             big_tree(w, x, z, rng.randint(3, 5))
         else:
-            w.box(x, x + 1, -1, -1, z, z + rng.randint(0, 1), GREY)
+            w.box(x, x + 1, -1, -1, z, z + rng.randint(0, 1), STONE)
 
     w.spawn = (c, c - 8, 0)
     return w
@@ -551,7 +553,7 @@ def preset_islands():
     middle, where the player starts. The sea can be walked on"""
     import random
     rng = random.Random(2)
-    w = World(BIG, BIG, "Islands", ground=DARK_BLUE)   # BLUE is the sky colour
+    w = World(BIG, BIG, "Islands", ground=WATER)
     n, c = BIG * CHUNK, BIG * CHUNK // 2
 
     def island(cx, cz, r):
@@ -559,12 +561,12 @@ def preset_islands():
             for z in range(cz - r, cz + r + 1):
                 d = (x - cx) ** 2 + (z - cz) ** 2
                 if d <= r * r + r:
-                    w.set(x, -1, z, SAND if d > (r - 1.5) ** 2 else GREEN)
+                    w.set(x, -1, z, SAND if d > (r - 1.5) ** 2 else GRASS)
 
     island(c, c, 6)
-    tower(w, c, c + 2, r=1, h=8, wall=WHITE, top=RED, battlements=False, base=-1)
-    w.set(c, -11, c + 2, YELLOW)
-    w.box(c, c, -1, -1, c - 12, c - 7, BROWN)             # a jetty to the south
+    tower(w, c, c + 2, r=1, h=8, wall=SNOW, top=BRICKS, battlements=False, base=-1)
+    w.set(c, -11, c + 2, LAMP)
+    w.box(c, c, -1, -1, c - 12, c - 7, PLANKS)            # a jetty to the south
     for x, z in scatter(rng, n, 30, 12, [(c, c, 20)], jitter=7):
         r = rng.randint(3, 5)
         island(x, z, r)
@@ -572,10 +574,10 @@ def preset_islands():
         if k < 0.5:
             big_tree(w, x, z, rng.randint(3, 4), base=-1)
         elif k < 0.75 and r >= 4:
-            house(w, x - 2, z - 2, 4, 4, h=2, wall=ORANGE, roof=RED, base=-1,
+            house(w, x - 2, z - 2, 4, 4, h=2, wall=PLANKS, roof=BRICKS, base=-1,
                   door=rng.choice(("-z", "+z", "-x", "+x")))
         else:
-            w.box(x, x + 1, -3, -2, z, z, GREY)
+            w.box(x, x + 1, -3, -2, z, z, STONE)
     w.spawn = (c, c - 4, 0)
     return w
 
@@ -586,36 +588,36 @@ def preset_plains():
     import math
     import random
     rng = random.Random(3)
-    w = World(BIG, BIG, "Plains", ground=DARK_GREEN)
+    w = World(BIG, BIG, "Plains", ground=GRASS)
     n, c = BIG * CHUNK, BIG * CHUNK // 2
 
     # a stepped pyramid to the north-east
     px, pz = c + 48, c + 48
-    hill(w, px, pz, (5, 4, 3, 2, 1, 0), (SAND, SAND, SAND, SAND, SAND, YELLOW))
+    hill(w, px, pz, (5, 4, 3, 2, 1, 0), (SAND, SAND, SAND, SAND, SAND, LAMP))
 
     # a stone circle with lintels to the north-west
     sx, sz = c - 48, c + 44
     stones = [(round(sx + 7 * math.cos(2 * math.pi * k / 12)),
                round(sz + 7 * math.sin(2 * math.pi * k / 12))) for k in range(12)]
     for k, (x, z) in enumerate(stones):
-        w.box(x, x, -3, -1, z, z, GREY)
+        w.box(x, x, -3, -1, z, z, STONE)
         if k % 2 == 0:                  # a lintel on each pair of stones
-            w.set(x, -4, z, GREY)
-            w.set(stones[k + 1][0], -4, stones[k + 1][1], GREY)
-    w.box(sx, sx, -1, -1, sz - 1, sz + 1, DARK_GREY)
+            w.set(x, -4, z, STONE)
+            w.set(stones[k + 1][0], -4, stones[k + 1][1], STONE)
+    w.box(sx, sx, -1, -1, sz - 1, sz + 1, COBBLE)
 
     # a ruined wall across the south
     for x in range(c - 30, c + 30):
         if rng.random() < 0.7:
-            w.box(x, x, -rng.randint(1, 3), -1, c - 50, c - 50, DARK_GREY)
+            w.box(x, x, -rng.randint(1, 3), -1, c - 50, c - 50, MOSSY)
 
-    # a white tower to the east, a pond to the west
-    tower(w, c + 60, c - 10, r=2, h=10, wall=WHITE, top=RED)
+    # a snow tower to the east, a pond to the west
+    tower(w, c + 60, c - 10, r=2, h=10, wall=SNOW, top=BRICKS)
     qx, qz = c - 56, c - 12
     for x in range(qx - 6, qx + 7):
         for z in range(qz - 6, qz + 7):
             if (x - qx) ** 2 + (z - qz) ** 2 <= 30:
-                w.set(x, 0, z, BLUE)
+                w.set(x, 0, z, WATER)
 
     # low sand dunes in the far south-east
     for x, z in scatter(rng, n, 9, 0, []):
@@ -625,11 +627,11 @@ def preset_plains():
                 w.set(x + 1, -2, z, SAND)
 
     # the camp at the spawn: a fire and two tents
-    w.set(c, 0, c + 3, ORANGE)
-    w.set(c, -1, c + 3, RED)
+    w.set(c, 0, c + 3, COBBLE)
+    w.set(c, -1, c + 3, LAMP)
     for tx in (c - 4, c + 3):
-        w.box(tx, tx + 1, -1, -1, c + 6, c + 8, WHITE)
-        w.box(tx, tx + 1, -2, -2, c + 6, c + 8, LAVENDER)
+        w.box(tx, tx + 1, -1, -1, c + 6, c + 8, SNOW)
+        w.box(tx, tx + 1, -2, -2, c + 6, c + 8, BRICKS)
 
     # lone trees and bushes
     avoid = [(c, c, 12), (px, pz, 10), (sx, sz, 12), (c + 60, c - 10, 8), (qx, qz, 10)]
@@ -639,7 +641,7 @@ def preset_plains():
         if rng.random() < 0.7:
             big_tree(w, x, z, rng.randint(3, 6))
         else:
-            w.box(x, x + 1, -1, -1, z, z + 1, GREEN)
+            w.box(x, x + 1, -1, -1, z, z + 1, LEAVES)
     w.spawn = (c, c, 0)
     return w
 

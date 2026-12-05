@@ -25,12 +25,12 @@
 #define BUTTON_Y0  50
 #define BUTTON_DY  20
 
-#define TITLE_COLOUR     0xd5   // greish blue
+#define TITLE_COLOUR     0xd5   // grey
 #define TEXT_COLOUR      0x77   // white
 #define SHADOW_COLOUR    0x00   // black
 #define BUTTON_COLOUR    0x55   // grey
 #define SELECTED_COLOUR  0xcc   // blue
-#define MARKED_COLOUR    0xdd   // the world the Rename button acts on, while it has the focus
+#define MARKED_COLOUR    0xdd   // light grey: the world the Rename button acts on, while it has the focus
 #define TEXT_BG_COLOUR   0x00   // black, the box behind PICO-8 text (reads over the world)
 #define NO_TEXT_BG       0xff   // the text background colour, made transparent (never drawn)
 #define EDITION_COLOUR   0x11   // dark blue
@@ -45,7 +45,7 @@
 
 // PICO-8 text: lowercase shows as its capitals (pico8_font.h)
 #define EDITION_TEXT  "ti84+ edition"
-#define VERSION_TEXT  "v1.5.0"
+#define VERSION_TEXT  "v1.5.1"
 #define SITE_TEXT     "kasher.dev"
 
 // The splash: PICO-8 text rising 3 px per 8 to the right (about 20 degrees), centred here

@@ -104,15 +104,21 @@ void crosshairSetRow(uint8_t r) {
     writeCtrl();
 }
 
-// palette entry m (1555 as in colours.c: red in bits 14-10, green in 9-5 with its low bit in
-// 15, blue in 4-0) as the cursor palette's 0x00BBGGRR
+// the average of the two colours of material m's top, from the daylight palette (1555: red in bits
+// 14-10, green in 9-5 with its low bit in 15, blue in 4-0) as the cursor palette's 0x00BBGGRR
 void crosshairSetMaterial(uint8_t m) {
-    const uint16_t w = (uint16_t)(palette[2 * m] | palette[2 * m + 1] << 8);
-    const uint8_t r5 = (w >> 10) & 31, b5 = w & 31;
-    const uint8_t g6 = (uint8_t)(((w >> 5) & 31) << 1 | w >> 15);
-    const uint8_t r = (uint8_t)(r5 << 3 | r5 >> 2), g = (uint8_t)(g6 << 2 | g6 >> 4),
-                  b = (uint8_t)(b5 << 3 | b5 >> 2);
-    lcd_CrsrPalette0 = (uint24_t)b << 16 | (uint24_t)g << 8 | r;
+    const uint8_t top = materials[m][MAT_TOP];
+    uint24_t r = 0, g = 0, b = 0;
+    for (uint8_t i = 0; i < 2; i++) {
+        const uint8_t c = i ? top >> 4 : top & 0x0f;
+        const uint16_t w = (uint16_t)(palette[2 * c] | palette[2 * c + 1] << 8);
+        const uint8_t r5 = (w >> 10) & 31, b5 = w & 31;
+        const uint8_t g6 = (uint8_t)(((w >> 5) & 31) << 1 | w >> 15);
+        r += (uint8_t)(r5 << 3 | r5 >> 2);
+        g += (uint8_t)(g6 << 2 | g6 >> 4);
+        b += (uint8_t)(b5 << 3 | b5 >> 2);
+    }
+    lcd_CrsrPalette0 = (b / 2) << 16 | (g / 2) << 8 | r / 2;
 }
 
 void crosshairDenied(uint8_t on) {
@@ -139,7 +145,7 @@ void crosshairInit(void) {}
 void crosshairEnd(void) {}
 void crosshairShow(uint8_t on) { shown = on; }
 void crosshairSetRow(uint8_t r) { row = r; }
-void crosshairSetMaterial(uint8_t m) { colour = (uint8_t)(m * 0x11); }
+void crosshairSetMaterial(uint8_t m) { colour = materials[m][MAT_TOP]; }
 void crosshairDenied(uint8_t on) { denied = on; }
 
 // logical pixel (x, y) relative to the centre, both LCD rows; rows off screen are skipped

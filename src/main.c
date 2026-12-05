@@ -175,6 +175,7 @@ static int play(void) {
             } else {
                 playerUpdate(dt);
                 editUpdate(dt);         // before projectScene: it may change chunks
+                day_time += dt / 2;
                 autosave_time += dt;
                 // only with edits: each save leaves the old file as garbage in the archive
                 if (autosave_time >= AUTOSAVE_TICKS && autosave_on && edit_count) {
@@ -255,6 +256,7 @@ static int play(void) {
             displayLoadingEnd();     // the first frame replaces the loading screen
             loading = 0;
         }
+        coloursShow(menu);           // after the loading screen, which has the daylight palette
 
         frame_cycles = CYCLES() - frame_start - wait_cycles;
     }

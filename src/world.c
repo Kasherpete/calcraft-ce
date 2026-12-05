@@ -7,6 +7,7 @@
 #include <sys/timers.h>
 
 #include "chunks.h"
+#include "colours.h"
 #include "display.h"
 #include "edit.h"
 #include "engine.h"
@@ -481,6 +482,7 @@ static void stampHeader(world_header_t *h) {
     h->last_played.hour = hours;
     h->last_played.minute = minutes;
     h->last_played.second = seconds;
+    h->time = (uint8_t)(day_time >> 16);
     if (player_set) {
         h->saved = 1;
         h->saved_x = player_cx;

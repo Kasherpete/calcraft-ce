@@ -66,7 +66,7 @@ typedef struct {
     int16_t      saved_x, saved_z; // cell
     int8_t       saved_feet;       // the cell of the feet (y grows downward)
     uint8_t      saved_yaw;        // 256 steps per turn
-    uint8_t      reserved;
+    uint8_t      time;             // time of day, day_time >> 16 (colours.h); 0 in older files
 } world_header_t;
 
 // world_chunk_t.runs
