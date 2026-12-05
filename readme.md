@@ -150,13 +150,15 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [x] Add lighting/shadows
 - [ ] Add HUD and/or inventory
 - [x] Make settings menu scroll, add auto-hide crosshair toggle
-- [ ] autosave makes keys act up even in CEmu
+- [x] autosave makes keys act up even in CEmu
 - [ ] add weather
 - [x] Fix lighting glitch
 - [ ] Make leaves have a bit of day lighting
 - [ ] Add shadows
 
 ## Changelog
+
+**v1.5.4** - Fixed bug with wrong keys being registered after world rename or autosave. When an OS call is made, TI-OS enables interrupts, messing up the MODE_3_CONTINUOUS keypad mode. Also set compiler optimizations to -Oz instead of -O3
 
 **v1.5.3** - Performance optimizations for lighting, updated menu colors
 
