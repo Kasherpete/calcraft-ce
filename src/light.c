@@ -1,7 +1,6 @@
 // Lamp light (light.h).
 #include <string.h>
 
-#include "display.h"
 #include "light.h"
 #include "world.h"
 
@@ -10,9 +9,7 @@
 
 // shortcut: lamps that light one chunk, the rest ignored; raise if builds show dark patches
 #define LAMPS_MAX    32
-#define SPAN         (WINDOW * CHUNK_SIZE)      // cells per side of the window
-_Static_assert(SPAN <= 127, "ground cells relative to the window are int8");
-_Static_assert(SPAN * SPAN <= DBL_BUF2 - DBL_BUF1, "the ground grid must fit DBL_BUF1");
+_Static_assert(WINDOW * CHUNK_SIZE <= 127, "ground cells relative to the window are int8");
 
 // the level at distance d (0 .. LAMP_REACH + 1) from a lamp, as lampLight computes it
 #define LEVEL(d)     ((d) < 2 ? LIGHT_MAX : (LAMP_REACH + 2 - (d)) >> 1)
@@ -23,8 +20,8 @@ _Static_assert(LAMP_REACH < CHUNK_SIZE, "lightChunk looks at the 8 neighbours on
 // nearest of the lamps (a lamp: LIGHT_MAX). Nonzero if any voxel is lit
 uint8_t lampLight(int8_t (*rec)[5], uint8_t n, const int8_t (*lamp)[3], uint8_t lamps);
 
-int8_t ground_lit[GROUND_LIT_MAX][5];
-uint8_t ground_lit_count[LIGHT_MAX];
+int8_t ground_lamps[GROUND_LAMPS_MAX][3];
+uint8_t ground_lamp_count;
 
 static uint8_t isLamp(const int8_t *r) {
     if ((uint8_t)r[4] & FACE_RUN_REC) {
@@ -105,80 +102,48 @@ static uint8_t near(uint8_t w, const uint8_t *flag) {
     return 0;
 }
 
-// The lit cells of the ground plane (its surface is cell y 0, Y 1). Each lamp reaches a diamond
-// of it: the first pass leaves the brightest level of every cell in a grid over the window in
-// DBL_BUF1 (free between frames, as for computeExposure), the second takes the cells out of it,
-// the lamps of the nearest chunks first (the cap). Then they are listed brightest first
+// The lamps that light the ground plane (its surface is cell y 0, Y 1), those of the nearest
+// chunks first (the cap)
 static void lightGround(void) {
-    memset(ground_lit_count, 0, sizeof ground_lit_count);
+    ground_lamp_count = 0;
     if (world->ground == WORLD_NO_GROUND) {
         return;
     }
-    uint8_t *const grid = (uint8_t *)DBL_BUF1;
-    uint8_t (*const cell)[3] = (uint8_t (*)[3])(grid + SPAN * SPAN);  // taken: {x, z, level}
-    memset(grid, 0, SPAN * SPAN);
-    uint8_t n = 0;
-    for (uint8_t take = 0; take < 2; take++) {
-        for (uint8_t k = 0; k < WINDOW_N; k++) {
-            const uint8_t w = visit_order[k];
-            const chunk_t *ch = win[w];
-            if (!(ch->light & CHUNK_LAMPS)) {
+    for (uint8_t k = 0; k < WINDOW_N; k++) {
+        const uint8_t w = visit_order[k];
+        const chunk_t *ch = win[w];
+        if (!(ch->light & CHUNK_LAMPS)) {
+            continue;
+        }
+        for (uint8_t i = 0; i < ch->n; i++) {
+            const int8_t *r = ch->rec[i];
+            const int8_t y = (int8_t)(r[1] - 1);
+            // a lamp under the ground lights nothing of its surface
+            if (!isLamp(r) || y > 0 || y < -LAMP_REACH) {
                 continue;
             }
-            for (uint8_t i = 0; i < ch->n; i++) {
-                const int8_t *r = ch->rec[i];
-                const int8_t y = (int8_t)(r[1] - 1);
-                // a lamp under the ground lights nothing of its surface
-                if (!isLamp(r) || y > 0 || y < -LAMP_REACH) {
-                    continue;
-                }
-                const int8_t reach = (int8_t)(LAMP_REACH + y);
-                const int8_t cx = (int8_t)(w % WINDOW * CHUNK_SIZE + r[0]);
-                const int8_t cz = (int8_t)(w / WINDOW * CHUNK_SIZE + r[2]);
-                for (int8_t dz = (int8_t)-reach; dz <= reach; dz++) {
-                    const uint8_t z = (uint8_t)(cz + dz);
-                    if (z >= SPAN) {
-                        continue;
-                    }
-                    uint8_t *const row = grid + z * SPAN;
-                    const int8_t half = (int8_t)(reach - (dz < 0 ? -dz : dz));
-                    for (int8_t dx = (int8_t)-half; dx <= half; dx++) {
-                        const uint8_t x = (uint8_t)(cx + dx);
-                        if (x >= SPAN) {
-                            continue;
-                        }
-                        if (!take) {
-                            const uint8_t level = LEVEL((dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) - y);
-                            if (level > row[x]) {
-                                row[x] = level;
-                            }
-                        } else if (row[x] && n < GROUND_LIT_MAX) {
-                            cell[n][0] = x;
-                            cell[n][1] = z;
-                            cell[n][2] = row[x];
-                            n++;
-                            row[x] = 0;
-                        }
-                    }
-                }
+            if (ground_lamp_count == GROUND_LAMPS_MAX) {
+                return;
             }
+            int8_t *l = ground_lamps[ground_lamp_count++];
+            l[0] = (int8_t)(w % WINDOW * CHUNK_SIZE + r[0]);
+            l[1] = (int8_t)(w / WINDOW * CHUNK_SIZE + r[2]);
+            l[2] = y;
         }
     }
-    uint8_t m = 0;
-    for (uint8_t level = LIGHT_MAX; level > 0; level--) {
-        for (uint8_t i = 0; i < n; i++) {
-            if (cell[i][2] != level) {
-                continue;
-            }
-            int8_t *r = ground_lit[m++];
-            r[0] = (int8_t)cell[i][0];
-            r[1] = 1;
-            r[2] = (int8_t)cell[i][1];
-            r[3] = (int8_t)(world->ground | level * MAT_LIGHT);
-            r[4] = FACE_TOP;
+}
+
+uint8_t groundLevel(int8_t x, int8_t z) {
+    uint8_t level = 0;
+    for (uint8_t i = 0; i < ground_lamp_count; i++) {
+        const int8_t *l = ground_lamps[i];
+        const int8_t dx = (int8_t)(x - l[0]), dz = (int8_t)(z - l[1]);
+        const int8_t d = (int8_t)((dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) - l[2]);
+        if (d <= LAMP_REACH && LEVEL(d) > level) {
+            level = LEVEL(d);
         }
-        ground_lit_count[level - 1] = m;
     }
+    return level;
 }
 
 // Light only adds up, so an old chunk changes only if a new chunk beside it brought a lamp (one
