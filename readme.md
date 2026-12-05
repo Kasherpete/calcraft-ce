@@ -150,7 +150,7 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [ ] Make settings menu scroll, add auto-hide crosshair toggle
 - [ ] autosave makes keys act up even in CEmu
 - [ ] add weather
-- [ ] Fix lighting glitch
+- [x] Fix lighting glitch
 - [ ] Make leaves have a bit of day lighting
 
 ## Changelog

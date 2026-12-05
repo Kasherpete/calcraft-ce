@@ -272,9 +272,6 @@ static void groundLight(void) {
             if (r < 0) {
                 continue;
             }
-            if (num_projected + n + 3 > MAX_PROJECTED) {
-                goto done;              // the most boxes per frame, as projectRange
-            }
             n += groundQuads(lamp_x[i], lamp_z[i], half_c[r], half_s[r], &projected[n],
                              (uint8_t)(world->ground + level * MAT_LIGHT + lamp_fog[i]));
             if (n > PROJECT_BATCH - 3) {
@@ -286,7 +283,6 @@ static void groundLight(void) {
             }
         }
     }
-done:
     num_projected += n;
     fillLogged(n);
 }
@@ -375,8 +371,11 @@ void projectScene(uint24_t base) {
             }
         }
     }
-    highlightGround();           // (goto done skips them: every row covered hides the ground)
-    groundLight();
 done:
     chunks_done = k;
+    // also at the box cap: MAX_PROJECTED limits voxels only. Every row covered hides the ground
+    if (fillBoxes(projected, 0)) {
+        highlightGround();
+        groundLight();
+    }
 }

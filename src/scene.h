@@ -7,7 +7,7 @@
 #include "chunks.h"
 
 #define PROJECT_BATCH 64             // boxes projected before they are filled (6 .. 255: a run fits)
-#define MAX_PROJECTED 200            // boxes projected per frame (the farthest are dropped)
+#define MAX_PROJECTED 200            // voxel boxes per frame (the farthest are dropped)
 
 // the batch of projected boxes projectScene passes to fillBoxes, and how many boxes it projected
 // this frame in all
@@ -15,7 +15,8 @@ extern projected_box_t projected[PROJECT_BATCH];
 extern uint24_t num_projected;
 #ifdef FILL_REFERENCE
 // the bench: every box of the frame, for fillSceneRef
-#define PROJECTED_LOG MAX_PROJECTED
+// shortcut: room for 64 quads of lamp light past the cap, more are not logged (up to 288 possible)
+#define PROJECTED_LOG (MAX_PROJECTED + 64)
 extern projected_box_t projected_log[PROJECTED_LOG];
 extern uint24_t num_logged;
 #endif
