@@ -1,0 +1,261 @@
+diff --git a/src/fill.S b/src/fill.S
+index 05a4fe3..a60a595 100644
+--- a/src/fill.S
++++ b/src/fill.S
+@@ -1491,11 +1491,14 @@ _drawSpans:
+ 	; ---- the spans ----
+ .Lspans:
+ 	ld	sp, (.Lspanp)
+-	ld	ix, CUR(.Ldraw_page)
+-	ld	iy, CURSOR_CODE + 256	; the page of the push run (.Llong_tab entries are offsets in it)
+-	jp	CUR(.Ldraw_next)
++	ld	ix, (_flash_page)	; the draw page, in flash (fillFlashInit)
++	push	ix
++	pop	iy
++	inc	iyh			; iy: the page of the push run (.Llong_tab entries are offsets in it)
++	lea	hl, iy + 0
++	jp	(hl)			; .Ldraw_next
+ 
+-; the draw page (.Ldraw_page, .Ldraw_next) is in the cursor block (.Lcur)
++; the draw page (.Ldraw_page, .Ldraw_next) is in the flash block (.Lflash)
+ 
+ ; long spans: hl = the address past the end, a = push entry, the colour x3 next in the list
+ .Llong2:
+@@ -1533,19 +1536,21 @@ _drawSpans:
+ 1:	pop	ix
+ 	ret
+ 
+-; the push run (.Lpush_page) is in the cursor block (.Lcur)
++; the push run (.Lpush_page) is in the flash block (.Lflash)
+ 
+ 
+ ; ==================================================================================================
+-; ---- the cursor block: copied by fillInit to CURSOR_CODE, the LCD cursor image RAM past the
+-; crosshair's image (crosshair.c), where an opcode fetch costs about 2.7 cycles a byte instead
+-; of 4 (measured in CEmu: a fetch-bound loop 26% faster). Only the hottest loops: the span writer,
+-; the one-interval path of the row loop and the start of the several-interval one, the edge loops,
+-; and the search for the rows of a face that can show. Code here runs at CUR(label): jumps inside it are jr,
+-; or jp CUR(...), and jumps out of it are absolute (the rest of the program stays where it is)
+-	.section	.text._fillCursor,"ax",@progbits
+-.Lcur:
+-.Ldraw_page:			; = .Lcur: 256-aligned at CURSOR_CODE
++; ---- the flash block: the span writer, two 256-byte pages (.Ldraw_page, then .Ldraw_next and the
++; push run), copied by fillFlashInit (flashcode.c) into an archived AppVar so that the page
++; starts on a 256-byte boundary. An opcode fetch from flash in the cache costs 2 cycles a byte,
++; against 3 from the cursor RAM and 4 from RAM (CLAUDE.md, Fetch cost by memory region). Code
++; there cannot change itself, and works at any address: its jumps out are absolute (RAM), the
++; ones in are register jumps (ix = the draw page, iy = the push page, set by .Lspans)
++	.section	.text._fillFlash,"ax",@progbits
++	.global	_fillFlashImage
++_fillFlashImage:
++.Lflash:
++.Ldraw_page:			; 256-aligned in flash
+ 	jp	.Ldraw_exit		; entry point 0: the end of the list
+ 	jp	.Llong0			; 4, 8, 12: a long span with len % 3 = 0, 1, 2
+ 	jp	.Llong1
+@@ -1567,6 +1572,33 @@ _drawSpans:
+ 	.if	.Ldraw_next - .Ldraw_page != 256
+ 	.error	"the unrolled loop must end exactly on the next page"
+ 	.endif
++; long spans: a run of push bc, entered by .Llong_tab, on the same 256-byte page as its end
++.Lpush_page:
++	.rept	PUSH_MAX
++	push	bc
++	.endr
++.Lpush_end:
++	ld	sp, (.Lpush_sp)
++	pop	hl
++	pop	de
++	ld	a, d
++	ld	ixl, e
++	jp	(ix)
++	.global	_fillFlashEnd
++_fillFlashEnd:
++	.if	_fillFlashEnd - _fillFlashImage > 512
++	.error	"the flash block is two pages"
++	.endif
++
++; ==================================================================================================
++; ---- the cursor block: copied by fillInit to CURSOR_CODE, the LCD cursor image RAM past the
++; crosshair's image (crosshair.c), where an opcode fetch costs 3 cycles a byte instead of 4.
++; Only the hot loops that change themselves: the one-interval path of the row loop and the start
++; of the several-interval one, the edge loops, and the search for the rows of a face that can
++; show. Code here runs at CUR(label): jumps inside it are jr, or jp CUR(...), and jumps out of it
++; are absolute (the rest of the program stays where it is)
++	.section	.text._fillCursor,"ax",@progbits
++.Lcur:
+ 
+ ; ---- the row loop, the usual case: one open interval [g0, g1) (the rest is .Lrow_multi) ----
+ ; a short span: e = first x, a = len (1 .. VIEW_W). A long one: .Lemit_long, then .Lrow_next.
+@@ -1643,18 +1675,6 @@ _drawSpans:
+ 	sub	a, e
+ 	EMIT_C
+ 	jr	.Lrow_next
+-; long spans: a run of push bc, entered by .Llong_tab, on the same 256-byte page as its end
+-.Lpush_page:
+-	.rept	PUSH_MAX
+-	push	bc
+-	.endr
+-.Lpush_end:
+-	ld	sp, (.Lpush_sp)
+-	pop	hl
+-	pop	de
+-	ld	a, d
+-	ld	ixl, e
+-	jp	(ix)
+ ; ---- the x of an edge, row by row (.Ledge) ----
+ .Lfast:
+ 	ld	(ix + 0), h
+@@ -1744,11 +1764,8 @@ _drawSpans:
+ 	jp	c, CUR(.Lrow_next)
+ 	jp	.Lgap_emit
+ .Lcur_end:
+-	.if	.Lpush_end - .Lcur < 256 || .Lpush_end - .Lcur > 511
+-	.error	"the push run and its end must be on the second page of the cursor block"
+-	.endif
+-	.if	.Ldraw_page - .Lcur || .Lcur_end - .Lcur > CURSOR_CODE_MAX
+-	.error	"the cursor block must start with the draw page and fit CURSOR_CODE_MAX"
++	.if	.Lcur_end - .Lcur > CURSOR_CODE_MAX
++	.error	"the cursor block must fit CURSOR_CODE_MAX"
+ 	.endif
+ 
+ 	.section	.text._fillInit,"ax",@progbits
+@@ -1819,7 +1836,7 @@ _deinterlaceFrame:
+ 	.set	i, 0
+ 	.rept	256
+ 	.if	i / 3 <= PUSH_MAX
+-	.byte	.Lpush_page - .Lcur - 256 + PUSH_MAX - i / 3
++	.byte	.Lpush_page - .Ldraw_next + PUSH_MAX - i / 3
+ 	.else
+ 	.byte	0
+ 	.endif
+diff --git a/src/fill.h b/src/fill.h
+index 411c45c..2ca55ff 100644
+--- a/src/fill.h
++++ b/src/fill.h
+@@ -20,7 +20,9 @@
+ 
+ // fill.S runs its hottest loops from the LCD cursor image RAM (opcode fetches there are faster than
+ // from RAM): images 1 to 3, past the crosshair's image 0 (crosshair.c). fillInit copies them
++#ifndef CURSOR_CODE
+ #define CURSOR_CODE     0xE30900
++#endif
+ #define CURSOR_CODE_MAX 768
+ 
+ #ifndef __ASSEMBLER__
+@@ -35,6 +37,9 @@
+ void fillBegin(uint24_t base);
+ // Once, before any of these: copies the cursor block to CURSOR_CODE
+ void fillInit(void);
++// Once, before the world is opened (it creates and archives a variable, which may move things):
++// puts the span writer's flash block in an archived AppVar (flashcode.c). 0: it could not
++uint8_t fillFlashInit(void);
+ uint8_t fillBoxes(const projected_box_t *boxes, uint24_t n);
+ // Between fillBoxes calls: non-zero if a row y0 .. y0 + rows - 1 (rows >= 1, inside the viewport)
+ // still has an open interval overlapping viewport columns [xl, xr)
+diff --git a/src/flashcode.c b/src/flashcode.c
+new file mode 100644
+index 0000000..1ae552f
+--- /dev/null
++++ b/src/flashcode.c
+@@ -0,0 +1,70 @@
++// The span writer's pages (fill.S, "the flash block") run from an archived AppVar: an opcode fetch
++// from flash in the cache costs 2 cycles, against 3 from cursor RAM and 4 from RAM (CLAUDE.md).
++// Its jump tables need the first page 256-aligned, and a variable's address is only known once it is
++// archived, so the pad in front of the image is found by trying: the var is kept between runs and
++// reused while it is intact and aligned.
++#include <fileioc.h>
++#include <string.h>
++
++#include "fill.h"
++
++#pragma clang attribute push (__attribute__((minsize)), apply_to = function)
++
++#define FLASH_VAR   "CCFLASH"
++#define TRIES       4
++
++const uint8_t *flash_page;      // the draw page in flash (fill.S)
++
++extern const uint8_t fillFlashImage[], fillFlashEnd[];
++
++uint8_t fillFlashInit(void) {
++    const unsigned len = fillFlashEnd - fillFlashImage;
++#ifdef FLASH_AT
++    memcpy((void *)FLASH_AT, fillFlashImage, len);     // experiment: the same pages in RAM / cursor RAM
++    flash_page = (const uint8_t *)FLASH_AT;
++    return 1;
++#endif
++    unsigned pad = 0;
++    int24_t stride = 0;         // a created var's data start to the next one's, less the pad
++    uint24_t prev = 0, prev_size = 0;
++    for (uint8_t tries = 0; tries < TRIES; tries++) {
++        uint8_t h = ti_Open(FLASH_VAR, "r");
++        if (h) {
++            const unsigned size = ti_GetSize(h);
++            const uint8_t *page = (const uint8_t *)ti_GetDataPtr(h) + size - len;
++            const uint8_t ok = size >= len && ti_IsArchived(h) && ((uint24_t)page & 255) == 0 &&
++                               !memcmp(page, fillFlashImage, len);
++            ti_Close(h);
++            if (ok) {
++                flash_page = page;
++                return 1;
++            }
++            ti_Delete(FLASH_VAR);
++        }
++        if (!ti_ArchiveHasRoom(len + pad + 64)) {
++            return 0;
++        }
++        h = ti_Open(FLASH_VAR, "w");
++        if (!h) {
++            return 0;
++        }
++        if ((pad && ti_Write(fillFlashImage, pad, 1, h) != 1) || ti_Write(fillFlashImage, len, 1, h) != 1 ||
++            !ti_SetArchiveStatus(true, h)) {
++            ti_Close(h);
++            ti_Delete(FLASH_VAR);
++            return 0;
++        }
++        ti_Rewind(h);
++        const uint24_t start = (uint24_t)ti_GetDataPtr(h);
++        ti_Close(h);
++        if (prev) {
++            stride = start - prev - prev_size;  // the next var lands this far past this one's end
++        }
++        prev = start;
++        prev_size = pad + len;
++        pad = (0x100 - ((start + prev_size + stride) & 255)) & 255;  // aligns the next one's page
++    }
++    return 0;
++}
++
++#pragma clang attribute pop
+diff --git a/src/main.c b/src/main.c
+index 9cf6ea1..7b56c2b 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -49,6 +49,10 @@ static int play(void) {
+     // the chunk memory (bss and VRAM; the bench adds a scratch AppVar, created before the world is
+     // opened, as creating a variable may move it), then the world file. On an error displayError
+     // ends graphx and reports it
++    if (!fillFlashInit()) {
++        displayError("Could not store code", "Garbage collect first");
++        return 0;
++    }
+     if (!windowAlloc()) {
+         return 0;
+     }
+diff --git a/utils/bench/bench.c b/utils/bench/bench.c
+index 227e1aa..484fe7a 100644
+--- a/utils/bench/bench.c
++++ b/utils/bench/bench.c
+@@ -201,6 +201,10 @@ int main(void) {
+ #ifdef BENCH_RUN_DIST
+     run_dist = BENCH_RUN_DIST;
+ #endif
++    if (!fillFlashInit()) {
++        displayError("No flash code", NULL);
++        return 0;
++    }
+     if (!windowAlloc()) return 0;
+     if (worldStart() != WORLD_OK) {
+         displayError("No usable world", NULL);

@@ -159,6 +159,8 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 
 ## Changelog
 
+**v1.5.6** - Replaced neighboring voxels on ground plane with panels, up to 40% FPS improvement in views with water, shadows, or lamp lighting
+
 **v1.5.5** - Added shadows
 
 **v1.5.4** - Fixed bug with wrong keys being registered after world rename or autosave. When an OS call is made, TI-OS enables interrupts, messing up the MODE_3_CONTINUOUS keypad mode. Also set compiler optimizations to -Oz instead of -O3

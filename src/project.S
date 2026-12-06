@@ -118,7 +118,14 @@
 #define V_FOGM	83
 #define V_ROOM		86
 #define V_EXPO		87
-#define V_SIZE		88
+#define V_BIASX	88
+#define V_BIASY	91
+#define V_BIASZ	94
+#define V_RUNS	97
+#define V_MM0	98
+#define V_GXZ	99
+#define V_GY	100
+#define V_SIZE		101
 
 	.assume	ADL = 1
 
@@ -242,15 +249,14 @@
 ; grid line (record byte at iy + off) - 1 -> table index 3 n in hl, n checked against
 ; [0, 2 * GRID_RANGE) so n + 1 is in the table too. n = X + bias in 16 bits: X is a byte and the
 ; camera cell and the chunk origin (so the bias) are int16, so n is far from wrapping 16 bits and
-; its low 16 bits are in range exactly when n is. The bias is patched into the ld de, nn at label
-; smc. clobbers a, de
-	.macro	GRID_INDEX off, smc
+; its low 16 bits are in range exactly when n is. The bias is read from VAR(bias). clobbers a, de
+	.macro	GRID_INDEX off, bias
 	ld	a, (iy + \off)
 	ld	l, a
 	rla
 	sbc	a, a
 	ld	h, a			; X, sign-extended to 16 bits
-\smc:	ld	de, 0			; + the bias (patched)
+	ld	de, (VAR(\bias))	; + the bias
 	add	hl, de
 	ld	a, h
 	or	a, a
@@ -263,10 +269,20 @@
 	.endm
 
 
-	.section	.text._projectRecords,"ax",@progbits
+; projectRecords is a small stub in RAM that jumps through project_entry: the body below, or its copy
+; in flash (flashcode.c: opcode fetches cost 2 cycles there, against 4 from RAM), relocated by the
+; table of obj/project_relocs.h. So the body must not change itself and may only keep addresses of
+; itself in its absolute jp / call / ld hl, label: every one is in that table (gen_relocs.py)
+	.section	.text._projectEntry,"ax",@progbits
 	.global	_projectRecords
 	.type	_projectRecords,@function
 _projectRecords:
+	ld	hl, (_project_entry)
+	jp	(hl)
+
+	.section	.text._projectRecords,"ax",@progbits
+	.global	_projectBody, _projectBodyEnd
+_projectBody:
 	push	ix
 	ld	iy, 0
 	add	iy, sp			; iy + 6 rec, 9 n, 12 out, 15 room, 18 bias_x, 21 bias_z
@@ -285,68 +301,26 @@ _projectRecords:
 	or	a, a
 	jp	z, .Lend
 	ld	(VAR(V_ROOM)), a
-	; the biases into the face test and the level of detail side (self-modifying: the program
-	; runs from RAM)
-	ld	a, (iy + 18)
-	ld	(.Lfbx + 1), a
-	ld	(.Llbx + 1), a
-	ld	a, (_cam_bias_y)
-	ld	(.Lfby + 1), a
-	ld	a, (iy + 21)
-	ld	(.Lfbz + 1), a
-	ld	(.Llbz + 1), a
-	ld	hl, (iy + 18)		; and into the grid index (16 bits matter)
-	ld	(.Lgbx + 1), hl
-	ld	hl, (_cam_bias_y)
-	ld	(.Lgby + 1), hl
+	; the biases (the face test and the level of detail side add their low bytes, the grid index
+	; its 16 bits) and the runs, in variables: the body may live in flash
+	ld	hl, (iy + 18)
+	ld	(VAR(V_BIASX)), hl
+	ld	(.Lr_bx), hl
 	ld	hl, (iy + 21)
-	ld	(.Lgbz + 1), hl
-	; runs: on for the faces in runs (a run with another face is skipped), and FACE_RUN voxels drop
-	; them. And the biases for the run path
+	ld	(VAR(V_BIASZ)), hl
+	ld	(.Lr_bz), hl
+	ld	hl, (_cam_bias_y)
+	ld	(VAR(V_BIASY)), hl
+	; runs: the faces in runs (a run with another face is skipped; 0: off, every run record is
+	; skipped), and FACE_RUN voxels drop them
 	ld	a, (iy + 24)
-	ld	(.Lrun_m + 1), a
-	or	a, a
-	jr	z, .Lruns_off
-	ld	a, 0xfa			; the check as assembled: jp m, .Lrun
-	ld	(.Lra), a
-	ld	hl, .Lrun
-	ld	(.Lra + 1), hl
-	ld	a, V_EXPO		; and a, (ix + V_EXPO)
-	ld	(.Lft + 2), a
-	ld	a, 0xdd
-	jr	.Lruns_on
-.Lruns_off:				; jr over it, and the face test on the record
-	ld	hl, .Lra_end
-	ld	de, .Lra + 2
-	or	a, a
-	sbc	hl, de
-	ld	h, l
-	ld	l, 0x18
-	ld	(.Lra), hl		; (the byte after it is never executed)
-	ld	a, 4			; and a, (iy + 4)
-	ld	(.Lft + 2), a
-	ld	a, 0xfd
-.Lruns_on:
-	ld	(.Lft), a
-	ld	a, (iy + 24)
+	ld	(VAR(V_RUNS)), a
 	cpl
 	and	a, FACE_XP | FACE_XN | FACE_ZP | FACE_ZN | FACE_TOP | FACE_BOT
-	ld	(.Lmm0 + 1), a
-	ld	a, (iy + 18)
-	ld	(.Lmbx + 1), a
-	ld	a, (iy + 21)
-	ld	(.Lmbz + 1), a
-	ld	hl, (iy + 18)
-	ld	(.Lr_bx), hl
-	ld	(.Lrgbx + 1), hl
-	ld	hl, (iy + 21)
-	ld	(.Lr_bz), hl
-	ld	(.Lrgbz + 1), hl
-	ld	hl, (_cam_bias_y)
-	ld	(.Lrgby + 1), hl
+	ld	(VAR(V_MM0)), a
 	; every X (Z) of the chunk, 0 .. 7, has a grid index in 0 .. 2 GRID_RANGE - 1
 	; when 0 <= bias <= 2 GRID_RANGE - 8: then x and z take the bytes of the face test
-	ld	c, 0x01			; ld bc, nn: on into the fast path
+	ld	c, 0			; 0: no range check
 	ld	de, 8 - 2 * GRID_RANGE - 1	; CHUNK_SIZE 8 (scene.c checks)
 	ld	hl, (iy + 18)
 	add	hl, de
@@ -354,26 +328,21 @@ _projectRecords:
 	ld	hl, (iy + 21)
 	add	hl, de
 	jr	nc, 2f
-1:	ld	c, 0xc3			; jp: the range checked path
-2:	ld	a, c
-	ld	(.Lgxz), a
-	ld	a, (_cam_bias_y)
-	ld	(.Lfby2 + 1), a
+1:	ld	c, 1			; the range checked path
+2:	ld	(VAR(V_GXZ)), c
 	ld	a, (iy + 27)		; y_in
 	or	a, a
-	ld	a, 0x01
-	jr	nz, 3f
-	ld	a, 0xc3
-3:	ld	(.Lgy), a
+	ld	a, 1			; the checked path when the caller does not know the y range
+	jr	z, 3f
+	xor	a, a
+3:	ld	(VAR(V_GY)), a
 
 .Lrec:
 	ld	iy, (VAR(V_REC))
 	ld	a, (iy + 4)
 	or	a, a
 	jp	z, .Lnext		; enclosed by neighbours: no face can show
-	; with the runs off (none among the records), from here to .Lra_end is skipped: .Lra is
-	; patched to a jr there
-.Lra:	jp	m, .Lrun		; FACE_RUN_REC: a run
+	jp	m, .Lrun		; FACE_RUN_REC: a run
 	ld	(VAR(V_EXPO)), a
 	; FACE_RUN, and inside the circle of runs (engine.h, radTab: by its cells from the camera's,
 	; gridDist): the runs draw those faces, as they draw exactly the run cells inside it. Outside
@@ -382,11 +351,11 @@ _projectRecords:
 	jr	z, .Lra_end
 	ld	hl, _gridDist
 	ld	a, (iy + 0)
-.Lmbx:	add	a, 0			; + bias_x (patched)
+	add	a, (VAR(V_BIASX))
 	ld	l, a
 	ld	c, (hl)			; |dx| (at most MAX_DXZ: or is an add)
 	ld	a, (iy + 2)
-.Lmbz:	add	a, 0			; + bias_z (patched)
+	add	a, (VAR(V_BIASZ))
 	ld	l, a
 	ld	b, (hl)			; |dz|
 	ld	hl, _radTab		; 256-aligned
@@ -397,7 +366,7 @@ _projectRecords:
 	cp	a, (hl)
 	jr	nc, .Lra_end
 	ld	a, (VAR(V_EXPO))
-.Lmm0:	and	a, 0			; patched: ~runs (clears FACE_RUN too)
+	and	a, (VAR(V_MM0))	; ~runs (clears FACE_RUN too)
 	jp	z, .Lnext
 	ld	(VAR(V_EXPO)), a
 .Lra_end:
@@ -406,32 +375,33 @@ _projectRecords:
 	; it rejects records the culling below would cost more on ----
 	ld	hl, _face_x
 	ld	a, (iy + 0)
-.Lfbx:	add	a, 0			; + bias_x (patched)
+	add	a, (VAR(V_BIASX))
 	ld	l, a
 	ld	e, a			; (the x grid index, for the circles)
 	ld	c, (hl)
 	inc	h			; face_y (the next page: cameraInit checks there is no wrap)
 	ld	a, (iy + 1)
-.Lfby:	add	a, 0
+	add	a, (VAR(V_BIASY))
 	ld	l, a
 	ld	a, (hl)
 	or	a, c
 	ld	c, a
 	inc	h			; face_z
 	ld	a, (iy + 2)
-.Lfbz:	add	a, 0
+	add	a, (VAR(V_BIASZ))
 	ld	l, a
 	ld	d, a			; (the z grid index)
 	ld	a, (hl)
 	or	a, c
-.Lft:	and	a, (VAR(V_EXPO))	; exposed, less runs (bits 6, 7 never face). Runs off: (iy + 4)
+	and	a, (VAR(V_EXPO))	; exposed, less runs (bits 6, 7 never face)
 	jp	z, .Lnext
 	ld	(VAR(V_FACES)), a
 	ld	(VAR(V_LT)), de		; the grid indices, for the circles (V_LT: free until YLOGS)
 
 	; ---- the rotated x and z grid lines of the box. The chunk inside the tables: d and e (patched:
 	; ld bc, nn, harmless), else the checked path (jp) ----
-.Lgxz:	jp	.Lgxz_check
+	bit	0, (VAR(V_GXZ))
+	jp	nz, .Lgxz_check
 	ld	h, 6			; 6 n: {ZS, ZC} pairs (mlt clears the upper byte)
 	ld	l, d
 	mlt	hl
@@ -500,9 +470,10 @@ _projectRecords:
 
 	; camera y of the box top. The chunk inside the tables: no check (patched as .Lgxz)
 	ld	iy, (VAR(V_REC))
-.Lgy:	jp	.Lgy_check
+	bit	0, (VAR(V_GY))
+	jp	nz, .Lgy_check
 	ld	a, (iy + 1)
-.Lfby2:	add	a, 0			; + the low byte of cam_bias_y (patched)
+	add	a, (VAR(V_BIASY))
 	ld	l, a
 	ld	h, 3
 	mlt	hl
@@ -662,18 +633,18 @@ _projectRecords:
 
 	; the grid indices with the range check, for chunks at the edge of the tables (.Lgxz, .Lgy)
 .Lgxz_check:
-	GRID_INDEX 2, .Lgbz
+	GRID_INDEX 2, V_BIASZ
 	add	hl, hl			; 6 n: {ZS, ZC} pairs
 	ld	de, _rotZ_
 	add	hl, de
 	ld	(VAR(V_CX)), hl		; (scratch until the general path)
-	GRID_INDEX 0, .Lgbx
+	GRID_INDEX 0, V_BIASX
 	add	hl, hl			; {XC, XS} pairs
 	ld	de, _rotX_
 	add	hl, de
 	jp	.Lgxz_done
 .Lgy_check:
-	GRID_INDEX 1, .Lgby
+	GRID_INDEX 1, V_BIASY
 	jp	.Lgy_done
 
 	; ==== level of detail: the rectangle of the x and y extent, at the centre depth. Each side
@@ -718,14 +689,14 @@ _projectRecords:
 	ld	hl, (VAR(V_REC))
 	ld	de, _gridDist		; 256-aligned: e is the index
 	ld	a, (hl)
-.Llbx:	add	a, 0			; + bias_x (patched)
+	add	a, (VAR(V_BIASX))
 	ld	e, a
 	ld	a, (de)
 	ld	c, a			; |dx|
 	inc	hl
 	inc	hl
 	ld	a, (hl)
-.Llbz:	add	a, 0			; + bias_z (patched)
+	add	a, (VAR(V_BIASZ))
 	ld	e, a
 	ld	a, (de)			; |dz|
 	cp	a, c
@@ -891,7 +862,7 @@ _projectRecords:
 	; plain code with absolute addresses
 .Lrun:
 .Lrun_m:
-	and	a, 0			; patched: runs (0: off)
+	and	a, (VAR(V_RUNS))	; the faces in runs (0: off)
 	jp	z, .Lnext
 	ld	(VAR(V_FACES)), a
 	; facing the camera: face_x by the low byte of X + bias_x for x faces, face_z for z faces
@@ -920,7 +891,7 @@ _projectRecords:
 	and	a, 7
 	inc	a
 	ld	(.Lr_len), a		; cells, 1 .. RUN_MAX (worldOpen checked)
-	GRID_INDEX 1, .Lrgby		; the y of its cells
+	GRID_INDEX 1, V_BIASY		; the y of its cells
 	ld	de, _camY_
 	add	hl, de
 	ld	hl, (hl)
@@ -930,7 +901,7 @@ _projectRecords:
 	jp	z, .Lrun_zf
 	; x faces of the cells (X, Y, Z + i): the x line is fixed, the z line steps. Along the run a
 	; corner moves by (ax, az) = (-sin, cos) in camera space, the face line is X - 1 (-x) or X (+x)
-	GRID_INDEX 0, .Lrgbx
+	GRID_INDEX 0, V_BIASX
 	add	hl, hl
 	ld	de, _rotX_
 	add	hl, de
@@ -965,7 +936,7 @@ _projectRecords:
 	jp	.Lrun_cells
 .Lrun_zf:
 	; z faces of the cells (X + i, Y, Z): (ax, az) = (cos, sin), the face line Z - 1 or Z
-	GRID_INDEX 2, .Lrgbz
+	GRID_INDEX 2, V_BIASZ
 	add	hl, hl
 	ld	de, _rotZ_
 	add	hl, de
@@ -1670,6 +1641,8 @@ _projectRecords:
 	ret
 
 
+_projectBodyEnd:
+
 	.section	.bss._projectRecords,"aw",@nobits
 ; Everything here is addressed through ix (VAR), so the block must stay under 128 bytes.
 ; The _cam_ values are written by setupCamera() in camera.c (declared in engine.h).
@@ -1714,6 +1687,13 @@ _cam_lod_rect:	.zero	3
 .Lfogm:		.zero	3			; 0, or MAT_FOGGED: the box is fogged (one byte used)
 .Lroom:		.zero	1			; slots out[] still has room for
 .Lexpo:		.zero	1			; exposed faces of the record, less those in runs
+.Lbiasx:	.zero	3			; the biases of the chunk (x3 table indices are made from them)
+.Lbiasy:	.zero	3
+.Lbiasz:	.zero	3
+.Lruns:		.zero	1			; the faces in runs, 0: no runs
+.Lmm0:		.zero	1			; ~runs, within the face bits
+.Lgxzf:		.zero	1			; 1: the x and z grid indices need the range check
+.Lgyf:		.zero	1			; 1: so does y
 .Lvars_end:
 	.if	.Lvars_end - .Lvars != V_SIZE || V_SIZE > 128
 	.error	".Lvars does not match V_SIZE, or is too large for (ix + d)"
@@ -1807,6 +1787,12 @@ _cam_lod_rect:	.zero	3
 	.endif
 	.if	.Lroom - .Lvars != V_ROOM || .Lexpo - .Lvars != V_EXPO
 	.error	"V_ROOM or V_EXPO does not match .Lvars"
+	.endif
+	.if	.Lbiasx - .Lvars != V_BIASX || .Lbiasy - .Lvars != V_BIASY || .Lbiasz - .Lvars != V_BIASZ
+	.error	"V_BIASX, V_BIASY or V_BIASZ does not match .Lvars"
+	.endif
+	.if	.Lruns - .Lvars != V_RUNS || .Lmm0 - .Lvars != V_MM0 || .Lgxzf - .Lvars != V_GXZ || .Lgyf - .Lvars != V_GY
+	.error	"V_RUNS, V_MM0, V_GXZ or V_GY does not match .Lvars"
 	.endif
 
 ; near-plane clipping (.Lgen_clip): the corners {x, z}, then the clipped ones (24 bytes on)

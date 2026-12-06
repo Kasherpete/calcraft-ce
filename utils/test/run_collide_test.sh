@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$(realpath -m "${1:-/tmp/wireframe_collide}")"
 rm -rf "$OUT"; mkdir -p "$OUT"
 cp -r "$ROOT/src" "$ROOT/font" "$ROOT/makefile" "$OUT/"
+mkdir -p "$OUT/utils"; cp "$ROOT/utils/gen_relocs.py" "$OUT/utils/"
 cp "$ROOT/utils/test/collide_test.c" "$OUT/src/main.c"
 # player.c reads the scripted keys
 sed -i 's/^#include "player.h"$/#include "player.h"\nextern uint8_t test_keys[8];/; s/kb_Data\[\([0-9]\)\]/test_keys[\1]/g' "$OUT/src/player.c"

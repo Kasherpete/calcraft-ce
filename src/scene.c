@@ -292,7 +292,7 @@ static uint8_t drawRects(const uint8_t (*list)[5], uint8_t count, uint8_t dist, 
     const int24_t fx = ((const uint8_t *)&player_x)[1] >> 1, fz = ((const uint8_t *)&player_z)[1] >> 1;
     const int24_t base_x = -((fx * c - fz * s) >> 7), base_z = -((fx * s + fz * c) >> 7);
     // 1/32 cell over each size: rectangles that share an edge round apart and showed seams
-    const int24_t grow_c = c >> 6, grow_s = s >> 6;
+    const int24_t grow_c = c >> 4, grow_s = s >> 4;
     const uint8_t fog_on = fog_dist < render_dist;
     // the camera's cell from the window's first (the window is centred on its chunk)
     const uint8_t camx = (uint8_t)(cam_cell_x - (win_cx - WINDOW_HALF) * CHUNK_SIZE);

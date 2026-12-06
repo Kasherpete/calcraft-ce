@@ -14,6 +14,7 @@ OUT="$(realpath -m "${1:-/tmp/wireframe_bench}")"
 shift || true
 rm -rf "$OUT"; mkdir -p "$OUT"
 cp -r "$ROOT/src" "$ROOT/font" "$ROOT/makefile" "$OUT/"
+mkdir -p "$OUT/utils"; cp "$ROOT/utils/gen_relocs.py" "$OUT/utils/"
 cp "$ROOT/utils/bench/bench.c" "$OUT/src/main.c"
 python3 "$ROOT/utils/make_world.py" "$OUT/WORLD.8xv" --preset "${WORLD:-test}"
 echo "CFLAGS += -DPROFILE=1 -Wno-shift-negative-value $*" >> "$OUT/makefile"

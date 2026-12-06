@@ -20,6 +20,7 @@
 #include "display.h"
 #include "edit.h"
 #include "fill.h"
+#include "flashcode.h"
 #include "hud.h"
 #include "player.h"
 #include "scene.h"
@@ -49,6 +50,7 @@ static int play(void) {
     // the chunk memory (bss and VRAM; the bench adds a scratch AppVar, created before the world is
     // opened, as creating a variable may move it), then the world file. On an error displayError
     // ends graphx and reports it
+    projectFlashInit();         // projectRecords from flash if it can (before anything is opened)
     if (!windowAlloc()) {
         return 0;
     }

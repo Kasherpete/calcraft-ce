@@ -39,6 +39,7 @@
 #include "colours.h"
 #include "display.h"
 #include "fill.h"
+#include "flashcode.h"
 #include "hud.h"
 #include "player.h"
 #include "scene.h"
@@ -185,6 +186,9 @@ static void line(uint8_t x, uint8_t y, const char *s, uint24_t v) {
     fontlib_DrawUInt(v, 1);
 }
 
+#ifdef BENCH_FRAME_SUM
+static uint24_t frame_sum;   // a hash of every finished frame: the same scene, whatever produced it
+#endif
 int main(void) {
 #ifdef BENCH_LOD_RECT
     lod_rect_dist = BENCH_LOD_RECT;
@@ -201,6 +205,7 @@ int main(void) {
 #ifdef BENCH_RUN_DIST
     run_dist = BENCH_RUN_DIST;
 #endif
+    projectFlashInit();
     if (!windowAlloc()) return 0;
     if (worldStart() != WORLD_OK) {
         displayError("No usable world", NULL);
@@ -280,6 +285,11 @@ int main(void) {
         deinterlaceFrame(0);
         t_deint += CYCLES() - t3;
         checkDeinterlace(BUFFER_1);
+#ifdef BENCH_FRAME_SUM
+        for (const uint8_t *f = (const uint8_t *)BUFFER_1, *e = f + 38400; f != e; f++) {
+            frame_sum = (frame_sum << 5) - frame_sum + *f;
+        }
+#endif
         t_proj += t1 - t0;
         t_fill += t2 - t1;
         t_draw += t3 - t2;
@@ -328,6 +338,10 @@ int main(void) {
     fontlib_SetColors(0x00, 0x77);
     fontlib_SetTransparency(false);
     line(3, 3,  "views ", BENCH_VIEWS);
+#ifdef BENCH_FRAME_SUM
+    line(3, 67, "s ", frame_sum);
+#endif
+    line(64, 3, "fl ", project_flash);
     line(3, 11, "boxes ", (uint24_t)nboxes);
     line(3, 19, "proj k ", (uint24_t)(t_proj / 1000));
     line(3, 27, "fill k ", (uint24_t)(t_fill / 1000));
@@ -335,7 +349,9 @@ int main(void) {
     line(3, 43, "tot k ", (uint24_t)((t_proj + t_fill + t_draw) / 1000));
     line(3, 51, "max k ", (uint24_t)(t_max / 1000));
     line(3, 59, "most ", max_boxes);
+#ifndef BENCH_FRAME_SUM
     line(3, 67, "full ", full);
+#endif
 #ifdef FILL_REFERENCE
     line(3, 75, "bad px ", mismatch);
     line(3, 83, "bad views ", badviews);
