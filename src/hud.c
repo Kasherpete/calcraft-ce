@@ -98,7 +98,7 @@ _Static_assert(CROSSHAIR_MAX + 12 < HB_ICON_Y, "the crosshair and its swatch sta
 // the overlay list (overlayDraw): ~1.2 KB for this layout (the same for any value: only colours
 // change). buildOverlay stops short rather than overrun it
 #define OVERLAY_MAX  1280
-static uint8_t overlay[OVERLAY_MAX] = {0, 0x80};
+static uint8_t overlay[OVERLAY_MAX];   // bss: hotbarDraw builds it before hotbarOverlay first reads it
 
 static const char cube[16][17] = {
     "......TTTT......",

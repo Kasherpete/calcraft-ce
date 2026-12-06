@@ -55,13 +55,13 @@ static int play(void) {
     // gives the LCD back and reports it
     // the hottest routines run from flash if it can be done (before anything is opened); if not, a
     // notice says why
-    displayStatus("Preparing...");
+    displayStatus("preparing...");
     const uint8_t fast = flashCodeInit();
     if (!windowAlloc()) {
         return 0;
     }
     titleLoadSettings();
-    displayStatus("Checking world...");
+    displayStatus("checking world...");
     const uint8_t start_err = worldStart();
     if (start_err != WORLD_OK) {
         titleNoWorld(world_count ? worldError(start_err) : NULL);   // world stays NULL
@@ -80,14 +80,14 @@ static int play(void) {
     uint24_t note_time = 0;
 
     hudInit();
-    displayStatus("Starting...");
+    displayStatus("starting...");
     displayInit();
 
     cameraInit();
     sceneInit();
     windowInit();
     if (world) {
-        displayStatus("Loading chunks...");
+        displayStatus("loading chunks...");
         setupCamera();
         windowFollow();
     }
@@ -150,7 +150,7 @@ static int play(void) {
                 const uint8_t w = titleWorld();
                 if (w != world_current) {
                     displayReload();
-                    displayStatus("Checking world");
+                    displayStatus("checking world");
                     loading = 1;
                     err = worldSelect(w);
                     if (err == WORLD_OK) {

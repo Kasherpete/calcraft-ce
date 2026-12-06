@@ -12,12 +12,14 @@
 
 #include "pico8_font.h"
 
-// an 8x8 font for characters 0-127: 8 row bytes each (MSB left) and the advance of each
+// an 8x8 font for characters first...first + count - 1: 8 row bytes each (MSB left) and the advance
+// of each; other characters draw nothing and take no room
 typedef struct {
     const uint8_t *glyphs;
     const uint8_t *spacing;
+    uint8_t first, count;
 } font8_t;
-extern const font8_t default_font;  // graphx's default font
+extern const font8_t default_font;  // graphx's default font, 'A'-'T' only (the title's logo)
 
 void drawFill(int x, int y, int w, int h, uint8_t colour);
 // a 1 px outline of [x, x + w) x [y, y + h)

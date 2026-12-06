@@ -3,7 +3,8 @@
 drawn with fontlibc from font/myfont.inc (src/pico8_font.c).
 
 - legacy_font / legacy_spacing: font/minecraft-legacy-edition.otf as a graphx font
-  (gfx_SetFontData / gfx_SetFontSpacing): 8 bytes per character, MSB left, characters 0-127.
+  (gfx_SetFontData / gfx_SetFontSpacing): 8 bytes per character, MSB left, characters 32-126
+  (LEGACY_FIRST, LEGACY_COUNT; others draw nothing).
   The OTF is drawn at 16 px, where one font pixel is 2x2, and sampled at each block's centre.
   Rows 0-6 are the capitals, row 7 the descenders; the spacing is the advance (width + 1).
 
@@ -25,12 +26,8 @@ def legacy():
     font = ImageFont.truetype(str(OTF), SIZE)
     data = []
     spacing = []
-    for c in range(128):
+    for c in range(32, 127):
         ch = chr(c)
-        if c < 32 or c == 127:
-            data += [0] * 8
-            spacing.append(0)
-            continue
         im = Image.new("1", (SIZE * 2, SIZE * 2), 0)
         d = ImageDraw.Draw(im)
         d.fontmode = "1"
@@ -71,10 +68,12 @@ def main():
 #include <stdint.h>
 
 // font/minecraft-legacy-edition.otf: graphx font data (8 rows of 8 px, MSB left) and advances
-static const uint8_t legacy_font[128 * 8] = {{
+#define LEGACY_FIRST  ' '
+#define LEGACY_COUNT  {len(spacing)}
+static const uint8_t legacy_font[LEGACY_COUNT * 8] = {{
 {rows(data, 8)}
 }};
-static const uint8_t legacy_spacing[128] = {{
+static const uint8_t legacy_spacing[LEGACY_COUNT] = {{
 {rows(spacing, 16)}
 }};
 

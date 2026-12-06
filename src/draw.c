@@ -8,7 +8,7 @@
 
 #define ROW_BYTES  (2 * GFX_LCD_WIDTH)      // a logical row is two LCD rows
 
-const font8_t default_font = {default_glyphs, default_spacing};
+const font8_t default_font = {default_glyphs, default_spacing, DEFAULT_FIRST, DEFAULT_COUNT};
 
 // logical row y of the draw buffer
 static uint8_t *rowAt(unsigned y) {   // y < GFX_LCD_HEIGHT
@@ -90,7 +90,10 @@ void drawText(const font8_t *f, const char *s, int x, int y, uint8_t scale, uint
     if (x >= 0 && y >= 0 && y + 8 * scale <= GFX_LCD_HEIGHT && x + textWidth(f, s, scale) <= GFX_LCD_WIDTH) {
         uint8_t *dst = rowAt(y) + x;
         for (; *s; s++) {
-            const uint8_t c = (uint8_t)*s & 0x7f;
+            const uint8_t c = (uint8_t)*s - f->first;
+            if (c >= f->count) {
+                continue;
+            }
             const uint8_t *const g = f->glyphs + 8 * c;
             uint8_t w = f->spacing[c];
             if (scale == 1) {
@@ -104,7 +107,10 @@ void drawText(const font8_t *f, const char *s, int x, int y, uint8_t scale, uint
         return;
     }
     for (; *s; s++) {
-        const uint8_t c = (uint8_t)*s & 0x7f;
+        const uint8_t c = (uint8_t)*s - f->first;
+        if (c >= f->count) {
+            continue;
+        }
         bitsClipped(f->glyphs + 8 * c, 8, x, y, scale, colour);
         x += f->spacing[c] * scale;
     }
@@ -113,7 +119,10 @@ void drawText(const font8_t *f, const char *s, int x, int y, uint8_t scale, uint
 uint24_t textWidth(const font8_t *f, const char *s, uint8_t scale) {
     uint24_t w = 0;
     for (; *s; s++) {
-        w += f->spacing[(uint8_t)*s & 0x7f];
+        const uint8_t c = (uint8_t)*s - f->first;
+        if (c < f->count) {
+            w += f->spacing[c];
+        }
     }
     return w * scale;
 }

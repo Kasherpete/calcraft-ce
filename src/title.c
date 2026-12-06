@@ -665,7 +665,7 @@ uint8_t titleUpdate(uint24_t dt) {
     return TITLE_STAY;
 }
 
-static const font8_t legacy = {legacy_font, legacy_spacing};
+static const font8_t legacy = {legacy_font, legacy_spacing, LEGACY_FIRST, LEGACY_COUNT};
 
 // shadowed text in the legacy font, 1 px right and down (legacy Minecraft style)
 static void printShadowed(const char *s, int x, int y, uint8_t colour) {

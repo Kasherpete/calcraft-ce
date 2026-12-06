@@ -297,7 +297,7 @@ void displayProgress(uint24_t done) {
 }
 
 
-// what is happening, centred under the bar (graphx's default font, 8 px: at most 20 characters)
+// what is happening, centred under the bar (PICO-8 font, 5 px tall in an 8 row band: at most 40 characters)
 void displayStatus(const char *text) {
     if (!loading) {
         return;
@@ -306,7 +306,7 @@ void displayStatus(const char *text) {
     loadingRect(0, y, GFX_LCD_WIDTH, 8, LOADING_BG);
     const uint24_t draw = draw_buffer_ctrl;
     setDrawBuffer(BUFFER_1);
-    drawText(&default_font, text, (GFX_LCD_WIDTH - textWidth(&default_font, text, 1)) / 2, y, 1, LOADING_FG);
+    pico8Draw(text, (int)(GFX_LCD_WIDTH - pico8Width(text)) / 2, y + 1, LOADING_FG);
     // the even LCD rows only: copied to the odd ones
     uint8_t *row = (uint8_t *)BUFFER_1 + (uint24_t)y * (2 * GFX_LCD_WIDTH);
     for (uint8_t i = 0; i < 8; i++, row += 2 * GFX_LCD_WIDTH) {

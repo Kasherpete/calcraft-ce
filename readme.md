@@ -22,6 +22,14 @@ autosave. If you're having trouble installing everything, there's a more detaile
 
 ## Features
 
+Calcraft comes with most of the basic features you'd expect, such as:
+
+- Moving around the world (including jumping and crouching)
+- Placing/breaking blocks
+- Looking up/down using the Y-shear technique
+
+The render distance is also set to 24 by default, and it's typically able to hold 25 FPS (though it can drop to 15 in some intensive views).
+
 ### Day/night cycle
 
 Day lasts about 9 minutes, and night lasts roughly 5. The sky's color pallete is also dynamically adjusted along with each block's shading, so you can see the transition between dusk/night/dawn.
@@ -51,18 +59,6 @@ Torches help light up about a 6 block radius from the center, and per-block ligh
 
 You can also check the controls in-game, under **Settings > How to Play**.
 
-## Building and breaking
-
-![The crosshair, its material swatch and the highlighted block](docs/editing.png)
-
-- You can't look up or down: move the crosshair instead. It shows while you are editing, and
-  hides after 15 seconds unused (**Settings > Hide aim**: 5-60 seconds, or never).
-- The block you are aiming at is highlighted, and the square beside the crosshair is the material
-  you will place.
-- Blocks can be placed and broken up to 5 cells away. Holding the key repeats.
-- An X in place of the crosshair means the edit was refused: nothing in reach, you are in the way,
-  or there is no room for more changes there.
-- The ground itself can't be dug.
 
 ## Worlds
 
@@ -73,8 +69,8 @@ You can also check the controls in-game, under **Settings > How to Play**.
 
 ## Saving and settings
 
-| ![Pause menu](docs/pause.png) | ![Settings](docs/settings.png) |
-|:-:|:-:|
+![Pause menu](docs/pause.png)
+![Settings](docs/settings.png)
 
 - **Save & Quit** keeps your changes and your position. **Quit Without Saving** discards changes
   since the last save, without asking.
@@ -171,6 +167,9 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [ ] add weather
 - [ ] Add animations for breaking blocks
 - [ ] Add game modes with inventory
+- [ ] Trim PICO-8 capital letters
+- [ ] Characters cut off in load world menu
+- [ ] Insert filler frames while turning
 
 ## Changelog
 
