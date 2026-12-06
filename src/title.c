@@ -48,7 +48,7 @@
 
 // PICO-8 text: lowercase shows as its capitals (pico8_font.h)
 #define EDITION_TEXT  "ti84+ edition"
-#define VERSION_TEXT  "v1.5.6"
+#define VERSION_TEXT  "v1.6.0"
 #define SITE_TEXT     "kasher.dev"
 
 // The splash: PICO-8 text rising 3 px per 8 to the right (about 20 degrees), centred here

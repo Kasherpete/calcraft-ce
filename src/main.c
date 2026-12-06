@@ -211,6 +211,8 @@ static int play(void) {
         const uint8_t menu = title || paused;
         crosshairShow(!menu && edit_active);
         coloursUpdate(menu);         // before the chunks are filled
+        // [left]/[right] held: the far boxes are not looked at, drop some to keep the frame short
+        max_projected = (!menu && (kb_Data[7] & (kb_Left | kb_Right))) ? MAX_PROJECTED_TURN : MAX_PROJECTED;
         if (world) {
             setupCamera();
             windowFollow();

@@ -157,9 +157,11 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [x] Add shadows
 - [ ] Add animations for breaking blocks
 - [ ] Fix minor shadow glitches
-- [ ] Resize MAX_PROJECTED when turning (more FPS)
+- [x] Resize MAX_PROJECTED when turning (more FPS)
 
 ## Changelog
+
+**v1.6.0** - Moved self-modifying assembly into cursor RAM where reads are 25% faster, moved most of projectRecord, fillScene, and sortRecords into flash cache (hardware revision M+) where reads are up to 50% faster, updated ground plane optimization techniques, updated garbage collection handler, dynamically resize MAX_PROJECTED for certain graphics-intensive scenes
 
 **v1.5.6** - Replaced neighboring voxels on ground plane with panels, up to 40% FPS improvement in views with water, shadows, or lamp lighting
 

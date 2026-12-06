@@ -24,6 +24,7 @@ _Static_assert(__builtin_offsetof(projected_box_t, v) == PB_V, "engine.h PB_V ou
 #endif
 
 projected_box_t projected[PROJECT_BATCH];
+uint8_t max_projected = MAX_PROJECTED;
 uint24_t num_projected;
 #ifdef FILL_REFERENCE
 projected_box_t projected_log[PROJECTED_LOG];
@@ -142,8 +143,8 @@ __attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, co
     for (;;) {
         PROF(const uint24_t tp = CYCLES();)
         uint8_t room = PROJECT_BATCH;
-        if (MAX_PROJECTED - num_projected < PROJECT_BATCH) {
-            room = (uint8_t)(MAX_PROJECTED - num_projected);
+        if (max_projected - num_projected < PROJECT_BATCH) {
+            room = (uint8_t)(max_projected - num_projected);
         }
         project_full = 0;
         const uint8_t kept = projectRecords(rec, n, projected, room,
@@ -158,7 +159,7 @@ __attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, co
         if (!project_full) {
             return 1;
         }
-        if (num_projected >= MAX_PROJECTED || !kept) {
+        if (num_projected >= max_projected || !kept) {
             return 0;                   // the most boxes per frame (or a run would pass it)
         }
         // projected[] was full: the rest of the chunk

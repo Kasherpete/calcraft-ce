@@ -8,6 +8,8 @@
 
 #define PROJECT_BATCH 64             // boxes projected before they are filled (6 .. 255: a run fits)
 #define MAX_PROJECTED 200            // voxel boxes per frame (the farthest are dropped)
+#define MAX_PROJECTED_TURN 175       // the cap while turning (max_projected)
+extern uint8_t max_projected;        // this frame cap, at most MAX_PROJECTED: main sets it
 
 // the batch of projected boxes projectScene passes to fillBoxes, and how many boxes it projected
 // this frame in all
