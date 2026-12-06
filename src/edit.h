@@ -64,9 +64,13 @@ void editUpdate(uint24_t dt);
 void editPoll(void);
 // The highlight of the block the crosshair points at (while it shows): projectScene draws it in
 // materials[MAT_HI + m]. editTargetRecord: the record of the target in chunk ch (sorted), or 0xff.
-// editTargetGround: the target's cell {x, y, z} if it is the ground, else NULL
+// editTargetGround: the target's cell {x, y, z} if it is drawn on the ground (the ground itself,
+// or a ground level block: light.h), else NULL. *mat: the block's material byte, or EDIT_AIR for
+// the ground itself
 uint8_t editTargetRecord(const chunk_t *ch);
-const int24_t *editTargetGround(void);
+// whether ground level cell (x, z) is water: a water block there, or a ground plane of water
+uint8_t editWaterAt(int24_t x, int24_t z);
+const int24_t *editTargetGround(uint8_t *mat);
 // the crosshair is wanted: aimed, an edit tried or the material changed in the last
 // crosshair_hide seconds (a setting, title.c; 0: it never hides)
 extern uint8_t crosshair_hide;

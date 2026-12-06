@@ -349,6 +349,14 @@ static uint8_t cellAt(int24_t x, int24_t y, int24_t z) {
     return r == NOT_FOUND ? EDIT_AIR : (uint8_t)ch->rec[r][3] & (MAT_COUNT - 1);     // not its light
 }
 
+uint8_t editWaterAt(int24_t x, int24_t z) {
+    if (world == NULL) {
+        return 0;
+    }
+    const uint8_t m = cellAt(x, 0, z);
+    return m == MAT_WATER || (m == EDIT_AIR && world->ground == MAT_WATER);
+}
+
 // what the crosshair points at
 typedef struct {
     int24_t cell[3];             // the cell hit (x, y, z)
@@ -515,6 +523,16 @@ static uint8_t placeBlock(void) {
     if (!raycast(&h, (uint8_t)(aim >> 8))) {
         return 0;
     }
+    // water aimed at ground level goes into the ground: it takes the place of the surface there
+    // (and a second press on it does not stack a block of water on top)
+    if (material == MAT_WATER && h.cell[1] == 0 && world->ground != WORLD_NO_GROUND) {
+        if (editWaterAt(h.cell[0], h.cell[2])) {
+            return 0;
+        }
+        if (h.ground) {
+            return editSet(h.cell[0], 0, h.cell[2], MAT_WATER);
+        }
+    }
     const int24_t *b = h.before;
     // never inside the ground (the eye can be at a cell face) nor in the player's way
     if (b[1] >= 0 || playerInCell(b[0], b[1], b[2])) {
@@ -662,6 +680,17 @@ uint8_t editTargetRecord(const chunk_t *ch) {
     return findRecord(ch, (uint8_t)x, (int8_t)(target.cell[1] + 1), (uint8_t)z);
 }
 
-const int24_t *editTargetGround(void) {
-    return target_ok && target.ground ? target.cell : NULL;
+const int24_t *editTargetGround(uint8_t *mat) {
+    *mat = EDIT_AIR;
+    if (!target_ok) {
+        return NULL;
+    }
+    if (target.ground) {
+        return target.cell;
+    }
+    if (target.cell[1] != 0 || world->ground == WORLD_NO_GROUND) {
+        return NULL;
+    }
+    *mat = cellAt(target.cell[0], 0, target.cell[2]);
+    return target.cell;
 }

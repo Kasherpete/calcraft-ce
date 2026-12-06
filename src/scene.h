@@ -15,9 +15,9 @@ extern projected_box_t projected[PROJECT_BATCH];
 extern uint24_t num_projected;
 #ifdef FILL_REFERENCE
 // the bench: every box of the frame, for fillSceneRef
-// shortcut: room for 56 ground quads (lamp light, shadows) past the cap, more are not logged (up to
-// 288 possible). 64 no longer fit the bss
-#define PROJECTED_LOG (MAX_PROJECTED + 56)
+// shortcut: room for 48 ground quads (patches, shadows, lamp light) past the cap, more are not logged
+// (several hundred possible). 56 no longer fit the bss
+#define PROJECTED_LOG (MAX_PROJECTED + 48)
 extern projected_box_t projected_log[PROJECTED_LOG];
 extern uint24_t num_logged;
 #endif

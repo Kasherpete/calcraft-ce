@@ -172,14 +172,14 @@ __attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, co
 // costs the same as a near one); raise if they visibly pop in
 #define SHADE_DIST   12
 
-// shared: run_exposed while chunks are drawn, groundShade's tables after (bss is short)
-#define SHADE_K0     (SHADE_DIST - 1 + CHUNK_SIZE)    // ks[k + SHADE_K0]: the least k groundShade keeps
+// shared: run_exposed while chunks are drawn, groundRects's tables after (bss is short)
+#define RECT_K0      (GRID_RANGE - 1 + CHUNK_SIZE)    // ks[k + RECT_K0]: the least k kept
 static union {
     uint8_t run_exposed[CHUNK_MAX];
     struct {
-        int24_t ks[SHADE_K0 + SHADE_DIST], kc[SHADE_K0 + SHADE_DIST];   // k sin, k cos
+        int24_t ks[RECT_K0 + GRID_RANGE], kc[RECT_K0 + GRID_RANGE];     // k sin, k cos
         int24_t hs[CHUNK_SIZE + 1], hc[CHUNK_SIZE + 1];                 // n sin / 2, n cos / 2
-    } shade;
+    } rect;
 } scratch;
 #define run_exposed scratch.run_exposed
 
@@ -203,15 +203,19 @@ static void hideRuns(chunk_t *ch, uint8_t hide) {
 // The ground under the crosshair is background, not a box: its top face is filled after every box,
 // so only in the pixels nothing covers
 static void highlightGround(void) {
-    const int24_t *cell = editTargetGround();
+    uint8_t m;
+    const int24_t *cell = editTargetGround(&m);
     if (cell != NULL) {
         static int8_t rec[1][5] = {{0, 0, 0, 0, FACE_TOP}};
-        const uint8_t g = world->ground != WORLD_NO_GROUND ? world->ground : GROUND_COLOUR & 0x0f;
         rec[0][1] = (int8_t)(cell[1] + 1);
-        // lit by a lamp: highlight its lit colour
-        const int8_t x = (int8_t)(cell[0] - (win_cx - WINDOW_HALF) * CHUNK_SIZE);
-        const int8_t z = (int8_t)(cell[2] - (win_cz - WINDOW_HALF) * CHUNK_SIZE);
-        rec[0][3] = (int8_t)(g + MAT_HI + groundLevel(x, z) * MAT_LIGHT);
+        if (m == EDIT_AIR) {
+            const uint8_t g = world->ground != WORLD_NO_GROUND ? world->ground : GROUND_COLOUR & 0x0f;
+            // lit by a lamp: highlight its lit colour
+            const int8_t x = (int8_t)(cell[0] - (win_cx - WINDOW_HALF) * CHUNK_SIZE);
+            const int8_t z = (int8_t)(cell[2] - (win_cz - WINDOW_HALF) * CHUNK_SIZE);
+            m = (uint8_t)(g + groundLevel(x, z) * MAT_LIGHT);
+        }
+        rec[0][3] = (int8_t)(m + MAT_HI);
         fillBoxes(projected, projectRecords((const int8_t (*)[5])rec, 1, projected, 1,
                                             cam_bias_x + cell[0] + 1, cam_bias_z + cell[2] + 1, 0, 0));
     }
@@ -270,7 +274,7 @@ static uint8_t groundFog(uint8_t x, uint8_t z) {
     return fog_dist < render_dist && fx * fx + fz * fz >= (int24_t)fog_dist * fog_dist ? MAT_FOGGED : 0;
 }
 
-// ---- the ground in shadow (light.h) ----
+// ---- rectangles on the ground: ground level blocks, and shadows (light.h) ----
 
 // After every box, so only in pixels nothing covers. Per rectangle no multiply or shift (each a
 // library call in C): its centre and half sizes in camera space are sums of per-frame tables, by
@@ -278,47 +282,32 @@ static uint8_t groundFog(uint8_t x, uint8_t z) {
 // its cell (base_x, base_z). Rounding apart from the exact rotation by a subunit or two, which the
 // 1/32 cell overlap covers
 extern uint8_t gridDist[256];
-static void groundShade(void) {
-    int24_t *const ks = scratch.shade.ks, *const kc = scratch.shade.kc;
-    int24_t *const hs = scratch.shade.hs, *const hc = scratch.shade.hc;
-    if (!shadows_on || !ground_shade_count || !groundSetup()) {
-        return;
-    }
+// the rectangles of list[] within dist cells (at most GRID_RANGE). patches: r[4] is the material
+// byte, else a shadow level of the ground. 0: every row is covered
+static uint8_t drawRects(const uint8_t (*list)[5], uint8_t count, uint8_t dist, uint8_t patches) {
+    const int24_t *const ks = scratch.rect.ks, *const kc = scratch.rect.kc;
+    const int24_t *const hs = scratch.rect.hs, *const hc = scratch.rect.hc;
     const int24_t s = cam_sin, c = cam_cos;
-    int24_t a = -SHADE_K0 * s, b = -SHADE_K0 * c;
-    for (uint8_t i = 0; i < SHADE_K0 + SHADE_DIST; i++) {
-        ks[i] = a;
-        kc[i] = b;
-        a += s;
-        b += c;
-    }
-    a = b = 0;
-    for (uint8_t i = 0; i <= CHUNK_SIZE; i++) {
-        hs[i] = a >> 1;
-        hc[i] = b >> 1;
-        a += s;
-        b += c;
-    }
     // the eye in its cell, 1/SUB units (as groundSetup: byte 1 of the 16.16 value, halved)
     const int24_t fx = ((const uint8_t *)&player_x)[1] >> 1, fz = ((const uint8_t *)&player_z)[1] >> 1;
     const int24_t base_x = -((fx * c - fz * s) >> 7), base_z = -((fx * s + fz * c) >> 7);
     // 1/32 cell over each size: rectangles that share an edge round apart and showed seams
-    const int24_t grow_c = c >> 6, grow_s = s >> 6;
+    const int24_t grow_c = c >> 2, grow_s = s >> 2;
     const uint8_t fog_on = fog_dist < render_dist;
     // the camera's cell from the window's first (the window is centred on its chunk)
     const uint8_t camx = (uint8_t)(cam_cell_x - (win_cx - WINDOW_HALF) * CHUNK_SIZE);
     const uint8_t camz = (uint8_t)(cam_cell_z - (win_cz - WINDOW_HALF) * CHUNK_SIZE);
     uint8_t n = 0;                      // projected[] used
-    for (uint8_t i = 0; i < ground_shade_count; i++) {
-        const uint8_t *r = ground_shades[i];
+    for (uint8_t i = 0; i < count; i++) {
+        const uint8_t *r = list[i];
         const uint8_t x = r[0], z = r[1], nx = r[2], nz = r[3];
         // the rectangle's nearest cell, by bytes (window cells are under 64)
         const int8_t kx = (int8_t)(x - camx), kz = (int8_t)(z - camz);
-        if (kx >= SHADE_DIST || (int8_t)(-kx - nx) >= SHADE_DIST - 1 ||
-            kz >= SHADE_DIST || (int8_t)(-kz - nz) >= SHADE_DIST - 1) {
+        if (kx >= dist || (int8_t)(-kx - nx) >= dist - 1 ||
+            kz >= dist || (int8_t)(-kz - nz) >= dist - 1) {
             continue;
         }
-        const uint8_t ix = (uint8_t)(kx + SHADE_K0), iz = (uint8_t)(kz + SHADE_K0);
+        const uint8_t ix = (uint8_t)(kx + RECT_K0), iz = (uint8_t)(kz + RECT_K0);
         // the most it reaches from its centre, 1/SUB units: half its sizes added (and the 1/32)
         const int24_t reach = ((int24_t)(uint8_t)(nx + nz + 1) << 6);
         const int24_t cz = ks[ix] + kc[iz] + hs[nx] + hc[nz] + base_z;
@@ -334,25 +323,60 @@ static void groundShade(void) {
         // its middle cell in the fog (radTab, engine.h, as a box there would be)
         uint8_t fog = 0;
         if (fog_on) {
-            const int8_t mx = (int8_t)(kx + (nx >> 1)), mz = (int8_t)(kz + (nz >> 1));
+            int8_t mx = (int8_t)(kx + (nx >> 1));
+            const int8_t mz = (int8_t)(kz + (nz >> 1));
+            if (mx < -GRID_RANGE) {
+                mx = -GRID_RANGE;       // where radTab starts
+            }
             if (gridDist[(uint8_t)(GRID_RANGE + mz)] >= radTab[RAD_FOG + GRID_RANGE + mx]) {
                 fog = MAT_FOGGED;
             }
         }
+        const uint8_t mat = patches ? r[4] : (uint8_t)(world->ground + r[4] * MAT_LIGHT);
         // half sizes: u = -(nx c + nz s) / 2, v = (nx c - nz s) / 2 (by world x and z), grown
         const int24_t hcx = hc[nx] + grow_c, hsx = hs[nx] + grow_s, hcz = hc[nz] + grow_c, hsz = hs[nz] + grow_s;
         n += groundQuads(cx, cz, -(hcx + hsz), hcz - hsx, hcx - hsz, hsx + hcz,
-                         &projected[n], (uint8_t)(world->ground + r[4] * MAT_LIGHT + fog));
+                         &projected[n], (uint8_t)(mat + fog));
         if (n > PROJECT_BATCH - 3) {
             num_projected += n;
             if (!fillLogged(n)) {
-                return;                 // every row covered
+                return 0;               // every row covered
             }
             n = 0;
         }
     }
     num_projected += n;
-    fillLogged(n);
+    return fillLogged(n);
+}
+
+// After every box, so only in pixels nothing covers: the ground level blocks, then by day the
+// shadows
+static void groundRects(void) {
+    const uint8_t shades = shadows_on && sky_light >= LIGHT_MAX ? ground_shade_count : 0;
+    if ((!ground_patch_count && !shades) || !groundSetup()) {
+        return;
+    }
+    int24_t *const ks = scratch.rect.ks, *const kc = scratch.rect.kc;
+    int24_t *const hs = scratch.rect.hs, *const hc = scratch.rect.hc;
+    const int24_t s = cam_sin, c = cam_cos;
+    int24_t a = -RECT_K0 * s, b = -RECT_K0 * c;
+    for (uint8_t i = 0; i < RECT_K0 + GRID_RANGE; i++) {
+        ks[i] = a;
+        kc[i] = b;
+        a += s;
+        b += c;
+    }
+    a = b = 0;
+    for (uint8_t i = 0; i <= CHUNK_SIZE; i++) {
+        hs[i] = a >> 1;
+        hc[i] = b >> 1;
+        a += s;
+        b += c;
+    }
+    if (drawRects((const uint8_t (*)[5])ground_patches, ground_patch_count, render_dist, 1)) {
+        const uint8_t dist = render_dist < SHADE_DIST ? render_dist : SHADE_DIST;
+        drawRects((const uint8_t (*)[5])ground_shades, shades, dist, 0);
+    }
 }
 
 static void groundLight(void) {
@@ -498,9 +522,8 @@ done:
     // also at the box cap: MAX_PROJECTED limits voxels only. Every row covered hides the ground
     if (fillBoxes(projected, 0)) {
         highlightGround();
-        if (sky_light >= LIGHT_MAX) {
-            groundShade();              // by day shadows, else lamp light
-        } else {
+        groundRects();                  // before the lamp light: a patch has its own
+        if (sky_light < LIGHT_MAX) {
             groundLight();
         }
     }

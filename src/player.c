@@ -7,6 +7,7 @@
 #include "player.h"
 #include "chunks.h"
 #include "collide.h"
+#include "edit.h"
 #include "engine.h"
 #include "world.h"
 
@@ -25,6 +26,8 @@ static int32_t feet_y     = 0;   // 1/65536 units: the bottom of the body
 static int24_t fall_vel   = 0;   // 1/256 units per second, downwards
 static uint8_t on_ground  = 0;
 static int24_t eye_height = STAND_HEIGHT;  // 1/65536 units: eases between STAND_ and CROUCH_HEIGHT
+static int24_t sink = 0;         // 1/65536 units the eye is lowered, wading: the body is not
+static uint8_t player_wading = 0;   // on water at ground level: the eye lower, walking slower
 
 #define WALK_SPEED   (9 * 128)        // units/s (4.5; at most ~5.6, see the assert below), in 1/256 units (forwards/backwards and strafing)
 #define WALK_ACCEL   (32 * 256)       // units/s^2: full speed (and a full stop) in 1/8 s
@@ -38,6 +41,7 @@ static int24_t eye_height = STAND_HEIGHT;  // 1/65536 units: eases between STAND
 #define GRAVITY      (24L * 256)      // units/s^2
 #define MAX_FALL     (24 * 256)       // units/s
 #define CROUCH_SPEED (6L * 256)       // units/s: crouching or standing up takes 1/8 s
+#define WADE_SPEED   (WALK_SPEED / 2)
 #define MAX_DT       (CLOCKS_PER_SEC / 8)   // main() clamps the frame time to this
 #define STEP_MAX     (1L << 15)       // collision steps of at most half a unit: no cell is skipped
 #define ONE          (1L << 16)
@@ -96,6 +100,8 @@ void playerSpawn(void) {
     walk_vel = strafe_vel = turn_vel = fall_vel = 0;
     snapping = on_ground = 0;
     eye_height = STAND_HEIGHT;
+    sink = 0;
+    player_wading = 0;
     player_y = feet_y - eye_height;
     collide_changed = 1;        // look for anything overlapping the player
 }
@@ -210,19 +216,20 @@ static void updateMotion(uint8_t keys, uint24_t dt) {
     // ---- walking and strafing ----
     const int24_t walk_step = (int24_t)(dt >> 2);
 
+    const int24_t speed = player_wading ? WADE_SPEED : WALK_SPEED;
     int24_t walk_target = 0;
     if (keys & MOVE_FORWARD) {
-        walk_target = WALK_SPEED;
+        walk_target = speed;
     } else if (keys & MOVE_BACK) {
-        walk_target = -WALK_SPEED;
+        walk_target = -speed;
     }
     walk_vel = approach(walk_vel, walk_target, walk_step);
 
     int24_t strafe_target = 0;
     if (keys & MOVE_RIGHT) {
-        strafe_target = WALK_SPEED;
+        strafe_target = speed;
     } else if (keys & MOVE_LEFT) {
-        strafe_target = -WALK_SPEED;
+        strafe_target = -speed;
     }
     strafe_vel = approach(strafe_vel, strafe_target, walk_step);
 
@@ -283,7 +290,14 @@ static void updateMotion(uint8_t keys, uint24_t dt) {
         }
         moveVertical(fall);
     }
-    player_y = feet_y - eye_height;
+    // ---- wading: feet on the ground plane, in water. The eye eases down as when crouching ----
+    player_wading = 0;
+    if (on_ground && feet_y == 0) {
+        player_wading = editWaterAt(CELL_OF(player_x), CELL_OF(player_z));
+    }
+    sink = approach(sink, player_wading ? eye_height / 2 : 0,    // half, so it stays above ground
+                     (int24_t)((dt << 3) + (dt << 2)));
+    player_y = feet_y - eye_height + sink;
 
     // ---- turning. Not turning and exactly N/E/S/W (the bytes of yaw & 0x3fffff), nothing to do ----
     const int24_t turn_step = (int24_t)((dt << 2) + (dt << 1));

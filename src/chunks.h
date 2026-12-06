@@ -98,7 +98,7 @@ typedef struct {
     int8_t  ymin, ymax;              // range of the records' Y (n > 0). Adjacent: copyVoxels
     uint8_t nruns;                   // runs among the n records
     uint8_t sorted;                  // the order is the one for sort_rx/ry/rz (sortChunk)
-    int24_t sort_rx, sort_ry, sort_rz;
+    int16_t sort_rx, sort_ry, sort_rz;
     uint8_t runs;                    // WORLD_RUNS_*: the orientation of its runs (world.h)
     uint8_t want;                    // runs when it was sorted (within the level of detail distance)
     uint8_t mixed;                   // the runs are not all after the voxels (sorted with runs)
@@ -107,6 +107,7 @@ typedef struct {
     uint8_t edited;                  // has entries of the edit log (edit.h): runs off, its exposed
                                      // faces computed at runtime
     uint8_t light;                   // CHUNK_LAMPS, CHUNK_LIT, CHUNK_SHADED (light.h)
+    uint8_t patch_at, patch_n;       // its entries of ground_patches, or PATCH_STALE: to be built
     uint8_t shade[CHUNK_SIZE];       // by day: shadowed ground cells, a row per z, bit x (light.c)
     uint8_t stand[CHUNK_SIZE];       // by day: columns with a block standing on the ground
     int8_t  rec[CHUNK_MAX][5];       // {x, Y, z, material, exposed FACE_*}, or runs (above)

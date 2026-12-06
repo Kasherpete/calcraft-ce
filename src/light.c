@@ -25,6 +25,10 @@ int8_t ground_lamps[GROUND_LAMPS_MAX][3];
 uint8_t ground_lamp_count;
 uint8_t ground_shades[GROUND_SHADES_MAX][5];
 uint8_t ground_shade_count;
+// two lists, swapped by patchGround: it copies the entries of unchanged chunks across
+static uint8_t patch_lists[2][GROUND_PATCHES_MAX][5];
+uint8_t (*ground_patches)[5] = patch_lists[0];
+uint8_t ground_patch_count;
 
 static uint8_t isLamp(const int8_t *r) {
     if ((uint8_t)r[4] & FACE_RUN_REC) {
@@ -82,7 +86,7 @@ static void shadeChunk(chunk_t *ch, uint8_t lit) {
         }
         uint8_t m = (uint8_t)r[3] & (MAT_LIGHT - 1);
         const uint8_t lamp_bits = lit ? (uint8_t)r[3] - m : 0;
-        if (lamp_bits < LIGHT_MAX * MAT_LIGHT && ((uint8_t)r[4] & FACE_TOP) && (m & (MAT_COUNT - 1)) != MAT_LAMP &&
+        if (lamp_bits < LIGHT_MAX * MAT_LIGHT && (((uint8_t)r[4] & FACE_TOP) || r[1] == 1) && (m & (MAT_COUNT - 1)) != MAT_LAMP &&
             top[row8[(uint8_t)r[2]] + (uint8_t)r[0]] < r[1]) {
             m |= lamp_bits ? SHADE_HALF * MAT_LIGHT : SHADE_FULL * MAT_LIGHT;
             shaded = 1;
@@ -197,6 +201,144 @@ static void shadeGround(void) {
     }
 }
 
+#define PATCH_NONE     0xff
+#define PATCH_COVERED  0xfe     // a block stands on it: any rectangle may take it
+
+// loads and edits, but a hitch when crossing a chunk border: not built for size
+#pragma clang attribute pop
+
+// shortcut: a rectangle costs about as much as a box and a quarter, so one under this many cells
+// is not made, and its blocks stay boxes (a checkerboard would be all such)
+#define PATCH_MIN      4
+
+// The ground level blocks of one chunk as rectangles of one material byte, appended to out[] from
+// *count, x and z within the chunk. The records of the cells in a rectangle get no exposed face, so
+// projectRecords leaves them out (computeExposure and a chunk load give the faces back); the rest
+// (small ones, and those past the list) stay boxes
+static void patchChunk(chunk_t *ch, uint8_t (*out)[5], uint8_t *count) {
+    static uint8_t cell[CHUNK_SIZE * CHUNK_SIZE];
+    uint8_t covered[CHUNK_SIZE] = {0};
+    uint8_t taken[CHUNK_SIZE] = {0};    // a row per z, bit x: in a rectangle
+    memset(cell, PATCH_NONE, sizeof cell);
+    for (uint8_t i = 0; i < ch->n; i++) {
+        const int8_t *r = ch->rec[i];
+        if ((uint8_t)r[4] & FACE_RUN_REC) {
+            continue;
+        }
+        if (r[1] == 1) {
+            cell[row8[(uint8_t)r[2]] + (uint8_t)r[0]] = (uint8_t)r[3];
+        } else if (r[1] == 0) {
+            covered[(uint8_t)r[2]] |= bits[(uint8_t)r[0]];
+        }
+    }
+    uint8_t *c = cell;
+    for (uint8_t z = 0; z < CHUNK_SIZE; z++) {
+        for (uint8_t x = 0; x < CHUNK_SIZE; x++, c++) {
+            if (*c != PATCH_NONE && (covered[z] & bits[x])) {
+                *c = PATCH_COVERED;
+            }
+        }
+    }
+    uint8_t n = *count;
+    c = cell;
+    for (uint8_t i = 0; i < sizeof cell; i++, c++) {
+        const uint8_t m = *c;
+        if (m >= PATCH_COVERED) {
+            continue;
+        }
+        if (n == GROUND_PATCHES_MAX) {
+            break;
+        }
+        const uint8_t x = i & 7, z = i >> 3;
+        uint8_t nx = 1, nz = 1;
+        while (x + nx < CHUNK_SIZE && (c[nx] == m || c[nx] == PATCH_COVERED)) {
+            nx++;
+        }
+        for (const uint8_t *row = c + CHUNK_SIZE; z + nz < CHUNK_SIZE; nz++, row += CHUNK_SIZE) {
+            uint8_t k = 0, need = 0;
+            for (; k < nx && (row[k] == m || row[k] == PATCH_COVERED); k++) {
+                if (row[k] == m) {
+                    need = 1;
+                }
+            }
+            if (k < nx || !need) {
+                break;
+            }
+        }
+        const uint8_t big = (uint8_t)(nx * nz) >= PATCH_MIN;
+        uint8_t mask = 0;
+        for (uint8_t k = 0; k < nx; k++) {
+            mask |= bits[x + k];
+        }
+        uint8_t *row = c;
+        for (uint8_t dz = 0; dz < nz; dz++, row += CHUNK_SIZE) {
+            for (uint8_t k = 0; k < nx; k++) {
+                row[k] = PATCH_NONE;
+            }
+            if (big) {
+                taken[z + dz] |= mask;
+            }
+        }
+        if (!big) {
+            continue;
+        }
+        uint8_t *p = out[n++];
+        p[0] = x;
+        p[1] = z;
+        p[2] = nx;
+        p[3] = nz;
+        p[4] = m;
+    }
+    for (uint8_t i = 0; i < ch->n; i++) {
+        int8_t *r = ch->rec[i];
+        if (r[1] == 1 && !((uint8_t)r[4] & FACE_RUN_REC)) {
+            const uint8_t bit = bits[(uint8_t)r[0]];
+            if (taken[(uint8_t)r[2]] & bit) {
+                r[4] = 0;
+            } else if (!(covered[(uint8_t)r[2]] & bit)) {
+                r[4] = FACE_TOP;        // it may have been in a rectangle before
+            }
+        }
+    }
+    *count = n;
+}
+
+// the window's list of those rectangles, nearest chunks first. After the light: a rectangle takes
+// its blocks material byte
+static void patchGround(void) {
+    uint8_t (*const out)[5] = patch_lists[ground_patches == patch_lists[0]];
+    uint8_t count = 0;
+    const uint8_t ground = world->ground != WORLD_NO_GROUND;
+    for (uint8_t k = 0; k < WINDOW_N; k++) {
+        const uint8_t w = visit_order[k];
+        chunk_t *ch = win[w];
+        const uint8_t first = count, old = ch->patch_n;
+        // no ground below cell 0, so a chunk has such blocks only if its lowest record is one
+        if (!ground || !ch->n || ch->ymax != 1) {
+            ch->patch_n = 0;
+            continue;
+        }
+        if (old != PATCH_STALE && (uint8_t)(GROUND_PATCHES_MAX - count) >= old) {
+            memcpy(out[count], ground_patches[ch->patch_at], (size_t)old * 5);
+            count += old;
+        } else {
+            patchChunk(ch, out, &count);
+        }
+        // cells from the window first (the chunk may have moved in the window)
+        const uint8_t x0 = (uint8_t)(win_wx[w] * CHUNK_SIZE), z0 = (uint8_t)(win_wz[w] * CHUNK_SIZE);
+        for (uint8_t i = first; i < count; i++) {
+            out[i][0] = (uint8_t)(x0 + (out[i][0] & 7));
+            out[i][1] = (uint8_t)(z0 + (out[i][1] & 7));
+        }
+        ch->patch_at = first;
+        ch->patch_n = (uint8_t)(count - first);
+    }
+    ground_patches = out;
+    ground_patch_count = count;
+}
+
+#pragma clang attribute push (__attribute__((minsize)), apply_to = function)
+
 // Sets the light of every voxel of the chunk at window position w from the lamps in it and its 8
 // neighbours (LAMP_REACH is under a chunk). A lit chunk is drawn without its runs (a run has no
 // light bits)
@@ -236,6 +378,7 @@ static void lightChunk(uint8_t w) {
     if (!day && n == 0 && !(ch->light & (CHUNK_LIT | CHUNK_SHADED))) {
         return;                 // the usual case
     }
+    ch->patch_n = PATCH_STALE;      // its light bits may change
     // by day without lamps there is nothing to ask lampLight (it would only clear the bits)
     const uint8_t lit = n || !day ? lampLight(ch->rec, ch->n, (const int8_t (*)[3])lamp, n) : 0;
     if (day) {
@@ -331,6 +474,7 @@ void lightWindow(const uint8_t *fresh) {
     if (sky_light >= LIGHT_MAX) {
         shadeGround();
     }
+    patchGround();                  // after the light: a patch takes its block material byte
 }
 
 void lightRefresh(void) {
@@ -357,6 +501,7 @@ void lightEdit(uint8_t w, uint8_t lamp) {
     if (sky_light >= LIGHT_MAX) {
         shadeGround();
     }
+    patchGround();
 }
 
 #pragma clang attribute pop

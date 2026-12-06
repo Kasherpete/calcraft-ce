@@ -19,9 +19,9 @@
 #define LONG_MIN        28
 
 // fill.S runs its hottest loops from the LCD cursor image RAM (opcode fetches there are faster than
-// from RAM): images 2 and 3, past the crosshair's 0 and 1 (crosshair.c). fillInit copies them
-#define CURSOR_CODE     0xE30A00
-#define CURSOR_CODE_MAX 512
+// from RAM): images 1 to 3, past the crosshair's image 0 (crosshair.c). fillInit copies them
+#define CURSOR_CODE     0xE30900
+#define CURSOR_CODE_MAX 768
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>

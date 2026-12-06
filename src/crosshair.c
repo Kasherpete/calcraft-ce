@@ -17,8 +17,7 @@
 #define PX_INVERT   3       // the picture under it, inverted
 #define SIZE        32      // LCD pixels per side (LCD_CURSOR_SIZE_SMALL)
 #define ROW_BYTES   (SIZE / 4)
-#define IMG_PLUS    0       // cursor image indices (four 256-byte images fit the cursor RAM;
-#define IMG_DENIED  1       // 2 and 3 hold fill.S code: CURSOR_CODE, fill.h)
+// only cursor image 0 is used: the other three hold fill.S code (CURSOR_CODE, fill.h)
 #define LEFT        (LCD_WIDTH / 2 - SIZE / 2)    // the centre is between LCD columns 159 and 160
 
 static uint32_t timing2;    // lcd_Timing2 before crosshairInit (lcd_CrsrSetup changes it)
@@ -50,7 +49,8 @@ static void drawSwatch(uint8_t *img) {
 // nothing on hardware, while a test that builds the image in RAM, copies it and sets the
 // registers outright (utils/test/cursor) shows it in the same 4 bpp mode on hardware. Which of
 // these differences mattered is not known (CEmu reads them all back as written).
-static uint8_t ctrl = 0;        // lcd_CrsrCtrl as last written: bit 0 on, bits 4-5 the image
+static uint8_t ctrl = 0;        // lcd_CrsrCtrl as last written: bit 0 on
+static uint8_t shown_denied = 0;    // the image holds the X
 static uint8_t row = CROSSHAIR_CENTRE;
 
 // The position written after the control: the PL111 appears to take cursor control changes only
@@ -60,32 +60,36 @@ static void writeCtrl(void) {
     lcd_CrsrSetPosition(LEFT, row - SIZE / 2);      // X too, every time (as the test)
 }
 
+// The image: the plus, or the X of a refused edit, each with the swatch. Built in RAM, then copied
+static void drawImage(uint8_t denied) {
+    uint8_t img[SIZE * ROW_BYTES];
+    memset(img, 0xaa, sizeof img);              // PX_CLEAR in all four pixels of each byte
+    if (denied) {
+        // the X: two diagonals, 2 pixels thick
+        for (uint8_t i = 0; i < 14; i++) {
+            fillRect(img, (uint8_t)(9 + i), (uint8_t)(9 + i), 2, 1, PX_INVERT);
+            fillRect(img, (uint8_t)(21 - i), (uint8_t)(9 + i), 2, 1, PX_INVERT);
+        }
+    } else {
+        // the plus: arms 8 LCD pixels long and 2 thick (one logical pixel), around the centre
+        // point (16, 16) of the image, which lies between pixels
+        fillRect(img, 8, 15, 16, 2, PX_INVERT);
+        fillRect(img, 15, 8, 2, 7, PX_INVERT);
+        fillRect(img, 15, 17, 2, 7, PX_INVERT);
+    }
+    drawSwatch(img);
+    memcpy(lcd_CrsrImage, img, sizeof img);
+}
+
 void crosshairInit(void) {
     timing2 = lcd_Timing2;
     lcd_CrsrSetup();
     lcd_CrsrConfig = LCD_CURSOR_SIZE_SMALL;
-
-    // both images in RAM first (a 512-byte local), then copied
-    uint8_t img[2][SIZE * ROW_BYTES];
-    uint8_t *plus = img[IMG_PLUS], *denied = img[IMG_DENIED];
-    memset(img, 0xaa, sizeof img);              // PX_CLEAR in all four pixels of each byte
-
-    // the plus: arms 8 LCD pixels long and 2 thick (one logical pixel), around the centre point
-    // (16, 16) of the image, which lies between pixels
-    fillRect(plus, 8, 15, 16, 2, PX_INVERT);
-    fillRect(plus, 15, 8, 2, 7, PX_INVERT);
-    fillRect(plus, 15, 17, 2, 7, PX_INVERT);
-    // the X: two diagonals, 2 pixels thick
-    for (uint8_t i = 0; i < 14; i++) {
-        fillRect(denied, (uint8_t)(9 + i), (uint8_t)(9 + i), 2, 1, PX_INVERT);
-        fillRect(denied, (uint8_t)(21 - i), (uint8_t)(9 + i), 2, 1, PX_INVERT);
-    }
-    drawSwatch(plus);
-    drawSwatch(denied);
-    memcpy(lcd_CrsrImage, img, sizeof img);
+    drawImage(0);
+    shown_denied = 0;
 
     lcd_CrsrPalette1 = 0x000000;
-    ctrl = IMG_PLUS << 4;                       // hidden
+    ctrl = 0;                                   // hidden
     crosshairSetRow(CROSSHAIR_CENTRE);
     crosshairSetMaterial(0);
     initialized = 1;
@@ -122,8 +126,11 @@ void crosshairSetMaterial(uint8_t m) {
 }
 
 void crosshairDenied(uint8_t on) {
-    ctrl = (uint8_t)((ctrl & 1) | (on ? IMG_DENIED : IMG_PLUS) << 4);
-    writeCtrl();
+    if (on != shown_denied) {
+        shown_denied = on;
+        drawImage(on);
+        writeCtrl();
+    }
 }
 
 void crosshairEnd(void) {

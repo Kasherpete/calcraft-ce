@@ -145,6 +145,7 @@ static void checkExposure(void) {
         computeExposure(w);
         for (uint8_t i = 0; i < ch->n; i++) {
             if (saved[i][4] & FACE_RUN_REC) continue;
+            if (saved[i][1] == 1 && !saved[i][4]) continue;     // a ground patch (light.h)
             if (((uint8_t)saved[i][4] & ~FACE_RUN) != (uint8_t)ch->rec[i][4]) expo_bad++;
         }
         memcpy(ch->rec, saved, (size_t)ch->n * 5);
@@ -207,10 +208,6 @@ int main(void) {
         return 0;
     }
     coloursInit();
-#ifdef BENCH_NIGHT       // the shaded materials and the lit ground (with a world of lamps)
-    day_time = (uint24_t)100 << 17;
-    coloursUpdate(0);
-#endif
     playerSpawn();
     hudInit();
     displayInit();
@@ -219,6 +216,11 @@ int main(void) {
     windowInit();
     setupCamera();
     windowFollow();
+#ifdef BENCH_NIGHT       // (after windowInit: it relights the window)
+// the shaded materials and the lit ground (with a world of lamps)
+    day_time = (uint24_t)100 << 17;
+    coloursUpdate(0);
+#endif
 
     uint32_t t_load = 0, t_proj = 0, t_fill = 0, t_draw = 0, t_max = 0, nboxes = 0, t_setup = 0, t_deint = 0;
     uint24_t max_boxes = 0, full = 0, max_load = 0;

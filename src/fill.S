@@ -747,7 +747,7 @@ _fillBoxes:
 ; ---- 2. rows [max(ymin, 0), min(ymax, VIEW_H)), trimmed to rows where something can show
 ; (faces and rectangles) ----
 .Lrows_setup:
-	call	.Lrows_find
+	call	CUR(.Lrows_find)
 	ret	nc			; nothing of it can show
 	jp	.Lrows_found
 
@@ -756,35 +756,7 @@ _fillBoxes:
 ; the row, hl = its block, b = the rows from it to the end of the range. None: no carry. Only the
 ; parts of the range with something to show then get their edges computed: about a third of the
 ; faces in the test world, and most in a dense one, are entirely hidden by nearer boxes
-.Lrows_find:
-	ld	hl, (V(L_YMIN))
-	ld	de, 0
-	or	a, a
-	sbc	hl, de
-	jp	p, 1f
-	sbc	hl, hl			; above the viewport: 0 (no borrow above)
-1:	ld	(V(L_Y0)), hl		; may be past the end
-	ld	hl, (V(L_YMAX))
-	ld	de, VIEW_H
-	or	a, a
-	sbc	hl, de
-	add	hl, de			; (keeps the sign flag)
-	jp	m, 2f
-	ex	de, hl			; below the viewport: VIEW_H
-2:	ld	de, (V(L_Y0))
-	or	a, a
-	sbc	hl, de			; rows
-	jp	m, .Lfind_none
-	jr	z, .Lfind_none
-	ld	b, l			; at most VIEW_H: bytes from here on
-	ld	a, e			; first row
-	ld	h, a
-	ld	l, GAP_BLOCK
-	mlt	hl
-	ld	de, .Lrows
-	add	hl, de
-	ld	de, GAP_BLOCK
-
+; .Lrows_find is in the cursor block (.Lcur)
 	; carry: an open interval of the row at hl overlaps [L_RXL, L_RXR). The intervals are sorted
 	; and end with the sentinel [255, 255]: the first one with g1 > xl decides, overlapping when
 	; its g0 < xr (never the sentinel: xr <= 255). a kept, c clobbered
@@ -810,14 +782,6 @@ _fillBoxes:
 9:	ld	a, c
 	.endm
 
-1:	ROW_SEES
-	ret	c
-	add	hl, de
-	inc	a
-	djnz	1b
-.Lfind_none:
-	or	a, a
-	ret
 
 .Lrows_found:
 	ld	(V(L_R0)), a
@@ -986,26 +950,8 @@ _fillBoxes:
 	push	hl			; the address past the end
 	jp	CUR(.Lrow_next)
 
-	; ---- no open interval, or several (sorted, then the sentinel) ----
-.Lrow_multi:
-	inc	a
-	jp	z, CUR(.Lrow_next)		; closed
-	ld	hl, (ix + B_XL)		; l = xl, h = xr
-	ld	a, l
-	cp	a, h
-	jp	nc, CUR(.Lrow_next)		; xl >= xr: nothing (rounding inversion)
-	; skip the intervals left of xl. The sentinel (g1 = 255 > xl) ends it
-	lea	iy, ix + B_GAPS
-1:	cp	a, (iy + 1)
-	jr	c, .Lgap
-	lea	iy, iy + 2
-	jr	1b
-.Lgap:
-	; iy -> [g0, g1) with g1 > xl. Overlap unless g0 >= xr (always for the sentinel)
-	ld	a, (ix + B_XR)
-	cp	a, (iy + 0)
-	jp	z, CUR(.Lrow_next)
-	jp	c, CUR(.Lrow_next)
+; the start of .Lrow_multi is in the cursor block (.Lcur)
+.Lgap_emit:
 	ld	a, (ix + B_XL)
 	cp	a, (iy + 0)
 	jp	z, .Lg_from_g0
@@ -1062,7 +1008,7 @@ _fillBoxes:
 	sub	a, e
 	EMIT
 	lea	iy, iy + 2
-	jp	.Lgap
+	jp	CUR(.Lgap)
 .Lg_from_g0:
 	; xl <= g0: the span starts at g0
 	ld	e, (iy + 0)
@@ -1096,7 +1042,7 @@ _fillBoxes:
 	pop	de
 	pop	bc
 	dec	(ix + B_N)
-	jp	nz, .Lgap		; the next interval is now at iy
+	jp	nz, CUR(.Lgap)		; the next interval is now at iy
 	ld	hl, .Lopen
 	dec	(hl)			; closed
 	jp	CUR(.Lrow_next)
@@ -1233,35 +1179,9 @@ _fillBoxes:
 	ld	b, (V(L_COUNT))
 	bit	0, (V(L_CLAMPE))
 	ld	ix, (V(L_OUTP))
-	jr	nz, .Lclamp
-.Lfast:
-	ld	(ix + 0), h
-	lea	ix, ix + GAP_BLOCK
-	add	a, c
-	adc	hl, de
-	djnz	.Lfast
-	ld	ix, .Lpage + 128
-	ret
-
-.Lclamp:
-	push	af
-	ld	(.Lpage + L_TMP), hl
-	ld	a, (.Lpage + L_TMP + 2)	; upper byte of the integer part
-	or	a, a
-	jr	z, 1f			; 0 .. 255: x
-	rlca
-	sbc	a, a			; negative: ff, else 0
-	cpl				; negative: 0 (left of the viewport), else 255 (right of it)
-	jr	2f
-1:	ld	a, h
-2:	ld	(ix + 0), a
-	lea	ix, ix + GAP_BLOCK
-	pop	af
-	add	a, c
-	adc	hl, de
-	djnz	.Lclamp
-	ld	ix, .Lpage + 128
-	ret
+	jp	nz, CUR(.Lclamp)
+	jp	CUR(.Lfast)
+; the loops themselves (.Lfast, .Lclamp) are in the cursor block (.Lcur)
 
 
 ; ---- round(2^24 / dy) for bc = dy, 256 .. 65535 (the value recipTable would hold), in hl.
@@ -1618,9 +1538,10 @@ _drawSpans:
 
 ; ==================================================================================================
 ; ---- the cursor block: copied by fillInit to CURSOR_CODE, the LCD cursor image RAM past the
-; crosshair's two images (crosshair.c), where an opcode fetch costs about 2.7 cycles a byte instead
-; of 4 (measured in CEmu: a fetch-bound loop 26% faster). Only the hottest loops: the span writer
-; and the one-interval path of the row loop. Code here runs at CUR(label): jumps inside it are jr,
+; crosshair's image (crosshair.c), where an opcode fetch costs about 2.7 cycles a byte instead
+; of 4 (measured in CEmu: a fetch-bound loop 26% faster). Only the hottest loops: the span writer,
+; the one-interval path of the row loop and the start of the several-interval one, the edge loops,
+; and the search for the rows of a face that can show. Code here runs at CUR(label): jumps inside it are jr,
 ; or jp CUR(...), and jumps out of it are absolute (the rest of the program stays where it is)
 	.section	.text._fillCursor,"ax",@progbits
 .Lcur:
@@ -1699,7 +1620,7 @@ _drawSpans:
 .Lrow:
 	ld	a, (ix + B_N)
 	dec	a
-	jp	nz, .Lrow_multi
+	jp	nz, CUR(.Lrow_multi)
 	ld	hl, (ix + B_XL)		; l = xl, h = xr
 	ld	a, (ix + B_GAPS)
 	cp	a, l
@@ -1734,6 +1655,94 @@ _drawSpans:
 	ld	a, d
 	ld	ixl, e
 	jp	(ix)
+; ---- the x of an edge, row by row (.Ledge) ----
+.Lfast:
+	ld	(ix + 0), h
+	lea	ix, ix + GAP_BLOCK
+	add	a, c
+	adc	hl, de
+	djnz	.Lfast
+	ld	ix, .Lpage + 128
+	ret
+
+.Lclamp:
+	push	af
+	ld	(.Lpage + L_TMP), hl
+	ld	a, (.Lpage + L_TMP + 2)	; upper byte of the integer part
+	or	a, a
+	jr	z, 1f			; 0 .. 255: x
+	rlca
+	sbc	a, a			; negative: ff, else 0
+	cpl				; negative: 0 (left of the viewport), else 255 (right of it)
+	jr	2f
+1:	ld	a, h
+2:	ld	(ix + 0), a
+	lea	ix, ix + GAP_BLOCK
+	pop	af
+	add	a, c
+	adc	hl, de
+	djnz	.Lclamp
+	ld	ix, .Lpage + 128
+	ret
+; ---- the rows of a face that can show (.Lrows_find; called) ----
+.Lrows_find:
+	ld	hl, (V(L_YMIN))
+	ld	de, 0
+	or	a, a
+	sbc	hl, de
+	jp	p, CUR(.Lfr_top)
+	sbc	hl, hl			; above the viewport: 0 (no borrow above)
+.Lfr_top:	ld	(V(L_Y0)), hl		; may be past the end
+	ld	hl, (V(L_YMAX))
+	ld	de, VIEW_H
+	or	a, a
+	sbc	hl, de
+	add	hl, de			; (keeps the sign flag)
+	jp	m, CUR(.Lfr_end)
+	ex	de, hl			; below the viewport: VIEW_H
+.Lfr_end:	ld	de, (V(L_Y0))
+	or	a, a
+	sbc	hl, de			; rows
+	jp	m, CUR(.Lfind_none)
+	jr	z, .Lfind_none
+	ld	b, l			; at most VIEW_H: bytes from here on
+	ld	a, e			; first row
+	ld	h, a
+	ld	l, GAP_BLOCK
+	mlt	hl
+	ld	de, .Lrows
+	add	hl, de
+	ld	de, GAP_BLOCK
+
+1:	ROW_SEES
+	ret	c
+	add	hl, de
+	inc	a
+	djnz	1b
+.Lfind_none:
+	or	a, a
+	ret
+	; ---- no open interval, or several (sorted, then the sentinel) ----
+.Lrow_multi:
+	inc	a
+	jp	z, CUR(.Lrow_next)		; closed
+	ld	hl, (ix + B_XL)		; l = xl, h = xr
+	ld	a, l
+	cp	a, h
+	jp	nc, CUR(.Lrow_next)		; xl >= xr: nothing (rounding inversion)
+	; skip the intervals left of xl. The sentinel (g1 = 255 > xl) ends it
+	lea	iy, ix + B_GAPS
+1:	cp	a, (iy + 1)
+	jr	c, .Lgap
+	lea	iy, iy + 2
+	jr	1b
+.Lgap:
+	; iy -> [g0, g1) with g1 > xl. Overlap unless g0 >= xr (always for the sentinel)
+	ld	a, (ix + B_XR)
+	cp	a, (iy + 0)
+	jp	z, CUR(.Lrow_next)
+	jp	c, CUR(.Lrow_next)
+	jp	.Lgap_emit
 .Lcur_end:
 	.if	.Lpush_end - .Lcur < 256 || .Lpush_end - .Lcur > 511
 	.error	"the push run and its end must be on the second page of the cursor block"

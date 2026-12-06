@@ -24,6 +24,12 @@
 // shortcut: ground shadow rectangles, the nearest chunks first; raise if far ones go missing
 #define GROUND_SHADES_MAX 64
 
+// With a ground plane a block at ground level (cell y 0: water, paths) only ever shows its top, so
+// it is not a box: these are merged into rectangles and drawn on the ground like the shadows
+// shortcut: the nearest chunks first; blocks past the list stay boxes
+#define GROUND_PATCHES_MAX 128
+#define PATCH_STALE        0xff     // chunk_t.patch_n: set when the records or their light change
+
 // shortcut: lamps lighting the ground, the nearest chunks first; raise if far ones go missing
 #define GROUND_LAMPS_MAX 32
 
@@ -41,6 +47,10 @@ void lightRefresh(void);
 // SHADE_FULL or SHADE_HALF
 extern uint8_t ground_shades[GROUND_SHADES_MAX][5];
 extern uint8_t ground_shade_count;
+
+// the ground level blocks: rectangles {x, z, nx, nz} as above, and their material byte
+extern uint8_t (*ground_patches)[5];
+extern uint8_t ground_patch_count;
 
 // The lamps lighting the ground plane: {x, z, y}, x and z the cell from the window's first, y its
 // cell (-LAMP_REACH .. 0). Ground cell (x, z) has level >= L when |dx| + |dz| <= 9 - 2 L + y

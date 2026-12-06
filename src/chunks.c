@@ -52,14 +52,14 @@ static void initGridDist(void) {
 // offset inside. The order of a chunk only changes when one of these does (chunks.h)
 #define REL_BELOW  -1
 #define REL_ABOVE  0x7fff
-static int24_t sortRel(int24_t c, int24_t lo, int24_t hi) {
+static int16_t sortRel(int24_t c, int24_t lo, int24_t hi) {
     if (c < lo) {
         return REL_BELOW;
     }
     if (c > hi) {
         return REL_ABOVE;
     }
-    return c - lo;
+    return (int16_t)(c - lo);        // lo .. hi is a chunk: small
 }
 
 // sort.S: the sort keys of one axis of a chunk with runs: t[i] = |d + i| minus its least over
@@ -90,9 +90,9 @@ static int24_t chunkGap(const chunk_t *ch) {
 
 // ifs, not a combined 0/1 value: see the compiler bug in CLAUDE.md
 void sortChunk(chunk_t *ch) {
-    const int24_t rx = sortRel(cam_cell_x, ch->ox - 1, ch->ox + CHUNK_SIZE - 2);
-    const int24_t ry = sortRel(cam_cell_y, ch->ymin - 1, ch->ymax - 1);
-    const int24_t rz = sortRel(cam_cell_z, ch->oz - 1, ch->oz + CHUNK_SIZE - 2);
+    const int16_t rx = sortRel(cam_cell_x, ch->ox - 1, ch->ox + CHUNK_SIZE - 2);
+    const int16_t ry = sortRel(cam_cell_y, ch->ymin - 1, ch->ymax - 1);
+    const int16_t rz = sortRel(cam_cell_z, ch->oz - 1, ch->oz + CHUNK_SIZE - 2);
     // Runs only within run_dist cells (so it changes only with the camera cell). Without runs a
     // chunk is sorted and drawn exactly as if it had none
     uint8_t want = WORLD_RUNS_NONE;
@@ -188,6 +188,7 @@ static void loadChunk(chunk_t *ch, int24_t cx, int24_t cz) {
     ch->nruns = r;
     ch->mixed = 0;
     ch->edited = 0;
+    ch->patch_n = PATCH_STALE;
     ch->light = 0;
     if (edit_count) {
         editApplyChunk(ch);     // (no call without edits: chunk loads are ~5% faster)
@@ -243,6 +244,7 @@ void occNeighbour(const int8_t (*rec)[5], uint8_t n, uint8_t axis, uint8_t edge,
 void occExpose(int8_t (*rec)[5], uint8_t n, uint8_t ybase);
 
 void computeExposure(uint8_t w) {
+    win[w]->patch_n = PATCH_STALE;     // the faces patchGround took away come back
     chunk_t *ch = win[w];
     if (ch->n == 0) {
         return;
