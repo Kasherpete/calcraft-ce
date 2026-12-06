@@ -21,13 +21,13 @@
 ; Speed tricks:
 ; - sortTab, the counts and the start indices each begin on a 256-byte boundary, so setting the
 ;   low byte of a register pair (ld e, a / ld l, a) indexes them with no add.
-; - by and the run axis are written into the instructions below (self-modifying code: the program
-;   runs from RAM), which leaves b free for djnz.
+; - The biases and the run axis are in .Lbias (the body may run from flash, which cannot be written),
+;   read through hl while the key is made.
 ; - The start of each key in scratch is kept as a record index (a byte), so the starts of all 256
 ;   possible keys fit one page; placing a record multiplies it by REC_SIZE with mlt.
-; - Pass 1 also tracks the largest key (in a patched cp), so the prefix pass only visits keys
-;   0 .. max, and for an empty key only tests the count. It clears each used count as it reads
-;   it, so they are all zero again for the next sort without a separate clear.
+; - The prefix pass visits the keys from 0 until it has counted all n records, and for an empty key
+;   only tests the count. It clears each used count as it reads it, so they are all zero again
+;   for the next sort without a separate clear.
 ;
 ; ABI: arguments at sp+3 .. sp+21; IX preserved; AF BC DE HL IY clobbered.
 ; No apostrophes in comments: this file goes through the C preprocessor.
@@ -50,93 +50,88 @@
 
 	.assume	ADL = 1
 
-	.section	.text._sortRecords,"ax",@progbits
+; sortRecords is a stub in RAM that jumps through sort_entry to the body: it in RAM, or its copy in
+; flash (flashcode.c: opcode fetches cost 2 cycles there, 4 from RAM). So the body must not change
+; itself, and its absolute jumps within itself are rebased from obj/relocs.h
+	.section	.text._sortEntry,"ax",@progbits
 	.global	_sortRecords
 	.type	_sortRecords,@function
 _sortRecords:
+	ld	hl, (_sort_entry)
+	jp	(hl)
+
+	.section	.text._sortRecords,"ax",@progbits
+	.global	_sortBody, _sortBodyEnd
+_sortBody:
 	ld	iy, 0
 	add	iy, sp
-	ld	a, (iy + 18)		; patch the biases and the run axis into pass 1
-	ld	(.Lbx + 1), a
+	ld	a, (iy + 18)		; the biases and the run axis, for pass 1
+	ld	(.Lbias), a
 	ld	a, (iy + 21)
-	ld	(.Lby + 1), a
+	ld	(.Lbias + 1), a
 	ld	a, (iy + 24)
-	ld	(.Lbz + 1), a
-	ld	a, (iy + 27)		; run: 0, 1 (x), 2 (z) or 3 (no runs among them)
-	ld	bc, 0x7efd		; ld a, (iy + 4): the run check as assembled
-	cp	a, 3
-	jr	nz, 4f
-	ld	bc, 0x0618		; jr over it (8 bytes)
-4:	ld	(.Lkey), bc		; (writes 3 bytes: the displacement again)
-	ld	c, a
-	ld	a, 4
-	ld	(.Lkey + 2), a
-	ld	a, c
-	ld	hl, .Lrunlast		; 0: runs last
-	or	a, a
-	jr	z, 2f
-	cp	a, 3
-	jr	z, 2f
-	ld	hl, .Lrunkey
-	dec	a
-	ld	(.Lrk + 2), a		; (iy + 0) or (iy + 1): fd 7e d
-	jr	z, 1f
-	inc	a			; (iy + 2)
-	ld	(.Lrk + 2), a
-	ld	a, (iy + 24)		; + bz
-	jr	3f
-1:	ld	a, (iy + 18)		; + bx
-3:	ld	(.Lrkb + 1), a
-2:	ld	(.Lrj + 1), hl
-	xor	a, a
-	ld	(.Lmax + 1), a		; largest key so far
+	ld	(.Lbias + 2), a
+	ld	a, (iy + 27)		; run: 0 (runs last), 1 (x), 2 (z) or 3 (no runs among them)
+	ld	(.Lbias + 3), a
 	push	ix
 
 	; ---- pass 1: each key into keys[], and how many records have it ----
-	; iy = record, ix = keys[i], de = sortTab (e = index), hl = counts (l = key), b = left
+	; iy = record, ix = keys[i], de = sortTab (e = index), hl = the biases, then the counts
+	; (l = key), b = left
 	ld	b, (iy + A_N - 3)
 	ld	ix, (iy + A_KEYS - 3)
 	ld	de, (iy + A_TAB - 3)
 	ld	iy, (iy + A_REC - 3)
-	ld	hl, .Lcount
 .Lkey:
-	ld	a, (iy + 4)		; (patched to jr .Lkey_v when there are no runs)
+	ld	a, (iy + 4)
 	or	a, a
-.Lrj:	jp	m, .Lrunkey		; FACE_RUN_REC (patched: .Lrunkey or .Lrunlast)
-.Lkey_v:
+	jp	m, .Lrunkey		; FACE_RUN_REC (never with run 3: none among the records)
+	ld	hl, .Lbias
 	ld	a, (iy + 0)
-.Lbx:	add	a, 0			; + bx (patched)
+	add	a, (hl)			; + bx
 	ld	e, a
 	ld	a, (de)
 	ld	c, a
+	inc	hl
 	ld	a, (iy + 1)
-.Lby:	add	a, 0			; + by (patched)
+	add	a, (hl)			; + by
 	ld	e, a
 	ld	a, (de)
 	add	a, c
 	ld	c, a
+	inc	hl
 	ld	a, (iy + 2)
-.Lbz:	add	a, 0			; + bz (patched)
+	add	a, (hl)			; + bz
 	ld	e, a
 	ld	a, (de)
 	add	a, c			; the key
 .Lkeyed:
-.Lmax:	cp	a, 0			; largest key so far (patched)
-	jr	c, .Lnotmax
-	ld	(.Lmax + 1), a
-.Lnotmax:
 	ld	(ix + 0), a
 	inc	ix
+	ld	hl, .Lcount
 	ld	l, a
 	inc	(hl)
 	lea	iy, iy + REC_SIZE
 	djnz	.Lkey
+	ld	hl, .Lcount
 	jr	.Lprefix_start
 
-	; a run: the key of the start of its slab
+	; a run: the key of the start of its slab (runs last: 255)
 .Lrunkey:
-.Lrk:	ld	a, (iy + 0)		; (iy + 0) or (iy + 2) (patched)
-.Lrkb:	add	a, 0			; + bx or bz (patched)
+	ld	a, (.Lbias + 3)
+	or	a, a
+	jr	z, .Lrunlast
+	dec	a
+	ld	hl, .Lbias
+	jr	nz, .Lrunz
+	ld	a, (iy + 0)		; x runs: X + bx
+	jr	.Lrunadd
+.Lrunz:
+	inc	hl
+	inc	hl
+	ld	a, (iy + 2)		; z runs: Z + bz
+.Lrunadd:
+	add	a, (hl)
 	ld	e, a
 	ld	a, (de)
 	jr	.Lkeyed
@@ -145,7 +140,8 @@ _sortRecords:
 	jr	.Lkeyed
 
 	; ---- pass 2: the index in scratch where each key starts, nearest key first ----
-	; Only keys 0 .. max, and an empty key costs just the test: its start is never read.
+	; Visits the keys from 0 until all n records are counted, and an empty key costs just the
+	; test: its start is never read.
 	; hl = counts (l = key), de = starts (e = key), c = next free record index
 .Lprefix_start:
 	ld	iy, 0
@@ -153,17 +149,13 @@ _sortRecords:
 	ld	de, .Lstart
 	ld	c, 0
 	ld	l, c
-	ld	a, (.Lmax + 1)
-	ld	b, a
-	inc	b
 .Lprefix:
 	ld	a, (hl)
 	or	a, a
 	jr	nz, .Lused
 .Lnext:
 	inc	l
-	djnz	.Lprefix
-	jr	.Lplace_start
+	jr	.Lprefix
 
 .Lused:
 	ld	(hl), 0			; clear the count for the next sort
@@ -173,7 +165,8 @@ _sortRecords:
 	ex	de, hl
 	add	a, c
 	ld	c, a			; and the next one (n <= 255: no carry)
-	jr	.Lnext
+	cp	a, (iy + A_N)
+	jr	nz, .Lnext		; until every record has a place
 
 	; ---- pass 3: copy each record to the next free place for its key ----
 	; iy = record, ix = keys[i], hl = starts (l = key), de = scratch
@@ -225,6 +218,7 @@ _sortRecords:
 
 	pop	ix
 	ret
+_sortBodyEnd:
 
 
 ; uint8_t sortAxisKeys(uint8_t *t, int8_t d, uint8_t len): the keys of one axis of a chunk with runs
@@ -295,9 +289,6 @@ _gridDist:	.zero	256		; filled by initGridDist() in chunks.c
 _sortTab:	.zero	256		; the key tables of the chunk being sorted (sortChunk)
 .Lcount:	.zero	256		; records per key. Zero between sorts
 .Lstart:	.zero	256		; next free record index in scratch per key
+.Lbias:		.zero	4		; pass 1: bx, by, bz and the run axis
 
 
-	.section	.text._sortRecords,"ax",@progbits
-	.if	.Lkey_v - .Lkey != 8
-	.error	"the jr patched over the run check of pass 1 skips 8 bytes"
-	.endif

@@ -205,7 +205,7 @@ int main(void) {
 #ifdef BENCH_RUN_DIST
     run_dist = BENCH_RUN_DIST;
 #endif
-    projectFlashInit();
+    flashCodeInit();
     if (!windowAlloc()) return 0;
     if (worldStart() != WORLD_OK) {
         displayError("No usable world", NULL);
@@ -341,7 +341,7 @@ int main(void) {
 #ifdef BENCH_FRAME_SUM
     line(3, 67, "s ", frame_sum);
 #endif
-    line(64, 3, "fl ", project_flash);
+    line(64, 3, "fl ", flash_code);
     line(3, 11, "boxes ", (uint24_t)nboxes);
     line(3, 19, "proj k ", (uint24_t)(t_proj / 1000));
     line(3, 27, "fill k ", (uint24_t)(t_fill / 1000));

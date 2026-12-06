@@ -38,6 +38,10 @@ void titleError(const char *msg);
 // at startup with no world open: the message screen first. reason: a worldError message, or NULL
 // when there is no world at all
 void titleNoWorld(const char *reason);
+// at startup, when the fast code is not in flash (flashcode.h, kind: FAST_NO_CACHE, FAST_NO_ROOM or
+// FAST_FAILED): a notice that the game runs slower and why, shown first, then the screen that
+// was up (the no world message, or the menu)
+void titleFastNotice(uint8_t kind);
 // after TITLE_PLAY, if the world cannot be saved (worldCanSave): a notice that it can be played
 // but not saved (need and avail: bytes), then TITLE_START, or [clear] back to the world list
 void titleLowMemory(uint24_t need, uint24_t avail);

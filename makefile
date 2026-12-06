@@ -48,10 +48,12 @@ $(BINDIR)/%.8xv: utils/make_world.py
 	$(Q)mkdir -p $(BINDIR)
 	$(Q)python3 utils/make_world.py $@ --preset $(shell echo $* | tr A-Z a-z) --appvar $*
 
-# the relocations of projectRecords (src/flashcode.c copies it to flash, utils/gen_relocs.py)
-obj/project_relocs.h: obj/src/project.S.o utils/gen_relocs.py
-	$(Q)python3 utils/gen_relocs.py obj/src/project.S.o $@
-obj/src/flashcode.c.bc: obj/project_relocs.h
+# the relocations of the routines that run from flash (src/flashcode.c, utils/gen_relocs.py)
+obj/relocs.h: obj/src/project.S.o obj/src/fill.S.o obj/src/sort.S.o utils/gen_relocs.py
+	$(Q)python3 utils/gen_relocs.py $@ project obj/src/project.S.o .text._projectRecords \
+		fill obj/src/fill.S.o .text._fillBoxes fillcur obj/src/fill.S.o .text._fillCursor:.text._fillBoxes \
+		sort obj/src/sort.S.o .text._sortRecords
+obj/src/flashcode.c.bc obj/src/flashcode.c.s: obj/relocs.h
 
 # "make emu": the crosshair drawn into the frame instead of the hardware cursor, which CEmu 2.0
 # does not draw (crosshair.h)

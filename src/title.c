@@ -12,6 +12,7 @@
 #include "pico8_font.h"
 #include "player.h"
 #include "title.h"
+#include "flashcode.h"
 #include "colours.h"
 #include "title_font.h"
 #include "world.h"
@@ -78,6 +79,7 @@ static uint8_t splash_ready = 0;
 #define SCREEN_NOWORLD   4      // no world could be opened: where to get one, Continue
 #define SCREEN_LOWMEM    5      // the chosen world cannot be saved: Continue plays it
 #define SCREEN_HELP      6      // how to play (from the settings); selected is the page
+#define SCREEN_FAST      7      // the fast code is not in flash: why, Continue (fast_back next)
 
 static const char *const labels[BUTTONS] = {"Play", "Settings", "Quit"};
 static uint8_t screen = SCREEN_MAIN;
@@ -97,6 +99,7 @@ static const char *const pause_labels[PAUSE_BUTTONS] = {
 static uint8_t paused = 0;
 static uint8_t pause_can_save = 1;
 static uint24_t lowmem_need, lowmem_avail;      // bytes
+static uint8_t fast_kind, fast_back;            // titleFastNotice: why, and the screen after it
 // kb_Data[1 .. 7] at the last titlePoll, and the keys pressed and released since titleUpdate took
 // them (main waits for [2nd]/[enter] to be released first)
 #define KEY_GROUPS  7
@@ -355,6 +358,13 @@ void titleNoWorld(const char *reason) {
     noworld_reason = reason;
 }
 
+void titleFastNotice(uint8_t kind) {
+    fast_kind = kind;
+    fast_back = screen == SCREEN_NOWORLD ? SCREEN_NOWORLD : SCREEN_MAIN;
+    screen = SCREEN_FAST;
+    selected = 0;
+}
+
 void titleLowMemory(uint24_t need, uint24_t avail) {
     screen = SCREEN_LOWMEM;
     selected = 0;
@@ -542,6 +552,12 @@ uint8_t titleUpdate(uint24_t dt) {
         } else if (released & KEY_CHOOSE) {
             openScreen(SCREEN_MAIN, 0);     // shown again when the title comes back
             return TITLE_START;
+        }
+        return TITLE_STAY;
+    }
+    if (screen == SCREEN_FAST) {
+        if ((released & KEY_CHOOSE) || (pressed & KEY_BACK)) {
+            openScreen(fast_back, 0);
         }
         return TITLE_STAY;
     }
@@ -1028,6 +1044,31 @@ static void drawLowMemory(void) {
     drawButton(BUTTON_X, CONTINUE_Y, BUTTON_W, "Continue", SELECTED_COLOUR);
 }
 
+// the fast code is not in flash: the game works, slower (flashcode.h)
+#define FAST_Y      30
+
+static void drawFast(void) {
+    drawHeading("Running Slower");
+    const char *lines[5] = {NULL};
+    if (fast_kind == FAST_NO_CACHE) {
+        lines[0] = "calcraft works best on a";
+        lines[1] = "calculator revision with a";
+        lines[2] = "flash cache. this one has";
+        lines[3] = "none, so the game runs on the";
+        lines[4] = "slower code, but it works.";
+    } else {
+        lines[0] = fast_kind == FAST_NO_ROOM ? "not enough archive memory" : "the fast code could not";
+        lines[1] = fast_kind == FAST_NO_ROOM ? "for the fast code, so" : "be stored, so";
+        lines[2] = "calcraft runs slower.";
+        lines[3] = "free some archive memory or";
+        lines[4] = "garbage collect, then restart.";
+    }
+    for (uint8_t i = 0; i < 5; i++) {
+        pico8Centred(lines[i], FAST_Y + i * LINE_DY, i < 3 ? TEXT_COLOUR : SPLASH_COLOUR);
+    }
+    drawButton(BUTTON_X, CONTINUE_Y, BUTTON_W, "Continue", SELECTED_COLOUR);
+}
+
 // no world: where to get one (PICO-8 text, lowercase shows as capitals)
 #define NOWORLD_Y   34
 
@@ -1115,6 +1156,8 @@ void titleDraw(void) {
     gfx_SetFontSpacing(legacy_spacing);
     if (screen == SCREEN_MAIN) {
         drawPause();
+    } else if (screen == SCREEN_FAST) {
+        drawFast();
     } else if (screen == SCREEN_NOWORLD) {
         drawNoWorld();
     } else if (screen == SCREEN_LOWMEM) {

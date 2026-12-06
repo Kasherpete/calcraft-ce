@@ -59,6 +59,9 @@ void displayReload(void);
 #define LOADING_INIT   240     // displayInit
 void displayProgress(uint24_t done);
 
+// text under the progress bar (at most 20 characters); nothing unless the loading screen is up
+void displayStatus(const char *text);
+
 // after the first swapBuffer: waits until the LCD shows the first frame, then the game palette
 void displayLoadingEnd(void);
 

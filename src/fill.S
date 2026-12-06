@@ -246,10 +246,20 @@ _fillBegin:
 
 
 ; ==================================================================================================
-	.section	.text._fillBoxes,"ax",@progbits
+; fillBoxes is a stub in RAM that jumps through fill_entry to the body: it in RAM, or its copy in flash
+; (flashcode.c: opcode fetches cost 2 cycles there, 4 from RAM). So the body must not change itself
+; and its absolute jumps within itself are rebased from obj/relocs.h; the cursor block jumps into it
+; too (flashcode.c patches those words after fillInit). A call from fillBegin enters the RAM copy
+	.section	.text._fillEntry,"ax",@progbits
 	.global	_fillBoxes
 	.type	_fillBoxes,@function
 _fillBoxes:
+	ld	hl, (_fill_entry)
+	jp	(hl)
+
+	.section	.text._fillBoxes,"ax",@progbits
+	.global	_fillBody, _fillBodyEnd
+_fillBody:
 	ld	a, (.Lopen)
 	or	a, a
 	ret	z			; every row is closed already
@@ -573,7 +583,7 @@ _fillBoxes:
 ; ---- a = the colour: into the row loop, and what turns it into the other phase of the
 ; checkerboard (its nibbles swapped, on every other row) and back. Clobbers a, l
 .Lcolour:
-	ld	(.Lsm_col + 1), a
+	ld	(.Lcolv), a
 	ld	l, a
 	rrca
 	rrca
@@ -861,8 +871,8 @@ _fillBoxes:
 	ld	b, (V(L_NROW))
 	ld	ix, (V(L_BLK0))
 	ld	de, 0			; d and the upper byte stay 0 in the row loop
-.Lsm_col:
-	ld	c, 0			; the colour (patched)
+	ld	a, (.Lcolv)
+	ld	c, a			; the colour
 	; the phase follows the screen row, so faces line up: from an odd first row, swapped
 	ld	a, (.Lpage + L_R0)
 	rrca
@@ -1344,6 +1354,7 @@ _fillBoxes:
 	pop	bc
 	pop	de
 	ret
+_fillBodyEnd:
 
 
 ; ==============================================================================================
@@ -1933,6 +1944,7 @@ _lod_slot:	.zero	64		; MAT_* slot of a rectangle by FACE_* bits (scene.c)
 .Lnbox:		.zero	3
 .Lnear_bit:	.zero	1		; AXIS: the FACE_* bit of the near face (.Laxis_table)
 .Lopen:		.zero	1		; rows with an open interval
+.Lcolv:		.zero	1		; the colour of the face being drawn (.Lcolour)
 
 	.extern	_materials
 	.extern	_cam_axis_corner

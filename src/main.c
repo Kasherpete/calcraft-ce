@@ -50,14 +50,21 @@ static int play(void) {
     // the chunk memory (bss and VRAM; the bench adds a scratch AppVar, created before the world is
     // opened, as creating a variable may move it), then the world file. On an error displayError
     // ends graphx and reports it
-    projectFlashInit();         // projectRecords from flash if it can (before anything is opened)
+    // the hottest routines run from flash if it can be done (before anything is opened); if not, a
+    // notice says why
+    displayStatus("Preparing code");
+    const uint8_t fast = flashCodeInit();
     if (!windowAlloc()) {
         return 0;
     }
     titleLoadSettings();
+    displayStatus("Checking world");
     const uint8_t start_err = worldStart();
     if (start_err != WORLD_OK) {
         titleNoWorld(world_count ? worldError(start_err) : NULL);   // world stays NULL
+    }
+    if (fast != FAST_OK) {
+        titleFastNotice(fast);
     }
     coloursInit();
     playerSpawn();              // the title screen first, from the spawn; [play] spawns again
@@ -70,12 +77,14 @@ static int play(void) {
     uint24_t note_time = 0;
 
     hudInit();
+    displayStatus("Starting");
     displayInit();
 
     cameraInit();
     sceneInit();
     windowInit();
     if (world) {
+        displayStatus("Loading chunks");
         setupCamera();
         windowFollow();
     }
@@ -134,6 +143,7 @@ static int play(void) {
                 const uint8_t w = titleWorld();
                 if (w != world_current) {
                     displayReload();
+                    displayStatus("Checking world");
                     loading = 1;
                     err = worldSelect(w);
                     if (err == WORLD_OK) {

@@ -298,6 +298,28 @@ void displayProgress(uint24_t done) {
 }
 
 
+// what is happening, centred under the bar (default graphx font, 8 px: at most 20 characters)
+void displayStatus(const char *text) {
+    if (!loading) {
+        return;
+    }
+    const uint8_t y = BAR_Y + BAR_H + 6;
+    loadingRect(0, y, GFX_LCD_WIDTH, 8, LOADING_BG);
+    const uint24_t draw = draw_buffer_ctrl;
+    setDrawBuffer(BUFFER_1);
+    gfx_SetTextFGColor(LOADING_FG);
+    gfx_SetTextBGColor(LOADING_BG);
+    gfx_SetTextTransparentColor(LOADING_BG);
+    gfx_PrintStringXY(text, (GFX_LCD_WIDTH - gfx_GetStringWidth(text)) / 2, y);
+    // graphx wrote the even LCD rows only: copy them to the odd ones
+    uint8_t *row = (uint8_t *)BUFFER_1 + (uint24_t)y * (2 * GFX_LCD_WIDTH);
+    for (uint8_t i = 0; i < 8; i++, row += 2 * GFX_LCD_WIDTH) {
+        memcpy(row + GFX_LCD_WIDTH, row, GFX_LCD_WIDTH);
+    }
+    setDrawBuffer(draw);
+}
+
+
 void displayLoadingEnd(void) {
     if (!loading) {
         return;
