@@ -779,7 +779,7 @@ static void fitLabel(char *dst, const char *src, uint8_t max_w) {
         if (c < ' ' || c > '~') {
             c = '?';
         }
-        w += legacy_spacing[c];
+        w += legacy_spacing[c - LEGACY_FIRST];      // c is ' '...'~'
         if (w > max_w) {
             break;
         }
