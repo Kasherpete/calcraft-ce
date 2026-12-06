@@ -1,25 +1,24 @@
 # CALCRAFT
 
-A Minecraft-style voxel game for the **TI-84 Plus CE**. Walk, jump and crouch around 3D worlds,
-break and place blocks, and save what you build.
+A fast Minecraft-style voxel game for the **TI-84 Plus CE**!
 
 
 ![Walking through the test world](docs/screen43254.png)
 ![The random boxes world](docs/screen3258943285.png)
 
-## Getting started
+## How to Install
 
-1. Get `CALCRAFT.8xp` and a world (`.8xv`) from the [releases](https://github.com/Kasherpete/calcraft-ce/releases) page,
-   or [build them yourself](#building).
+1. Get `CALCRAFT.8xp` and `world.8xv` from the [releases](https://github.com/Kasherpete/calcraft-ce/releases) page.
 2. Send them to your calculator, along with the
-   [CE C libraries](https://github.com/CE-Programming/libraries/releases) (`clibs.8xg`).
+   [CE C libraries](https://github.com/CE-Programming/libraries/releases) (`clibs.8xg`). Make sure they go into archive, not RAM.
 3. Run `CALCRAFT`. On TI-OS 5.8 and later you need [arTIfiCE](https://yvantt.github.io/arTIfiCE/)
    to run it.
 
-If the calculator asks to garbage collect when the game starts, choose Yes: it makes room for
-autosave. With no world on the calculator, the game still starts, and Play > New makes an empty one.
+> [!IMPORTANT]
+> Make sure you have nothing in RAM! As hard as I try to optimize Calcraft, unfortunately it uses over 100kb of memory. If you try to load Calcraft anyways, it may run but you won't be able to save your progress until there's enough memory.
 
-If you're having trouble installing everything, there's a more detailed guide on [my website](https://kasher.dev/calcraft).
+If the calculator asks to garbage collect when the game starts, choose Yes: it makes room for
+autosave. If you're having trouble installing everything, there's a more detailed guide on [my website](https://kasher.dev/calcraft).
 
 ## Controls
 
@@ -28,17 +27,15 @@ If you're having trouble installing everything, there's a more detailed guide on
 | [up] / [down] | walk forwards / backwards |
 | [left] / [right] | turn |
 | [alpha] / [stat] | strafe left / right |
-| [2nd] | jump (hold to keep jumping) |
+| [mode] / [apps] | look up / down |
+| [2nd] | jump |
 | [math] | crouch |
 | [del] | break a block |
 | [x,t,θ,n] | place a block |
-| [mode] / [apps] | move the crosshair up / down (tap: next block, hold: steadily) |
-| [graph] | next material |
+| [graph] | select block in hotbar |
 | [clear] | pause menu |
 
-In menus, use the arrows to move, [2nd] or [enter] to choose and [clear] to go back.
-
-The same controls are in the game, under **Settings > How to Play**.
+You can also check the controls in-game, under **Settings > How to Play**.
 
 ## Building and breaking
 
