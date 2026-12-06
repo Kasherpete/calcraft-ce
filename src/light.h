@@ -48,6 +48,12 @@ void lightRefresh(void);
 extern uint8_t ground_shades[GROUND_SHADES_MAX][5];
 extern uint8_t ground_shade_count;
 
+// Where each rectangle of ground_patches and ground_shades needs points on its edges: those another
+// rectangle or an unmerged ground block has a corner at, so neighbours share every vertex (no
+// T-junctions, which showed as stray pixels). Per side {z + nz, x + nx, z, x}, bit k - 1: the point
+// k cells along it (by increasing x or z)
+extern uint8_t patch_split[GROUND_PATCHES_MAX][4], shade_split[GROUND_SHADES_MAX][4];
+
 // the ground level blocks: rectangles {x, z, nx, nz} as above, and their material byte
 extern uint8_t (*ground_patches)[5];
 extern uint8_t ground_patch_count;

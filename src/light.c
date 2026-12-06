@@ -337,6 +337,83 @@ static void patchGround(void) {
     ground_patch_count = count;
 }
 
+uint8_t patch_split[GROUND_PATCHES_MAX][4], shade_split[GROUND_SHADES_MAX][4];
+
+// the grid points of the window with a corner on them: 8 bytes a row of z, bit x
+#define POINT_ROWS   (WINDOW * CHUNK_SIZE + 1)
+_Static_assert(POINT_ROWS <= 64 && POINT_ROWS * 8 <= sizeof patch_lists[0], "the points fit");
+
+static void markPoint(uint8_t *pts, uint8_t x, uint8_t z) {
+    pts[z * 8 + (x >> 3)] |= bits[x & 7];
+}
+
+static uint8_t marked(const uint8_t *pts, uint8_t x, uint8_t z) {
+    return pts[z * 8 + (x >> 3)] & bits[x & 7];
+}
+
+static void markRects(uint8_t *pts, const uint8_t (*r)[5], uint8_t count) {
+    for (; count; count--, r++) {
+        const uint8_t x = (*r)[0], z = (*r)[1], x1 = (uint8_t)(x + (*r)[2]), z1 = (uint8_t)(z + (*r)[3]);
+        markPoint(pts, x, z);
+        markPoint(pts, x1, z);
+        markPoint(pts, x, z1);
+        markPoint(pts, x1, z1);
+    }
+}
+
+static void splitList(const uint8_t *pts, const uint8_t (*r)[5], uint8_t (*out)[4], uint8_t count) {
+    for (; count; count--, r++, out++) {
+        const uint8_t x = (*r)[0], z = (*r)[1], nx = (*r)[2], nz = (*r)[3];
+        uint8_t *m = *out;
+        m[0] = m[1] = m[2] = m[3] = 0;
+        for (uint8_t k = 1; k < nx; k++) {
+            if (marked(pts, (uint8_t)(x + k), (uint8_t)(z + nz))) {
+                m[0] |= bits[k - 1];
+            }
+            if (marked(pts, (uint8_t)(x + k), z)) {
+                m[2] |= bits[k - 1];
+            }
+        }
+        for (uint8_t k = 1; k < nz; k++) {
+            if (marked(pts, (uint8_t)(x + nx), (uint8_t)(z + k))) {
+                m[1] |= bits[k - 1];
+            }
+            if (marked(pts, x, (uint8_t)(z + k))) {
+                m[3] |= bits[k - 1];
+            }
+        }
+    }
+}
+
+// patch_split and shade_split, after patchGround and shadeGround. The points are collected in the
+// patch list not in use (patchGround writes it afresh)
+static void splitGround(void) {
+    if (!ground_patch_count && !ground_shade_count) {
+        return;
+    }
+    uint8_t *const pts = patch_lists[ground_patches == patch_lists[0]][0];
+    memset(pts, 0, POINT_ROWS * 8);
+    markRects(pts, (const uint8_t (*)[5])ground_patches, ground_patch_count);
+    markRects(pts, (const uint8_t (*)[5])ground_shades, ground_shade_count);
+    // the ground level blocks drawn as boxes
+    for (uint8_t w = 0; w < WINDOW_N; w++) {
+        const chunk_t *ch = win[w];
+        if (world->ground == WORLD_NO_GROUND || !ch->n || ch->ymax != 1) {
+            continue;
+        }
+        const uint8_t x0 = (uint8_t)(win_wx[w] * CHUNK_SIZE), z0 = (uint8_t)(win_wz[w] * CHUNK_SIZE);
+        for (uint8_t i = 0; i < ch->n; i++) {
+            const int8_t *r = ch->rec[i];
+            if (r[1] == 1 && r[4] && !((uint8_t)r[4] & FACE_RUN_REC)) {
+                const uint8_t box[1][5] = {{(uint8_t)(x0 + r[0]), (uint8_t)(z0 + r[2]), 1, 1, 0}};
+                markRects(pts, box, 1);
+            }
+        }
+    }
+    splitList(pts, (const uint8_t (*)[5])ground_patches, patch_split, ground_patch_count);
+    splitList(pts, (const uint8_t (*)[5])ground_shades, shade_split, ground_shade_count);
+}
+
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
 
 // Sets the light of every voxel of the chunk at window position w from the lamps in it and its 8
@@ -475,6 +552,7 @@ void lightWindow(const uint8_t *fresh) {
         shadeGround();
     }
     patchGround();                  // after the light: a patch takes its block material byte
+    splitGround();
 }
 
 void lightRefresh(void) {
@@ -502,6 +580,7 @@ void lightEdit(uint8_t w, uint8_t lamp) {
         shadeGround();
     }
     patchGround();
+    splitGround();
 }
 
 #pragma clang attribute pop
