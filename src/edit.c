@@ -37,9 +37,9 @@ static uint8_t editKeys(void) {
 #define ONE           (1L << 16)
 #define REPEAT        (CLOCKS_PER_SEC / 4)    // place / break again while held
 #define DENIED_TIME   (CLOCKS_PER_SEC / 3)    // the X after a refused edit
-#define AIM_DELAY     (CLOCKS_PER_SEC / 4)    // a tap moves the crosshair one logical pixel, then
-                                              // held it moves at 96 LCD rows a second (dt * 3 / 4
-                                              // in 1/256 rows: dt is 1/32768 s)
+#define AIM_DELAY     (CLOCKS_PER_SEC / 4)    // a tap pitches the view one logical row, then held
+                                              // it moves at 128 LCD rows a second (dt in 1/256
+                                              // rows: dt is 1/32768 s): the full range in 1 s
 #define AIM_TAP       (2 << 8)                // 1/256 LCD rows
 #define NOT_FOUND     0xff
 
@@ -435,76 +435,12 @@ static uint8_t raycast(hit_t *h, uint8_t row) {
 
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
 
-// A tap of the aim keys: the crosshair to the next block on screen up (dir -1) or down (+1),
-// whatever its depth: rows are cast every AIM_SCAN from the crosshair until the ray hits another
-// cell than now (the ground's cells count), and the crosshair goes to the middle of that cell's
-// rows. 0 if no other cell is hit before the edge of the screen (the caller moves it a pixel).
-// Up to ~100 rays (~25k cycles each at most): a hitch on the tap only
-#define AIM_SCAN  2                           // LCD rows: one logical row
-static uint8_t aimBlock(int8_t dir) {
-    hit_t cur, h;
-    uint8_t cur_ok = raycast(&cur, (uint8_t)(aim >> 8));
-    uint8_t first = 0, last = 0;
-    for (int24_t r = (int24_t)(aim >> 8) + dir * AIM_SCAN; r >= CROSSHAIR_MIN && r <= CROSSHAIR_MAX;
-         r += dir * AIM_SCAN) {
-        const uint8_t ok = raycast(&h, (uint8_t)r);
-        const uint8_t same = ok && cur_ok && memcmp(h.cell, cur.cell, sizeof cur.cell) == 0;
-        if (!first) {
-            if (ok && !same) {
-                first = last = (uint8_t)r;   // a new cell: now the one to stay on
-                cur = h;
-                cur_ok = 1;
-            }
-        } else if (same) {
-            last = (uint8_t)r;
-        } else {
-            break;
-        }
-    }
-    if (!first) {
-        return 0;
-    }
-    aim = (uint24_t)((first + last) >> 1) << 8;
-    return 1;
-}
-
-// After an edit: the crosshair to the middle of the rows around it that hit the voxel now under it
-// (none: it stays). Of those rows, only the ones entering by the face on side (-1 or 1) of axis, if
-// there are any (side 2: no face, the whole voxel). The crosshair only moves up and down
-static void aimCentre(uint8_t axis, int8_t side) {
-    const uint8_t row = (uint8_t)(aim >> 8);
-    hit_t cur, h;
-    if (!raycast(&cur, row) || cur.ground) {
-        return;
-    }
-    uint8_t lo = row, hi = row, face_lo = 0xff, face_hi = 0;
-    for (int8_t step = -AIM_SCAN; step <= AIM_SCAN; step += 2 * AIM_SCAN) {
-        for (int24_t r = row; r >= CROSSHAIR_MIN && r <= CROSSHAIR_MAX; r += step) {
-            if (!raycast(&h, (uint8_t)r) || memcmp(h.cell, cur.cell, sizeof cur.cell) != 0) {
-                break;
-            }
-            if (r < lo) {
-                lo = (uint8_t)r;
-            }
-            if (r > hi) {
-                hi = (uint8_t)r;
-            }
-            if (h.before[axis] - h.cell[axis] == side) {
-                if (r < face_lo) {
-                    face_lo = (uint8_t)r;
-                }
-                if (r > face_hi) {
-                    face_hi = (uint8_t)r;
-                }
-            }
-        }
-    }
-    if (face_hi) {
-        lo = face_lo;
-        hi = face_hi;
-    }
-    aim = (uint24_t)((lo + hi) >> 1) << 8;
-    crosshairSetRow((uint8_t)(aim >> 8));
+// The aim keys shear the view (camera.c cam_shear) instead of moving the crosshair: the crosshair
+// stays at the centre, and the ray goes through the LCD row of the unsheared view under it
+#define AIM_MIN  (CROSSHAIR_CENTRE - 2 * SHEAR_MAX)
+#define AIM_MAX  (CROSSHAIR_CENTRE + 2 * SHEAR_MAX)
+static uint8_t aimRow(void) {
+    return (uint8_t)(CROSSHAIR_CENTRE - 2 * cam_shear);
 }
 
 // The cell a torch in (x, y, z) hangs on, as torchDraw (scene.c) reads its exposed byte: the face
@@ -535,7 +471,7 @@ static const uint8_t torch_face[5] = {FACE_XP, FACE_XN, FACE_ZP, FACE_ZN, FACE_B
 
 static uint8_t breakBlock(void) {
     hit_t h;
-    if (!raycast(&h, (uint8_t)(aim >> 8)) || h.ground) {
+    if (!raycast(&h, aimRow()) || h.ground) {
         return 0;
     }
     // the torches held by this cell, found before its break recomputes their faces
@@ -554,13 +490,12 @@ static uint8_t breakBlock(void) {
             editSet(h.cell[0] + torch_at[i][0], h.cell[1] + torch_at[i][1], h.cell[2] + torch_at[i][2], EDIT_AIR);
         }
     }
-    aimCentre(0, 2);
     return 1;
 }
 
 static uint8_t placeBlock(void) {
     hit_t h;
-    if (!raycast(&h, (uint8_t)(aim >> 8))) {
+    if (!raycast(&h, aimRow())) {
         return 0;
     }
     // water aimed at ground level goes into the ground: it takes the place of the surface there
@@ -580,16 +515,6 @@ static uint8_t placeBlock(void) {
     }
     if (!editSet(b[0], b[1], b[2], material)) {
         return 0;
-    }
-    // the side face towards the player, by the axis the view runs along most (NNE: south face,
-    // ENE: west face; +z is north)
-    const uint8_t angle = ((const uint8_t *)&player_yaw)[2];
-    const int24_t dx = sinOf(angle), dz = sinOf((uint8_t)(angle + 64));
-    const int24_t ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
-    if (ax > az) {
-        aimCentre(0, dx > 0 ? -1 : 1);
-    } else {
-        aimCentre(2, dz > 0 ? -1 : 1);
     }
     return 1;
 }
@@ -620,7 +545,7 @@ void editUpdate(uint24_t dt) {
     keys_seen = 0;
     keys_last = keys;
 
-    // the crosshair: a tap moves it one logical pixel, holding it moves it steadily
+    // the pitch (cam_shear): a tap moves it one logical row, holding it moves it steadily
     const uint8_t aim_keys = down & (KEY_AIM_UP | KEY_AIM_DOWN);
     // any editing key held or tapped keeps the crosshair up
     if (down & (KEY_AIM_UP | KEY_AIM_DOWN | KEY_MATERIAL | KEY_BREAK | KEY_PLACE)) {
@@ -635,24 +560,22 @@ void editUpdate(uint24_t dt) {
         uint24_t move = 0;
         if (pressed & aim_keys) {
             aim_held = 0;
-            if (!aimBlock(aim_keys == KEY_AIM_UP ? -1 : 1)) {
-                move = AIM_TAP;
-            }
+            move = AIM_TAP;
         } else {
             aim_held += dt;
             if (aim_held > AIM_DELAY) {
-                move = (dt >> 1) + (dt >> 2);
+                move = dt;
             }
         }
         if (aim_keys == KEY_AIM_UP) {
-            aim = aim > ((uint24_t)CROSSHAIR_MIN << 8) + move ? aim - move : (uint24_t)CROSSHAIR_MIN << 8;
+            aim = aim > ((uint24_t)AIM_MIN << 8) + move ? aim - move : (uint24_t)AIM_MIN << 8;
         } else {
             aim += move;
-            if (aim > (uint24_t)CROSSHAIR_MAX << 8) {
-                aim = (uint24_t)CROSSHAIR_MAX << 8;
+            if (aim > (uint24_t)AIM_MAX << 8) {
+                aim = (uint24_t)AIM_MAX << 8;
             }
         }
-        crosshairSetRow((uint8_t)(aim >> 8));
+        cam_shear = (int8_t)((CROSSHAIR_CENTRE + 1 - (int24_t)(aim >> 8)) >> 1);
     }
 
     if (pressed & KEY_MATERIAL) {
@@ -696,14 +619,14 @@ void editUpdate(uint24_t dt) {
     memcpy(from + 4, (const void *)&player_y, 4);
     memcpy(from + 8, (const void *)&player_z, 4);
     from[12] = ((const uint8_t *)&player_yaw)[2];
-    from[13] = (uint8_t)(aim >> 8);
+    from[13] = aimRow();
     from[14] = 0;
     if (!edit_active) {
         target_ok = 0;
         STALE;
     } else if (memcmp(from, target_from, sizeof from) != 0) {
         memcpy(target_from, from, sizeof from);
-        target_ok = raycast(&target, (uint8_t)(aim >> 8));
+        target_ok = raycast(&target, aimRow());
     }
 }
 

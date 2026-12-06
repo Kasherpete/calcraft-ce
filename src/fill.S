@@ -17,7 +17,7 @@
 ; closed the farther boxes are not looked at. A distant box (BOX_RECT, the level of detail of
 ; projectRecords) is one rectangle instead of its faces: the same rows, with the same [xl, xr) in each.
 ;
-; The background (sky above the horizon, row CENTRE_Y, ground below; with fog, bands of it in sky
+; The background (sky above the horizon, row cam_horizon, ground below; with fog, bands of it in sky
 ; colour and dithered, bg_rows in fill.h) is filled with push, row by row, before the spans are drawn, but only in rows that are still open (or lost part of a row to
 ; an overflow, see below): a row that boxes closed is entirely written by spans.
 ;
@@ -1427,7 +1427,7 @@ _drawSpans:
 	ld	de, SKY_COLOUR * 0x010101
 	ld	(.Lbg_now), de
 	ld	(.Lbg_next), de
-	ld	a, (_bg_rows)		; at least CENTRE_Y (fill.h)
+	ld	a, (_bg_rows)		; at least CENTRE_Y - SHEAR_MAX (fill.h)
 	ld	iyl, a
 	; A row nothing was drawn in (one open interval, [0, VIEW_W)) gets both of its LCD rows here,
 	; 320 bytes by push (about 3.3 cycles per byte), and deinterlaceFrame skips it (ldir would cost

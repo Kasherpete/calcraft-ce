@@ -73,8 +73,8 @@ void waitForBufferScan(void);
 // and the ground half fogged
 extern uint24_t ground_colour3[2], bg_dither3[2];
 // The background rows, top to bottom: sky colour (the sky, then the ground beyond the far plane
-// when fogged), bg_dither3, ground_colour3. They add up to VIEW_H; the first is at least CENTRE_Y.
-// setupCamera (camera.c) sets them per frame; {CENTRE_Y, 0, VIEW_H - CENTRE_Y} when fog_dist is at
+// when fogged), bg_dither3, ground_colour3. They add up to VIEW_H; the first is at least cam_horizon (CENTRE_Y - SHEAR_MAX or more, never 0).
+// setupCamera (camera.c) sets them per frame; {cam_horizon, 0, VIEW_H - cam_horizon} when fog_dist is at
 // or beyond the far plane
 extern uint8_t bg_rows[3];
 

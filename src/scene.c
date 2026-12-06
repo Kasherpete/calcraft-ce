@@ -567,8 +567,8 @@ static uint8_t torchDraw(const chunk_t *ch, const int8_t *r) {
         return 1;
     }
     const int24_t lb = logOf(bz), lt = logOf(tz);
-    const int24_t sbx = CENTRE_X + torchProject(bx, lb), sby = CENTRE_Y + torchProject(by, lb);
-    const int24_t stx = CENTRE_X + torchProject(tx, lt), sty = CENTRE_Y + torchProject(ty, lt);
+    const int24_t sbx = CENTRE_X + torchProject(bx, lb), sby = cam_horizon + torchProject(by, lb);
+    const int24_t stx = CENTRE_X + torchProject(tx, lt), sty = cam_horizon + torchProject(ty, lt);
     int24_t w = torchProject(TORCH_W, lb), fh = torchProject(TORCH_FLAME, lt);
     if (w < 1) {
         w = 1;

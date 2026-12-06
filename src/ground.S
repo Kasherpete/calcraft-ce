@@ -18,7 +18,7 @@
 ; range and inside the plane. The points all lie in the parallelogram, so an
 ; edge spans at most 1920 per coordinate and |fa - fb| at most 17 times that (no overflow below).
 ; Then each point is projected through the log tables (x = CENTRE_X +- 64 |x| / z,
-; y = CENTRE_Y + 64 h / z, ground_lh = logTable of h): |x| <= 16 z and z <= ground_zf keep every
+; y = cam_horizon + 64 h / z, ground_lh = logTable of h): |x| <= 16 z and z <= ground_zf keep every
 ; index in range. z is under 0F00h (the far plane); |x| (up to 65535) is halved while 0F00h or
 ; more. The polygon is written to out[] as a fan of quads 0, j, j + 1, j + 2 (the last repeated for a triangle): top faces of GEN
 ; boxes, corners 2, 3, 1, 0 in that order (only their top y is read). Returns the number (0 .. 3).
@@ -251,7 +251,7 @@ _groundQuads:
 	ld	de, _expTable - 3 * EXP_TABLE_MIN
 	add	hl, de
 	ld	hl, (hl)
-	ld	de, CENTRE_Y
+	ld	de, (_cam_horizon)
 	add	hl, de
 	ld	(iy + 3), hl
 	ld	hl, (iy + 0)
@@ -619,4 +619,5 @@ _ground_lh:	.zero	3		; logTable of the eye height over the ground (x3)
 .Lmat:	.zero	1
 
 	.extern	_logTable
+	.extern	_cam_horizon
 	.extern	_expTable

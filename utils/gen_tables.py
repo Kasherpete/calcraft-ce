@@ -38,6 +38,12 @@ SIN_STEPS = 256         # yaw angles per full turn
 LOG_ZERO = -318         # logTable[0]: low enough that a = 0 always projects to offset 0
 
 FAR_PLANE = RENDER_DIST * SUBUNITS
+# y-shearing (camera.c cam_shear): the horizon moves up to SHEAR_MAX logical rows. The vertical
+# culling keeps y <= zmax (64 + s) / 64 (one side wider, the other narrower), as y c / SUB <= zmax
+# with c = floor(SUB 64 / (64 +- s)) from cyB_ / cyT_ (setupCamera). The least c, SHEAR_C_MIN,
+# bounds |y| <= zmax SUB / SHEAR_C_MIN
+SHEAR_MAX = 32
+SHEAR_C_MIN = SUBUNITS * 64 // (64 + SHEAR_MAX)
 
 
 def rnd(v):
@@ -72,14 +78,15 @@ def main():
         return CULL_X_NUM * zmax // CULL_X_DEN + spread
 
     def y_bound(zmax):
-        return zmax + SUBUNITS
+        # tables round up by less than 1 (fillRotTable), camY_ by 1: 2 of slack
+        return ((zmax + 2) * SUBUNITS + SHEAR_C_MIN - 1) // SHEAR_C_MIN + SUBUNITS + 1
 
     # zmax < FAR_PLANE: the log table must reach the largest |a| of all. The render distance is
     # also a circle (radTab, tested in project.S before any projection): a kept box's corners are
     # within (4 RENDER_DIST - 1) / 4 cells of the eye, so |x| and z are too (64 of slack for the
     # rounded sines). 0x0F00: ground.S halves past it, and occlude.S saturates at 5/4 of the far plane
     circle = (4 * RENDER_DIST - 1) * SUBUNITS // 4 + 64
-    log_table_len = max(min(x_bound(FAR_PLANE - 1), circle), min(y_bound(FAR_PLANE - 1), circle + SUBUNITS), 0x0F00) + 1
+    log_table_len = max(min(x_bound(FAR_PLANE - 1), circle), min(y_bound(FAR_PLANE - 1), y_bound(circle)), 0x0F00) + 1
 
     log_table = [LOG_ZERO] + [rnd(LOG_STEPS * math.log2(v)) for v in range(1, log_table_len)]
     log_table3 = [3 * v for v in log_table]  # stored x3, see the module docstring
@@ -146,6 +153,8 @@ def main():
 #define SIN_TABLE_LEN       {SIN_STEPS}
 #define SCREEN_COORD_MAX    {coord_max}
 #define RECIP_TABLE_LEN     {recip_len}
+#define SHEAR_MAX           {SHEAR_MAX}
+#define SHEAR_C_MIN         {SHEAR_C_MIN}
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>

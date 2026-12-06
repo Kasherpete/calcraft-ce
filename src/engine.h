@@ -81,7 +81,7 @@
 #define MAT_WATER    12    // at ground level it is waded through (player.c)
 #define LAMP_REACH   7     // cells, Manhattan distance, a lamp lights (light.h, chunk.S)
 
-// the background behind every box: sky above the horizon (row CENTRE_Y: there is no pitch), ground
+// the background behind every box: sky above the horizon (row cam_horizon: CENTRE_Y moved by the pitch, cam_shear), ground
 // below: the top colour of the world's ground material, or GROUND_COLOUR if it has no ground plane
 #define SKY_COLOUR     0xcc
 #define GROUND_COLOUR  0x55
@@ -150,7 +150,15 @@ extern int24_t cam_bias_x, cam_bias_y, cam_bias_z;
 // rotX_[2n] = XC, rotX_[2n+1] = XS and rotZ_[2n] = ZS, rotZ_[2n+1] = ZC, where XC/XS is
 // (x - player x) * cos/sin for grid line x (and the same for z). camY_[n] = y - player y.
 // Camera space of grid point (x, z): x' = XC - ZS, z' = XS + ZC. All x3.
-extern int24_t rotX_[2 * GRID_LEN], rotZ_[2 * GRID_LEN], camY_[GRID_LEN];
+// camY_ holds two more tables after its GRID_LEN entries (project.S reads them 3 GRID_LEN bytes on):
+// cyT_ and cyB_, camY_ scaled for the culling of the sheared view (camera.c)
+extern int24_t rotX_[2 * GRID_LEN], rotZ_[2 * GRID_LEN], camY_[3 * GRID_LEN];
+#define cyT_ (camY_ + GRID_LEN)
+#define cyB_ (camY_ + 2 * GRID_LEN)
+// y-shearing: the horizon is cam_shear logical rows below CENTRE_Y (-SHEAR_MAX .. SHEAR_MAX, > 0
+// looks up); cam_horizon = CENTRE_Y + cam_shear, set by setupCamera (defined in project.S)
+extern int8_t cam_shear;
+extern int24_t cam_horizon;
 // x3 yaw, and a box's corner offsets from its (X-1, Z-1) corner: (+c, +s), (-s, +c), (c-s, s+c)
 extern int24_t cam_cos3, cam_sin3;
 extern int24_t cam_kxmin3, cam_kxmax3, cam_kzmin3, cam_kzmax3;
@@ -168,8 +176,9 @@ extern int24_t cam_far;
 //   4 x00 + 5 z00 >= cxl         not entirely left of the view  (xmax >= -1.25 zmax)
 //   4 x00 - 5 z00 <= cxr         not entirely right of the view (xmin <= 1.25 zmax)
 // (the view is |x| <= 1.25 z: 80 px half width at TABLE_FOCAL_LENGTH 64)
-//   yt - z00 <= kzmax3           not entirely below the view    (yt <= zmax)
-//   yt + z00 >= cyl              not entirely above the view    (yb >= -zmax)
+//   yt - z00 <= kzmax3           not entirely below the view    (yt <= zmax (64 - shear) / 64)
+//   yt + z00 >= cyl              not entirely above the view    (yb >= -zmax (64 + shear) / 64)
+// with yt there from cyB_ and cyT_ (scaled y), cyl from the scale of cyT_
 extern int24_t cam_zlo, cam_zspan, cam_cxl, cam_cxr, cam_cyl;
 extern uint8_t cam_cardinal;                          // exactly facing N/E/S/W: boxes are axis aligned on screen
 

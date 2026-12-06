@@ -125,7 +125,10 @@
 #define V_MM0	98
 #define V_GXZ	99
 #define V_GY	100
-#define V_SIZE		101
+#define V_CY		101
+#define V_YTS		104
+#define V_YBS		107
+#define V_SIZE		110
 
 	.assume	ADL = 1
 
@@ -217,8 +220,8 @@
 	.macro	FACE s0, s1, s2, s3
 	PROJECT_TO V_LX0, V_SX0, CENTRE_X, \s0
 	PROJECT_TO V_LX1, V_SX1, CENTRE_X, \s1
-	PROJECT_TO V_LT, V_ST, CENTRE_Y, \s2
-	PROJECT_TO V_LB, V_SB, CENTRE_Y, \s3
+	PROJECT_TO V_LT, V_ST, (VAR(V_CY)), \s2
+	PROJECT_TO V_LB, V_SB, (VAR(V_CY)), \s3
 	.endm
 
 ; vertical edge at camera (.Lcx, .Lcz): x, top y, bottom y into slots sx, st, sb
@@ -229,8 +232,8 @@
 	LOG_ABS
 	PROJECT	CENTRE_X
 	ld	(OUT(\sx)), hl
-	PROJECT_TO V_LT, V_ST, CENTRE_Y, \st
-	PROJECT_TO V_LB, V_SB, CENTRE_Y, \sb
+	PROJECT_TO V_LT, V_ST, (VAR(V_CY)), \st
+	PROJECT_TO V_LB, V_SB, (VAR(V_CY)), \sb
 	.endm
 
 ; CORNER if bit sx of VAR(V_SX0) is set (the general path), else x 0 into slot sx
@@ -480,14 +483,20 @@ _projectBody:
 .Lgy_done:
 	ld	de, _camY_
 	add	hl, de
-	ld	hl, (hl)
-	ld	(VAR(V_YT)), hl
-	ex	de, hl			; de = yt
+	ld	de, (hl)
+	ld	(VAR(V_YT)), de
+	ld	de, 6 * GRID_RANGE + 3	; cyT_, then cyB_: y scaled for the shear (camera.c)
+	add	hl, de
+	ld	bc, (hl)		; yt for the top of the view
+	add	hl, de
+	ld	de, (hl)		; yt for the bottom
+	push	bc
 	ld	bc, (VAR(V_Z00))
 	ld	hl, (VAR(V_CAM_KZMAX3))
 	add	hl, bc
 	or	a, a
 	sbc	hl, de			; kzmax + z00 - yt
+	pop	de
 	jp	m, .Lskip
 	ex	de, hl
 	add	hl, bc
@@ -670,13 +679,13 @@ _projectBody:
 	ld	(OUT(1)), hl		; r
 	ld	hl, (VAR(V_YT))
 	LOG_ABS
-	PROJECT	CENTRE_Y
+	PROJECT	(VAR(V_CY))
 	ld	(OUT(2)), hl		; t
 	ld	hl, (VAR(V_YT))
 	ld	de, 3 * SUB
 	add	hl, de
 	LOG_ABS
-	PROJECT	CENTRE_Y
+	PROJECT	(VAR(V_CY))
 	ld	(OUT(3)), hl		; b
 	ld	a, BOX_RECT
 	jp	.Ldone
@@ -894,8 +903,15 @@ _projectBody:
 	GRID_INDEX 1, V_BIASY		; the y of its cells
 	ld	de, _camY_
 	add	hl, de
-	ld	hl, (hl)
-	ld	(VAR(V_YT)), hl
+	ld	bc, (hl)
+	ld	(VAR(V_YT)), bc
+	ld	de, 6 * GRID_RANGE + 3	; and scaled for the shear, as in a box
+	add	hl, de
+	ld	bc, (hl)
+	ld	(VAR(V_YTS)), bc
+	add	hl, de
+	ld	bc, (hl)
+	ld	(VAR(V_YBS)), bc
 	ld	a, (VAR(V_FACES))
 	and	a, FACE_XP | FACE_XN
 	jp	z, .Lrun_zf
@@ -1083,11 +1099,11 @@ _projectBody:
 	push	hl
 	pop	bc
 	ld	hl, (VAR(V_CAM_KZMAX3))
-	ld	de, (VAR(V_YT))
+	ld	de, (VAR(V_YBS))
 	or	a, a
 	sbc	hl, de
 	call	.Lr_min
-	ld	hl, (VAR(V_YT))
+	ld	hl, (VAR(V_YTS))
 	ld	de, (VAR(V_CAM_CYL))
 	or	a, a
 	sbc	hl, de
@@ -1694,7 +1710,14 @@ _cam_lod_rect:	.zero	3
 .Lmm0:		.zero	1			; ~runs, within the face bits
 .Lgxzf:		.zero	1			; 1: the x and z grid indices need the range check
 .Lgyf:		.zero	1			; 1: so does y
+	.global	_cam_horizon
+_cam_horizon:	.zero	3			; the horizon row, CENTRE_Y + cam_shear (camera.c)
+.Lyts:		.zero	3			; a run: its y scaled for the top and the bottom of the view
+.Lybs:		.zero	3
 .Lvars_end:
+	.if	_cam_horizon - .Lvars != V_CY || .Lyts - .Lvars != V_YTS || .Lybs - .Lvars != V_YBS
+	.error	"V_CY, V_YTS or V_YBS does not match .Lvars"
+	.endif
 	.if	.Lvars_end - .Lvars != V_SIZE || V_SIZE > 128
 	.error	".Lvars does not match V_SIZE, or is too large for (ix + d)"
 	.endif

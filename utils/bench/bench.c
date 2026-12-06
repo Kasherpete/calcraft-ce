@@ -237,7 +237,7 @@ int main(void) {
 
     uint32_t t_load = 0, t_proj = 0, t_fill = 0, t_draw = 0, t_max = 0, nboxes = 0, t_setup = 0, t_deint = 0;
     uint24_t max_boxes = 0, full = 0, max_load = 0;
-#if defined(FILL_REFERENCE) || defined(BENCH_RUNS_CHECK) || defined(BENCH_OCCLUSION_CHECK)
+#if defined(FILL_REFERENCE) || defined(BENCH_RUNS_CHECK) || defined(BENCH_OCCLUSION_CHECK) || defined(BENCH_SHEAR_CHECK)
     uint24_t mismatch = 0, badviews = 0, first_bad = 0;
 #endif
     prof_sorts = 0;
@@ -272,6 +272,11 @@ int main(void) {
             player_yaw &= 0xc00000;
         }
 #endif
+#if defined(BENCH_SHEAR_RANDOM)
+        cam_shear = (int8_t)(rnd24() % 65u) - 32;
+#elif defined(BENCH_SHEAR)
+        cam_shear = BENCH_SHEAR;
+#endif
         uint24_t ts = CYCLES();
         setupCamera();
         t_setup += CYCLES() - ts;
@@ -301,7 +306,7 @@ int main(void) {
         deinterlaceFrame(0);
         t_deint += CYCLES() - t3;
         checkDeinterlace(BUFFER_1);
-#if defined(BENCH_HOTBAR) && !defined(FILL_REFERENCE) && !defined(BENCH_RUNS_CHECK) && !defined(BENCH_OCCLUSION_CHECK)
+#if defined(BENCH_HOTBAR) && !defined(FILL_REFERENCE) && !defined(BENCH_RUNS_CHECK) && !defined(BENCH_OCCLUSION_CHECK) && !defined(BENCH_SHEAR_CHECK)
         {
             const uint24_t t4 = CYCLES();
             hotbarOverlay();
@@ -343,7 +348,18 @@ int main(void) {
         drawSpans();
         occlusion_enabled = 1;
 #endif
-#if defined(FILL_REFERENCE) || defined(BENCH_RUNS_CHECK) || defined(BENCH_OCCLUSION_CHECK)
+#ifdef BENCH_SHEAR_CHECK
+        {
+            extern uint8_t shear_wide;
+            shear_wide = 1;
+            setupCamera();
+            projectScene(BUFFER_2);
+            drawSpans();
+            shear_wide = 0;
+            setupCamera();
+        }
+#endif
+#if defined(FILL_REFERENCE) || defined(BENCH_RUNS_CHECK) || defined(BENCH_OCCLUSION_CHECK) || defined(BENCH_SHEAR_CHECK)
 #ifdef FILL_REFERENCE
         fillSceneRef(projected_log, num_logged, BUFFER_2);
         drawSpansRef();
@@ -399,7 +415,11 @@ int main(void) {
     line(3, 75, "occ px ", mismatch);
     line(3, 83, "occ views ", badviews);
 #endif
-#if defined(FILL_REFERENCE) || defined(BENCH_RUNS_CHECK) || defined(BENCH_OCCLUSION_CHECK)
+#ifdef BENCH_SHEAR_CHECK
+    line(3, 75, "shr px ", mismatch);
+    line(3, 83, "shr views ", badviews);
+#endif
+#if defined(FILL_REFERENCE) || defined(BENCH_RUNS_CHECK) || defined(BENCH_OCCLUSION_CHECK) || defined(BENCH_SHEAR_CHECK)
     line(3, 91, "1st bad ", first_bad);    // view number + 1, 0: none
 #endif
     line(84, 3,  "sorts ", prof_sorts);

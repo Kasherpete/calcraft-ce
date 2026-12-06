@@ -41,7 +41,7 @@
 #if TABLE_FAR_PLANE >= LOG_TABLE_LEN
 #error "logTable must reach the far plane"
 #endif
-#if VIEW_X1 - VIEW_X0 != 160 || VIEW_H != 120 || CENTRE_Y != 60
+#if VIEW_X1 - VIEW_X0 != 160 || VIEW_H != 120
 #error "the screen centre below"
 #endif
 
@@ -174,10 +174,11 @@ _chunkSeen:
 	jp	p, .Lhidden		; l >= r
 	ld	(ix + O_X), a		; (x is not needed any more)
 
-	; ---- rows [t, b) = [59 + offset(yt), 62 + offset(yb)) ----
+	; ---- rows [t, b) = [horizon - 1 + offset(yt), horizon + 2 + offset(yb)) ----
 	ld	hl, (iy + 9)
 	call	.Llo
-	ld	de, 59
+	ld	de, (_cam_horizon)
+	dec	de
 	add	hl, de
 	ld	de, 0
 	or	a, a
@@ -187,7 +188,9 @@ _chunkSeen:
 4:	push	hl			; t
 	ld	hl, (iy + 12)
 	call	.Lhi
-	ld	de, 62
+	ld	de, (_cam_horizon)
+	inc	de
+	inc	de
 	add	hl, de
 	ld	de, 120
 	or	a, a
@@ -283,6 +286,7 @@ _chunkSeen:
 .Lv:	.zero	10
 
 	.extern	_logTable
+	.extern	_cam_horizon
 	.extern	_expTable
 	.extern	_fillSees
 	.extern	_cam_far

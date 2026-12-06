@@ -19,7 +19,7 @@ extern uint24_t num_projected;
 // the bench: every box of the frame, for fillSceneRef
 // shortcut: room for 48 ground quads (patches, shadows, lamp light) past the cap, more are not logged
 // (several hundred possible). 56 no longer fit the bss
-#define PROJECTED_LOG (MAX_PROJECTED + 48)
+#define PROJECTED_LOG (MAX_PROJECTED + 36)   // shear: 12 fewer for cyT_ and cyB_ (bss)
 extern projected_box_t projected_log[PROJECTED_LOG];
 extern uint24_t num_logged;
 #endif

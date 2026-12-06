@@ -26,7 +26,11 @@ uint8_t fog_dist = FOG_DIST;
 // shared with project.S, see engine.h (the cam_ scalars are defined in project.S)
 int24_t cam_bias_x, cam_bias_y, cam_bias_z;
 int24_t cam_far;
-int24_t rotX_[2 * GRID_LEN], rotZ_[2 * GRID_LEN], camY_[GRID_LEN];
+int24_t rotX_[2 * GRID_LEN], rotZ_[2 * GRID_LEN], camY_[3 * GRID_LEN];
+int8_t cam_shear = 0;
+#ifdef BENCH_SHEAR_CHECK
+uint8_t shear_wide = 0;
+#endif
 uint8_t cam_axis_corner[4];
 
 // cam_axis_corner per cardinal direction (yaw >> 22): the world corner (engine.h) of the near-left,
@@ -94,7 +98,7 @@ static int24_t halfTowardZero(int24_t v) {
 // above that, rounded. A division (~2k cycles), twice a frame
 static uint8_t groundRows(int24_t h, int24_t d) {
     const int24_t v = (h + (d << 9)) / (d << 10);
-    return (uint8_t)(v > VIEW_H - CENTRE_Y ? VIEW_H - CENTRE_Y : v);
+    return (uint8_t)(v > VIEW_H - cam_horizon ? VIEW_H - cam_horizon : v);
 }
 
 // radTab (engine.h) for render distance rd (1 .. GRID_RANGE), fog fd and level of detail lr (at
@@ -192,6 +196,38 @@ void setupCamera(void) {
     fillRotTable(rotZ_ + 1, 2, c, fz);    // ZC
     fillRotTable(camY_,     1, SUB, fy);  // no rotation in y, just the offset
 
+    // y-shearing: the horizon moves, the view above it spans (64 + shear) / 64 of its usual height
+    // and the view below (64 - shear) / 64. The culling compares y scaled by c = 64 SUB / that
+    // (rounded down: it keeps more) with the depth as before, so a box costs no multiply
+    int24_t sh = cam_shear;
+    if (sh > SHEAR_MAX) {
+        sh = SHEAR_MAX;
+    }
+    if (sh < -SHEAR_MAX) {
+        sh = -SHEAR_MAX;
+    }
+    static int24_t shear_at = 0, c_top = SUB, c_bottom = SUB;
+    if (sh != shear_at) {
+        shear_at = sh;
+        c_top = (64 * SUB) / (64 + sh);
+        c_bottom = (64 * SUB) / (64 - sh);
+        if (c_top > 255) {                  // fillRotTable: |k| < 256
+            c_top = 255;
+        }
+        if (c_bottom > 255) {
+            c_bottom = 255;
+        }
+    }
+    cam_horizon = CENTRE_Y + sh;
+    int24_t ct = c_top, cb = c_bottom;
+#ifdef BENCH_SHEAR_CHECK
+    if (shear_wide) {       // the widest culling the tables allow, both sides (bench.c compares)
+        ct = cb = SHEAR_C_MIN;
+    }
+#endif
+    fillRotTable(cyT_, 1, ct, fy);
+    fillRotTable(cyB_, 1, cb, fy);
+
     // a box's corner offsets from its (X-1, Z-1) corner: (c, s), (-s, c), (c - s, s + c). Their
     // least and greatest, unscaled, then everything x3
     const int24_t kxmin = MIN(0, c) + MIN(0, -s), kxmax = MAX(0, c) + MAX(0, -s);
@@ -246,13 +282,13 @@ void setupCamera(void) {
             h = 0;
         }
         const uint8_t nfar = groundRows(h, rd), nfog = groundRows(h, fd);
-        bg_rows[0] = CENTRE_Y + nfar;
+        bg_rows[0] = cam_horizon + nfar;
         bg_rows[1] = nfog - nfar;
-        bg_rows[2] = VIEW_H - CENTRE_Y - nfog;
+        bg_rows[2] = VIEW_H - cam_horizon - nfog;
     } else {
-        bg_rows[0] = CENTRE_Y;
+        bg_rows[0] = cam_horizon;
         bg_rows[1] = 0;
-        bg_rows[2] = VIEW_H - CENTRE_Y;
+        bg_rows[2] = VIEW_H - cam_horizon;
     }
 
     // culling constants, see engine.h. The horizontal view is |x| <= 1.25 z: 4 x against 5 z.
@@ -263,5 +299,5 @@ void setupCamera(void) {
     cam_zspan = far3 - 3 * NEAR_PLANE;
     cam_cxl   = -((kxmax3 << 2) + kzmax15);
     cam_cxr   = kzmax15 - (kxmin3 << 2);
-    cam_cyl   = -(3 * SUB + kzmax3);
+    cam_cyl   = -(ct + ct + ct + kzmax3);   // the box bottom: yt + SUB, scaled
 }
