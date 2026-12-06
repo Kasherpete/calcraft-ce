@@ -38,9 +38,9 @@ static uint8_t editKeys(void) {
 #define REPEAT        (CLOCKS_PER_SEC / 4)    // place / break again while held
 #define DENIED_TIME   (CLOCKS_PER_SEC / 3)    // the X after a refused edit
 #define AIM_DELAY     (CLOCKS_PER_SEC / 4)    // a tap pitches the view one logical row, then held
-                                              // it moves at 128 LCD rows a second (dt in 1/256
-                                              // rows: dt is 1/32768 s): the full range in 1 s
-#define AIM_TAP       (2 << 8)                // 1/256 LCD rows
+                                              // it moves at 256 LCD rows a second (dt in 1/256
+                                              // rows: dt is 1/32768 s): the full range in 0.7 s
+#define AIM_TAP       (2 << 10)                // 1/256 LCD rows
 #define NOT_FOUND     0xff
 
 static uint8_t  material = 0;
@@ -564,7 +564,7 @@ void editUpdate(uint24_t dt) {
         } else {
             aim_held += dt;
             if (aim_held > AIM_DELAY) {
-                move = dt;
+                move = dt << 1;
             }
         }
         if (aim_keys == KEY_AIM_UP) {

@@ -42,7 +42,7 @@ FAR_PLANE = RENDER_DIST * SUBUNITS
 # culling keeps y <= zmax (64 + s) / 64 (one side wider, the other narrower), as y c / SUB <= zmax
 # with c = floor(SUB 64 / (64 +- s)) from cyB_ / cyT_ (setupCamera). The least c, SHEAR_C_MIN,
 # bounds |y| <= zmax SUB / SHEAR_C_MIN
-SHEAR_MAX = 32
+SHEAR_MAX = 45
 SHEAR_C_MIN = SUBUNITS * 64 // (64 + SHEAR_MAX)
 
 

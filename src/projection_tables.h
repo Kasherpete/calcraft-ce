@@ -12,14 +12,14 @@
 #define TABLE_FAR_PLANE     3072
 #define TABLE_LOG_STEPS     128
 #define TABLE_FOCAL_LOG2    6
-#define LOG_TABLE_LEN       4758
+#define LOG_TABLE_LEN       5375
 #define EXP_TABLE_MIN       -1801
-#define EXP_TABLE_LEN       2348
+#define EXP_TABLE_LEN       2365
 #define SIN_TABLE_LEN       256
-#define SCREEN_COORD_MAX    1231
+#define SCREEN_COORD_MAX    1350
 #define RECIP_TABLE_LEN     256
-#define SHEAR_MAX           32
-#define SHEAR_C_MIN         85
+#define SHEAR_MAX           45
+#define SHEAR_C_MIN         75
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
