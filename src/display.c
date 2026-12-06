@@ -218,6 +218,7 @@ static void fillSideBars(void) {
 // displayLoading until the first frame. Palette entry 7 is pure white meanwhile.
 #define LOADING_BG    0x88      // brick red
 #define LOADING_FG    0x77      // white
+#define LOADING_RED   0x7c09    // gfx_palette entry 8 while loading: rgb(255, 0, 74)
 #define LOADING_WHITE 0xffff    // gfx_palette entry 7 while loading (1555: bit 15 is the low green bit)
 
 // the bar, in logical pixels (each 2x2 LCD pixels): a 1 px outline, a 1 px gap, then the fill
@@ -252,6 +253,7 @@ static void loadingRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint8_t colo
 static void loadingShow(void) {
     gfx_SetPalette(palette, sizeof palette, 0);    // daylight, whatever the time
     gfx_palette[LOADING_FG & 0x0f] = LOADING_WHITE;
+    gfx_palette[LOADING_BG & 0x0f] = LOADING_RED;
     memset((void *)BUFFER_1, LOADING_BG, BUFFER_2 - BUFFER_1);
     loadingRect(BAR_X, BAR_Y, BAR_W, BAR_H, LOADING_FG);
     loadingRect(BAR_X + 1, BAR_Y + 1, BAR_W - 2, BAR_H - 2, LOADING_BG);

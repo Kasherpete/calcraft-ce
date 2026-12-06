@@ -157,6 +157,7 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [x] Add shadows
 - [ ] Add animations for breaking blocks
 - [ ] Fix minor shadow glitches
+- [ ] Resize MAX_PROJECTED when turning (more FPS)
 
 ## Changelog
 

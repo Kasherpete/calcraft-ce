@@ -35,6 +35,8 @@ _Static_assert(AUTOSAVE_TICKS < 0x1000000 - CLOCKS_PER_SEC, "the autosave clock 
 #define NOTE_TICKS  (5 * CLOCKS_PER_SEC)            // how long a failed autosave's note shows
 #define MAX_DT  (CLOCKS_PER_SEC / 8)  // clamp the frame time so a stall does not teleport the player
 
+static uint8_t gc_wanted;       // the Running Slower notice chose Garbage Collect: main runs it after play
+
 static int play(void) {
 
     // the loading screen, first: the world's CRC check takes a while (~2 s for 36 KB)
@@ -52,13 +54,13 @@ static int play(void) {
     // ends graphx and reports it
     // the hottest routines run from flash if it can be done (before anything is opened); if not, a
     // notice says why
-    displayStatus("Preparing code");
+    displayStatus("Preparing...");
     const uint8_t fast = flashCodeInit();
     if (!windowAlloc()) {
         return 0;
     }
     titleLoadSettings();
-    displayStatus("Checking world");
+    displayStatus("Checking world...");
     const uint8_t start_err = worldStart();
     if (start_err != WORLD_OK) {
         titleNoWorld(world_count ? worldError(start_err) : NULL);   // world stays NULL
@@ -77,14 +79,14 @@ static int play(void) {
     uint24_t note_time = 0;
 
     hudInit();
-    displayStatus("Starting");
+    displayStatus("Starting...");
     displayInit();
 
     cameraInit();
     sceneInit();
     windowInit();
     if (world) {
-        displayStatus("Loading chunks");
+        displayStatus("Loading chunks...");
         setupCamera();
         windowFollow();
     }
@@ -122,6 +124,10 @@ static int play(void) {
 
         if (title || paused) {
             const uint8_t choice = titleUpdate(dt);
+            if (choice == TITLE_GC) {
+                gc_wanted = 1;
+                break;
+            }
             if (choice == TITLE_QUIT) {
                 break;
             }
@@ -300,20 +306,29 @@ static int afterGc(void *data, int retval) {
     return play();
 }
 
+// runs the collection, then the game from afterGc; returns only if it could not run it
+static void runGc(void) {
+    static const uint8_t prgm[] = {0xBB, 0xCE};     // the GarbageCollect token
+    const uint8_t h = ti_OpenVar(GC_PRGM, "w", OS_TYPE_PRGM);
+    if (h) {
+        const uint8_t ok = ti_Write(prgm, sizeof prgm, 1, h) == 1;
+        ti_Close(h);
+        if (ok) {
+            os_RunPrgm(GC_PRGM, NULL, 0, afterGc);
+        }
+        ti_DeleteVar(GC_PRGM, OS_TYPE_PRGM);
+    }
+}
+
 int main(void) {
     if (!worldArchiveRoom()) {
-        static const uint8_t prgm[] = {0xBB, 0xCE};     // the GarbageCollect token
-        const uint8_t h = ti_OpenVar(GC_PRGM, "w", OS_TYPE_PRGM);
-        if (h) {
-            const uint8_t ok = ti_Write(prgm, sizeof prgm, 1, h) == 1;
-            ti_Close(h);
-            if (ok) {
-                os_RunPrgm(GC_PRGM, NULL, 0, afterGc);  // returns only if it could not run it
-            }
-            ti_DeleteVar(GC_PRGM, OS_TYPE_PRGM);
-        }
+        runGc();
     }
-    return play();
+    const int r = play();
+    if (gc_wanted) {
+        runGc();
+    }
+    return r;
 }
 
 #pragma clang attribute pop

@@ -24,6 +24,7 @@
 #define TITLE_QUIT  2           // quit without saving
 #define TITLE_RESUME     3      // pause menu: back to the game
 #define TITLE_SAVE_QUIT  4      // pause menu: save the position, then quit
+#define TITLE_GC         6      // the Running Slower notice: quit, garbage collect, restart
 #define TITLE_START      5      // the low memory notice: play the world opened for TITLE_PLAY
 
 // reads the keys and turns the camera for dt clock ticks: TITLE_STAY, TITLE_PLAY or TITLE_QUIT

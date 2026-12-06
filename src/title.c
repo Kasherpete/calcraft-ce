@@ -556,6 +556,14 @@ uint8_t titleUpdate(uint24_t dt) {
         return TITLE_STAY;
     }
     if (screen == SCREEN_FAST) {
+        if ((pressed & KEY_UP) && selected > 0) {
+            selected--;
+        } else if ((pressed & KEY_DOWN) && selected < 1) {
+            selected++;
+        }
+        if ((released & KEY_CHOOSE) && selected) {
+            return TITLE_GC;
+        }
         if ((released & KEY_CHOOSE) || (pressed & KEY_BACK)) {
             openScreen(fast_back, 0);
         }
@@ -1051,11 +1059,11 @@ static void drawFast(void) {
     drawHeading("Running Slower");
     const char *lines[5] = {NULL};
     if (fast_kind == FAST_NO_CACHE) {
-        lines[0] = "calcraft works best on a";
-        lines[1] = "calculator revision with a";
-        lines[2] = "flash cache. this one has";
-        lines[3] = "none, so the game runs on the";
-        lines[4] = "slower code, but it works.";
+        lines[0] = "calcraft works best with";
+        lines[1] = "the revision M version of";
+        lines[2] = "the TI84 Plus CE. This is";
+        lines[3] = "an older hardware revision,";
+        lines[4] = "so the game will run slower.";
     } else {
         lines[0] = fast_kind == FAST_NO_ROOM ? "not enough archive memory" : "the fast code could not";
         lines[1] = fast_kind == FAST_NO_ROOM ? "for the fast code, so" : "be stored, so";
@@ -1066,7 +1074,8 @@ static void drawFast(void) {
     for (uint8_t i = 0; i < 5; i++) {
         pico8Centred(lines[i], FAST_Y + i * LINE_DY, i < 3 ? TEXT_COLOUR : SPLASH_COLOUR);
     }
-    drawButton(BUTTON_X, CONTINUE_Y, BUTTON_W, "Continue", SELECTED_COLOUR);
+    drawButton(BUTTON_X, CONTINUE_Y, BUTTON_W, "Continue", buttonColour(selected == 0));
+    drawButton(BUTTON_X, CONTINUE_Y + 16, BUTTON_W+10, "Garbage Collect", buttonColour(selected == 1));
 }
 
 // no world: where to get one (PICO-8 text, lowercase shows as capitals)
