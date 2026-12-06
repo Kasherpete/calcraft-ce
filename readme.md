@@ -3,8 +3,7 @@
 A fast Minecraft-style voxel game for the **TI-84 Plus CE**!
 
 
-![Walking through the test world](docs/screen43254.png)
-![The random boxes world](docs/screen3258943285.png)
+![Walking through the test world](docs/play.png)
 
 ## How to Install
 
@@ -28,7 +27,7 @@ Calcraft comes with most of the basic features you'd expect, such as:
 - Placing/breaking blocks
 - Looking up/down using the Y-shear technique
 
-The render distance is also set to 24 by default, and it's typically able to hold 25 FPS (though it can drop to 15 in some intensive views).
+The render distance is also set to 24 by default, and it's typically able to hold 25 FPS (though it can drop to 15 in views with over 300 blocks).
 
 ### Day/night cycle
 
@@ -41,6 +40,27 @@ Day lasts about 9 minutes, and night lasts roughly 5. The sky's color pallete is
 Torches help light up about a 6 block radius from the center, and per-block lighting values are computed every time a torch is placed or destroyed. Torches can also be placed against blocks!
 
 ![lighiting](docs/fdgslkdfjgsdgf.png)
+
+## Worlds
+
+![World list](docs/selectworld.png)
+
+**Play** lists the worlds on your calculator (up to 16). You can also make a **New** empty world or
+**Rename** one.
+
+## Saving and settings
+
+![Pause menu](docs/pause.png)
+![Settings](docs/settings.png)
+
+Saving needs free RAM and storage. The game tells you if there isn't enough.
+
+- **Autosave** (on by default) saves every 5 minutes.
+- **Render distance** (8-24) and **fog** trade view quality for speed.
+- **FPS info** shows a performance
+  readout.
+- **Hide aim** hides the crosshair after a certain amount of time
+- **Shadows** toggles the shadows. (crazy ikr?)
 
 ## Controls
 
@@ -59,43 +79,6 @@ Torches help light up about a 6 block radius from the center, and per-block ligh
 
 You can also check the controls in-game, under **Settings > How to Play**.
 
-
-## Worlds
-
-![World list](docs/worlds.png)
-
-**Play** lists the worlds on your calculator (up to 16). You can also make a **New** empty world or
-**Rename** one.
-
-## Saving and settings
-
-![Pause menu](docs/pause.png)
-![Settings](docs/settings.png)
-
-- **Save & Quit** keeps your changes and your position. **Quit Without Saving** discards changes
-  since the last save, without asking.
-- **Autosave** (on by default) saves every 5 minutes.
-- Saving needs free RAM and storage. The game tells you if there isn't enough.
-- **Render distance** (8-24) and **fog** trade view for speed. **FPS info** shows a performance
-  readout.
-
----
-
-The rest of this page is for developers. [CLAUDE.md](CLAUDE.md) has the full technical description.
-
-## How it works
-
-A real-time voxel renderer in C and eZ80 assembly, for a 48 MHz CPU with no FPU and no hardware
-divide.
-
-- **Display:** 160 x 120 logical pixels in 16 colours (4bpp mode), double buffered.
-- **World:** 8 x 8 chunk columns in an AppVar; the 7 x 7 around the player are kept in RAM.
-- **Projection** (`src/project.S`): culling, then perspective from log/exp tables.
-- **Rasterizer** (`src/fill.S`): front to back with per-row coverage, so hidden pixels are never
-  written.
-- **Extras:** distance fog, level of detail, merged wall faces, near-plane clipping, and the LCD's
-  hardware cursor as the crosshair.
-
 ## Building
 
 You need the [CE C toolchain](https://ce-programming.github.io/toolchain/) (CEdev v15) with
@@ -104,9 +87,9 @@ You need the [CE C toolchain](https://ce-programming.github.io/toolchain/) (CEde
 `CEdev/bin`), and Python 3.
 
 ```sh
-make          # bin/CALCRAFT.8xp and the worlds (WORLD, TUTORIAL, ISLANDS, PLAINS .8xv)
-make debug    # -O0 with dbg_printf
-make emu      # draws the crosshair in software, for CEmu 2.0 (no hardware cursor)
+make        # standard
+make debug  # adds -O0 and dbg_printf()
+make emu    # implements software cursor for CEmu v2.0
 ```
 
 Custom worlds: `utils/make_world.py` (its docstring documents the options and file format).
@@ -114,17 +97,6 @@ Custom worlds: `utils/make_world.py` (its docstring documents the options and fi
 For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.json` to
 `CEdev/bin/ez80-clang` and the include path to `CEdev/include`.
 
-## Testing
-
-These run in [CEmu](https://ce-programming.github.io/CEmu/) and need a ROM image, `clibs.8xg` and
-`arTIfiCE_v2.1.8xp` (paths at the top of `utils/run_cemu.sh`).
-
-```sh
-utils/run_cemu.sh                                  # run the build, screenshots in /tmp/cemu_run
-utils/bench/run_bench.sh /tmp/b -DBENCH_VIEWS=100  # cycle counts per phase
-utils/bench/run_bench.sh /tmp/b -DFILL_REFERENCE   # compare frames with the C rasterizer
-utils/test/run_collide_test.sh /tmp/c              # scripted collision test
-```
 
 ## TODO
 
@@ -163,12 +135,12 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [x] Fix minor shadow glitches
 - [x] Resize MAX_PROJECTED when turning (more FPS)
 - [x] Add torch instead of lamp
+- [x] Trim PICO-8 capital letters
+- [x] Fix characters cut off in load world menu
 - [ ] Add entities and items
 - [ ] add weather
 - [ ] Add animations for breaking blocks
 - [ ] Add game modes with inventory
-- [ ] Trim PICO-8 capital letters
-- [ ] Characters cut off in load world menu
 - [ ] Insert filler frames while turning
 
 ## Changelog
