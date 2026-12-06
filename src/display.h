@@ -1,14 +1,14 @@
 // The LCD: 4bpp half-resolution mode, the VRAM frames and double buffering.
 //
-// The LCD runs in 4bpp mode, but graphx draws as if it were 8bpp 320x240. One graphx row (320
-// bytes) is then two LCD rows of 160 bytes, each byte two horizontal pixels: graphx sees a logical
-// 160x120 screen whose pixels are 2x2 LCD pixels once each drawn row is copied to the row below it
-// (deinterlaceFrame in fill.h, every frame). Colours are doubled nibbles (0x33 = palette entry 3
-// twice).
+// The LCD runs in 4bpp mode, but everything draws as if it were 8bpp 320x240 (the layout graphx
+// used). One such row (320 bytes) is then two LCD rows of 160 bytes, each byte two horizontal
+// pixels: a logical 160x120 screen whose pixels are 2x2 LCD pixels once each drawn row is copied to
+// the row below it (deinterlaceFrame in fill.h, every frame). Colours are doubled nibbles (0x33 =
+// palette entry 3 twice).
 //
-// VRAM (0xD40000 .. 0xD657FF) holds four 38,400-byte frames. Never use graphx's buffer helpers
-// (gfx_SetDrawBuffer, gfx_SwapDraw, gfx_Blit*, gfx_FillScreen, gfx_ZeroScreen): they assume
-// 76,800-byte 8bpp buffers and would overwrite two frames or the span list.
+// VRAM (0xD40000 .. 0xD657FF) holds four 38,400-byte frames. graphx and fontlibc are not used
+// (draw.h: LibLoad would keep ~12.6 KB of them in RAM); graphx.h only gives gfx_palette and
+// gfx_sprite_t. Calling any graphx routine links the library again.
 #ifndef DISPLAY_H
 #define DISPLAY_H
 
@@ -16,7 +16,7 @@
 #include <graphx.h>
 #include <sys/lcd.h>
 
-// the logical screen (graphx defines these as 320x240)
+// the logical screen (graphx.h defines these as 320x240)
 #undef GFX_LCD_WIDTH
 #undef GFX_LCD_HEIGHT
 #define GFX_LCD_WIDTH    160
@@ -37,10 +37,10 @@
 #define DBL_BUF2  0xD5C200    // chunk slots (chunks.c), and in the bench fill_ref.c's lists
 #define DBL_BUF2_END 0xD65800 // the end of VRAM
 
-#define draw_buffer_ctrl    lcd_LpBase   // where graphx draws
+#define draw_buffer_ctrl    lcd_LpBase   // where draw.c, fill.S and the HUD draw
 #define screen_buffer_ctrl  lcd_UpBase   // what the LCD scans out
 
-// graphx, the palette, 4bpp mode, and the loading screen in BUFFER_1: white (palette entry 7
+// the palette, 4bpp mode, and the loading screen in BUFFER_1: white (palette entry 7
 // pure white until displayLoadingEnd), an empty progress bar in the middle. First thing in main;
 // errors before displayInit go through displayError. With a viewport narrower than the screen,
 // BUFFER_1 would keep white side bars
@@ -68,7 +68,11 @@ void displayLoadingEnd(void);
 // BUFFER_2 becomes the draw buffer (displayLoading first if it has not run)
 void displayInit(void);
 
-// ends graphx if it is running, prints line1 (and line2 unless NULL) on the home screen and waits
+// the LCD back to the OS's 16 bpp mode, on white (what gfx_End did): at exit, before the OS
+// writes to the screen
+void displayEnd(void);
+
+// displayEnd if the game has the LCD, prints line1 (and line2 unless NULL) on the home screen and waits
 // for a key
 void displayError(const char *line1, const char *line2);
 
@@ -110,5 +114,7 @@ void deInterlaceFullBuffer(uint24_t buffer);
 void deinterlaceRows(uint8_t *row0, uint24_t width);
 // deinterlace.S: sprites with transparent pixels over a frame, from a list hotbarDraw (hud.c) builds
 void overlayDraw(uint8_t *dst, const uint8_t *ops);
+// deinterlace.S: a glyph of draw.c (draw.c has the details)
+void glyphBits(uint8_t *dst, const uint8_t *bits, uint8_t h, uint8_t colour);
 
 #endif

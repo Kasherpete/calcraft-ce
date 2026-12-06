@@ -18,6 +18,7 @@
 #include "colours.h"
 #include "crosshair.h"
 #include "display.h"
+#include "draw.h"
 #include "edit.h"
 #include "fill.h"
 #include "flashcode.h"
@@ -51,7 +52,7 @@ static int play(void) {
 
     // the chunk memory (bss and VRAM; the bench adds a scratch AppVar, created before the world is
     // opened, as creating a variable may move it), then the world file. On an error displayError
-    // ends graphx and reports it
+    // gives the LCD back and reports it
     // the hottest routines run from flash if it can be done (before anything is opened); if not, a
     // notice says why
     displayStatus("Preparing...");
@@ -246,8 +247,7 @@ static int play(void) {
         // copy the drawn rows to the rows below (all of them under the menu text), and show the frame
         if (!world) {
             // no world (only on the title): black, the even rows, then copied down
-            gfx_SetColor(0x00);
-            gfx_FillRectangle(0, 0, GFX_LCD_WIDTH, GFX_LCD_HEIGHT);
+            drawFill(0, 0, GFX_LCD_WIDTH, GFX_LCD_HEIGHT, 0x00);
             titleDraw();
             deinterlaceRows((uint8_t *)draw_buffer_ctrl, GFX_LCD_WIDTH);
         } else if (menu) {
@@ -285,10 +285,10 @@ static int play(void) {
     // bench's, or an older version's) goes first
     kb_SetMode(kb_mode);
     if (save) {
-        worldMerge();           // before gfx_End: it builds the file in VRAM
+        worldMerge();           // before displayEnd: it builds the file in VRAM
     }
     crosshairEnd();
-    gfx_End();
+    displayEnd();
     windowFree();
     if (!worldClose(save) && save) {
         // not enough free RAM to move the archived world to RAM (worldCanSave)

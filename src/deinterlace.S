@@ -77,3 +77,35 @@ _overlayDraw:
 	ld	(de), a
 	inc	de
 	jr	1b
+
+; void glyphBits(uint8_t *dst, const uint8_t *bits, uint8_t h, uint8_t colour)
+; The set bits (MSB left) of h row bytes (h at least 1) as colour bytes from dst on, rows 320 bytes
+; apart: a glyph of draw.c, on the screen, scale 1. About 8 cycles a column up to the last set bit
+	.section	.text._glyphBits,"ax",@progbits
+	.global	_glyphBits
+_glyphBits:
+	ld	iy, 0
+	add	iy, sp
+	ld	hl, (iy + 3)
+	ld	b, (iy + 9)
+	ld	c, (iy + 12)
+	ld	iy, (iy + 6)
+	ld	de, 320
+.Lg_row:
+	push	hl
+	ld	a, (iy)
+	inc	iy
+	or	a, a
+	jr	z, .Lg_next
+.Lg_bit:
+	add	a, a			; carry: this column is set, zero: no more set
+	jr	nc, .Lg_skip
+	ld	(hl), c
+.Lg_skip:
+	inc	hl			; keeps the flags
+	jr	nz, .Lg_bit
+.Lg_next:
+	pop	hl
+	add	hl, de
+	djnz	.Lg_row
+	ret

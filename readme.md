@@ -20,6 +20,20 @@ A fast Minecraft-style voxel game for the **TI-84 Plus CE**!
 If the calculator asks to garbage collect when the game starts, choose Yes: it makes room for
 autosave. If you're having trouble installing everything, there's a more detailed guide on [my website](https://kasher.dev/calcraft).
 
+## Features
+
+### Day/night cycle
+
+Day lasts about 9 minutes, and night lasts roughly 5. The sky's color pallete is also dynamically adjusted along with each block's shading, so you can see the transition between dusk/night/dawn.
+
+![](docs/5xafdasdf.png)
+
+### Lighting
+
+Torches help light up about a 6 block radius from the center, and per-block lighting values are computed every time a torch is placed or destroyed. Torches can also be placed against blocks!
+
+![lighiting](docs/fdgslkdfjgsdgf.png)
+
 ## Controls
 
 | Key | Action |

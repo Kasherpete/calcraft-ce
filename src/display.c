@@ -4,6 +4,7 @@
 #include <ti/getcsc.h>
 
 #include "display.h"
+#include "draw.h"
 #include "colours.h"
 #include "engine.h"
 #include "fill.h"
@@ -17,6 +18,7 @@ _Static_assert(GFX_LCD_HEIGHT == VIEW_H && GFX_WIDTH_HALF == CENTRE_X && GFX_HEI
 _Static_assert(TABLE_VIEW_HALF_WIDTH * 2 == VIEWPORT_LENGTH, "gen_tables.py culls for a different viewport width");
 
 #define LCD_CONTROL_4BPP  0x13925
+#define LCD_CONTROL_OS    0x92D     // the OS's 16 bpp mode
 
 // PL111 "next base update" interrupt flag: set when the LCD loads lcd_UpBase at the start of a
 // frame. swapBuffer clears it, so once it is set again the new frame is on screen and the old one
@@ -204,12 +206,11 @@ void deInterlaceFullBuffer(uint24_t buffer) {
 }
 
 
-// the bars beside the viewport, in the current colour. None while the viewport is full width: a
-// 0 wide _NoClip fill at x = 160 would not be safe
+// the bars beside the viewport. None while the viewport is full width
 static void fillSideBars(void) {
 #if SCREEN_OFFSET > 0
-    gfx_FillRectangle_NoClip(0, 0, SCREEN_OFFSET, GFX_LCD_HEIGHT);
-    gfx_FillRectangle_NoClip(SCREEN_OFFSET + VIEWPORT_LENGTH, 0, SCREEN_OFFSET, GFX_LCD_HEIGHT);
+    drawFill(0, 0, SCREEN_OFFSET, GFX_LCD_HEIGHT, SKY_COLOUR);
+    drawFill(SCREEN_OFFSET + VIEWPORT_LENGTH, 0, SCREEN_OFFSET, GFX_LCD_HEIGHT, SKY_COLOUR);
 #endif
 }
 
@@ -234,7 +235,7 @@ _Static_assert(BAR_FILL_W * LOADING_FULL / 256 == 3 * LOADING_FULL / 8, "display
 _Static_assert(BAR_X >= 0 && BAR_X + BAR_W <= GFX_LCD_WIDTH && BAR_Y >= 0 && BAR_Y + BAR_H <= GFX_LCD_HEIGHT,
                "the bar must lie on the screen");
 
-static uint8_t started = 0;     // graphx is running (displayLoading), so errors must end it first
+static uint8_t started = 0;     // the LCD is ours (displayLoading), so errors must give it back first
 static uint8_t loading = 0;     // the loading screen is up (BUFFER_1 shown, the white palette)
 static uint8_t bar_px = 0;      // fill drawn so far, in pixels
 
@@ -251,7 +252,7 @@ static void loadingRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint8_t colo
 
 // the loading screen into BUFFER_1, shown, with palette entry 7 white
 static void loadingShow(void) {
-    gfx_SetPalette(palette, sizeof palette, 0);    // daylight, whatever the time
+    memcpy(gfx_palette, palette, sizeof palette);    // daylight, whatever the time
     gfx_palette[LOADING_FG & 0x0f] = LOADING_WHITE;
     gfx_palette[LOADING_BG & 0x0f] = LOADING_RED;
     memset((void *)BUFFER_1, LOADING_BG, BUFFER_2 - BUFFER_1);
@@ -264,10 +265,6 @@ static void loadingShow(void) {
 
 
 void displayLoading(void) {
-    gfx_Begin();
-    gfx_SetPalette(palette, sizeof palette, 0);
-    gfx_SetClipRegion(SCREEN_OFFSET, 0, SCREEN_OFFSET + VIEWPORT_LENGTH, GFX_LCD_HEIGHT);
-
     // the background and the empty bar, then shown
     loadingShow();
     setDrawBuffer(BUFFER_1);
@@ -300,7 +297,7 @@ void displayProgress(uint24_t done) {
 }
 
 
-// what is happening, centred under the bar (default graphx font, 8 px: at most 20 characters)
+// what is happening, centred under the bar (graphx's default font, 8 px: at most 20 characters)
 void displayStatus(const char *text) {
     if (!loading) {
         return;
@@ -309,11 +306,8 @@ void displayStatus(const char *text) {
     loadingRect(0, y, GFX_LCD_WIDTH, 8, LOADING_BG);
     const uint24_t draw = draw_buffer_ctrl;
     setDrawBuffer(BUFFER_1);
-    gfx_SetTextFGColor(LOADING_FG);
-    gfx_SetTextBGColor(LOADING_BG);
-    gfx_SetTextTransparentColor(LOADING_BG);
-    gfx_PrintStringXY(text, (GFX_LCD_WIDTH - gfx_GetStringWidth(text)) / 2, y);
-    // graphx wrote the even LCD rows only: copy them to the odd ones
+    drawText(&default_font, text, (GFX_LCD_WIDTH - textWidth(&default_font, text, 1)) / 2, y, 1, LOADING_FG);
+    // the even LCD rows only: copied to the odd ones
     uint8_t *row = (uint8_t *)BUFFER_1 + (uint24_t)y * (2 * GFX_LCD_WIDTH);
     for (uint8_t i = 0; i < 8; i++, row += 2 * GFX_LCD_WIDTH) {
         memcpy(row + GFX_LCD_WIDTH, row, GFX_LCD_WIDTH);
@@ -329,7 +323,7 @@ void displayLoadingEnd(void) {
     // once the LCD has taken the first frame's base (swapBuffer), at the start of a refresh: the
     // whole refresh then has the game palette, and the loading screen never shows it
     waitForBufferScan();
-    gfx_SetPalette(palette, sizeof palette, 0);
+    memcpy(gfx_palette, palette, sizeof palette);
     loading = 0;
     content8 = shown8;  // the loading time is not caught up
 }
@@ -354,8 +348,7 @@ void displayInit(void) {
 
 void displayError(const char *line1, const char *line2) {
     if (started) {
-        gfx_End();
-        started = loading = 0;
+        displayEnd();
     }
     os_ClrHome();
     os_PutStrFull(line1);
@@ -365,6 +358,16 @@ void displayError(const char *line1, const char *line2) {
     }
     while (!os_GetCSC()) {
     }
+}
+
+void displayEnd(void) {
+    // white, so nothing of the game shows before the OS redraws: the palette first, or the fill
+    // shows in the game's colours while the LCD is still in 4 bpp mode
+    memset(gfx_palette, 0xff, 32);
+    memset(lcd_Ram, 0xff, LCD_SIZE);
+    lcd_UpBase = lcd_LpBase = BUFFER_1;
+    lcd_Control = LCD_CONTROL_OS;
+    started = loading = 0;
 }
 
 #pragma clang attribute pop

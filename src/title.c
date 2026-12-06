@@ -7,6 +7,7 @@
 
 #include "camera.h"
 #include "display.h"
+#include "draw.h"
 #include "edit.h"
 #include "hud.h"
 #include "pico8_font.h"
@@ -664,26 +665,23 @@ uint8_t titleUpdate(uint24_t dt) {
     return TITLE_STAY;
 }
 
-// shadowed text, 1 px right and down (legacy Minecraft style); all inside 160 x 120 (unclipped)
+static const font8_t legacy = {legacy_font, legacy_spacing};
+
+// shadowed text in the legacy font, 1 px right and down (legacy Minecraft style)
 static void printShadowed(const char *s, int x, int y, uint8_t colour) {
-    gfx_SetTextFGColor(SHADOW_COLOUR);
-    gfx_PrintStringXY(s, x + 1, y + 1);
-    gfx_SetTextFGColor(colour);
-    gfx_PrintStringXY(s, x, y);
+    drawText(&legacy, s, x + 1, y + 1, 1, SHADOW_COLOUR);
+    drawText(&legacy, s, x, y, 1, colour);
 }
 
-// PICO-8 text (fontlib) on a box 1 px wider each way (the advance leaves the right column), so it
+// PICO-8 text on a box 1 px wider each way (the advance leaves the right column), so it
 // reads over the world; LINE_DY apart, lines' boxes join
 static void pico8Boxed(const char *s, uint24_t x, uint8_t y, uint8_t colour) {
-    gfx_SetColor(TEXT_BG_COLOUR);
-    gfx_FillRectangle(x, y - 1, fontlib_GetStringWidth(s) + 1, PICO8_HEIGHT + 2);
-    fontlib_SetForegroundColor(colour);
-    fontlib_SetCursorPosition(x, y);
-    fontlib_DrawString(s);
+    drawFill(x, y - 1, pico8Width(s) + 1, PICO8_HEIGHT + 2, TEXT_BG_COLOUR);
+    pico8Draw(s, x, y, colour);
 }
 
-static int centredX(const char *s) {
-    return GFX_WIDTH_HALF - (int)gfx_GetStringWidth(s) / 2;
+static int centredX(const font8_t *f, const char *s, uint8_t scale) {
+    return GFX_WIDTH_HALF - (int)textWidth(f, s, scale) / 2;
 }
 
 // a pixel of the splash; (u, v) in the unsheared band, so u < SPLASH_W and v < SPLASH_BAND
@@ -762,11 +760,9 @@ static void splashRender(void) {
 // a button with its label centred in it (fitted: see fitLabel); colour BUTTON_COLOUR,
 // SELECTED_COLOUR or MARKED_COLOUR
 static void drawButton(int x, int y, int w, const char *label, uint8_t colour) {
-    gfx_SetColor(SHADOW_COLOUR);
-    gfx_Rectangle(x, y, w, BUTTON_H);
-    gfx_SetColor(colour);
-    gfx_FillRectangle(x + 1, y + 1, w - 2, BUTTON_H - 2);
-    printShadowed(label, x + w / 2 - (int)gfx_GetStringWidth(label) / 2, y + 3, TEXT_COLOUR);
+    drawFrame(x, y, w, BUTTON_H, SHADOW_COLOUR);
+    drawFill(x + 1, y + 1, w - 2, BUTTON_H - 2, colour);
+    printShadowed(label, x + w / 2 - (int)textWidth(&legacy, label, 1) / 2, y + 3, TEXT_COLOUR);
 }
 
 static uint8_t buttonColour(uint8_t sel) {
@@ -775,7 +771,7 @@ static uint8_t buttonColour(uint8_t sel) {
 
 // src (any bytes: a world name from a file) into dst for the legacy font: characters it lacks
 // become '?', and it is cut to at most max_w pixels and LABEL_MAX - 1 characters, so centred it
-// lies on the screen (the text is drawn unclipped)
+// lies on the screen
 static void fitLabel(char *dst, const char *src, uint8_t max_w) {
     uint8_t w = 0, n = 0;
     while (*src && n < LABEL_MAX - 1) {
@@ -810,7 +806,7 @@ static void pico8Text(char *dst, const char *src) {
 }
 
 static void pico8Centred(const char *s, uint8_t y, uint8_t colour) {
-    pico8Boxed(s, GFX_WIDTH_HALF - fontlib_GetStringWidth(s) / 2, y, colour);
+    pico8Boxed(s, GFX_WIDTH_HALF - pico8Width(s) / 2, y, colour);
 }
 
 // v (< 10000) in decimal at p, NUL terminated; returns the end
@@ -848,7 +844,7 @@ static char *putStr(char *p, const char *s) {
 }
 
 static void drawHeading(const char *s) {
-    printShadowed(s, centredX(s), MENU_HEAD_Y, HEADER_COLOUR);
+    printShadowed(s, centredX(&legacy, s, 1), MENU_HEAD_Y, HEADER_COLOUR);
 }
 
 // list_top moved so that row sel is among the rows shown
@@ -961,7 +957,7 @@ static void drawWorlds(void) {
         p = putUInt(text, list_sel + 1);
         p = putStr(p, "/");
         putUInt(p, world_count);
-        pico8Boxed(text, LIST_X + LIST_W - fontlib_GetStringWidth(text), INFO_Y, TEXT_COLOUR);
+        pico8Boxed(text, LIST_X + LIST_W - pico8Width(text), INFO_Y, TEXT_COLOUR);
 
         if (!list_error) {
             if (e->last_played.year == 0) {
@@ -1015,7 +1011,7 @@ static void drawName(void) {
 #define PAUSE_NOTE_Y  111       // under the buttons
 
 static void drawPause(void) {
-    printShadowed("Game Paused", centredX("Game Paused"), PAUSE_HEAD_Y, HEADER_COLOUR);
+    printShadowed("Game Paused", centredX(&legacy, "Game Paused", 1), PAUSE_HEAD_Y, HEADER_COLOUR);
     for (uint8_t i = 0; i < PAUSE_BUTTONS; i++) {
         drawButton(PAUSE_X, PAUSE_Y0 + i * PAUSE_DY, PAUSE_W, pause_labels[i],
                    buttonColour(i == selected));
@@ -1101,68 +1097,36 @@ static void drawMain(void) {
     if (!splash_ready) {
         splashRender();
     }
-    // the default font for the title, PICO-8 (fontlib) for the edition box and corners, the
-    // legacy font for the buttons
-    gfx_SetFontData(NULL);
-    gfx_SetFontSpacing(NULL);
-    gfx_SetTextScale(2, 2);
-    gfx_SetTextFGColor(SHADOW_COLOUR);
-    gfx_PrintStringXY("CALCRAFT", centredX("CALCRAFT"), TITLE_Y + 2);
-    gfx_PrintStringXY("CALCRAFT", centredX("CALCRAFT") -1, TITLE_Y + 2);
-    gfx_SetTextFGColor(TITLE_COLOUR);
-    gfx_PrintStringXY("CALCRAFT", centredX("CALCRAFT"), TITLE_Y);
+    // graphx's default font for the title, PICO-8 for the edition box and corners, the legacy
+    // font for the buttons
+    const int tx = centredX(&default_font, "CALCRAFT", 2);
+    drawText(&default_font, "CALCRAFT", tx, TITLE_Y + 2, 2, SHADOW_COLOUR);
+    drawText(&default_font, "CALCRAFT", tx - 1, TITLE_Y + 2, 2, SHADOW_COLOUR);
+    drawText(&default_font, "CALCRAFT", tx, TITLE_Y, 2, TITLE_COLOUR);
 
-    gfx_SetTextScale(1, 1);
-    const uint24_t ew = fontlib_GetStringWidth(EDITION_TEXT) + 5;   // the advance leaves 1 px right
+    const uint24_t ew = pico8Width(EDITION_TEXT) + 5;   // the advance leaves 1 px right
     const uint24_t ex = GFX_WIDTH_HALF - ew / 2;
-    gfx_SetColor(SHADOW_COLOUR);
-    gfx_Rectangle(ex, EDITION_Y, ew, EDITION_H);
-    gfx_SetColor(EDITION_COLOUR);
-    gfx_FillRectangle(ex + 1, EDITION_Y + 1, ew - 2, EDITION_H - 2);
+    drawFrame(ex, EDITION_Y, ew, EDITION_H, SHADOW_COLOUR);
+    drawFill(ex + 1, EDITION_Y + 1, ew - 2, EDITION_H - 2, EDITION_COLOUR);
     // the edition box is its own background: shadowed text
-    fontlib_SetForegroundColor(SHADOW_COLOUR);
-    fontlib_SetCursorPosition(ex + 4, EDITION_Y + 4);
-    fontlib_DrawString(EDITION_TEXT);
-    fontlib_SetForegroundColor(TEXT_COLOUR);
-    fontlib_SetCursorPosition(ex + 3, EDITION_Y + 3);
-    fontlib_DrawString(EDITION_TEXT);
-    
-    fontlib_SetForegroundColor(SHADOW_COLOUR);
-    fontlib_SetCursorPosition(CORNER_X, CORNER_Y);
-    fontlib_DrawString(SITE_TEXT);
-    // pico8Shadowed(VERSION_TEXT, GFX_LCD_WIDTH - CORNER_X - 1 - fontlib_GetStringWidth(VERSION_TEXT), CORNER_Y,
-    //               TEXT_COLOUR);
+    pico8Draw(EDITION_TEXT, ex + 4, EDITION_Y + 4, SHADOW_COLOUR);
+    pico8Draw(EDITION_TEXT, ex + 3, EDITION_Y + 3, TEXT_COLOUR);
 
-    fontlib_SetForegroundColor(SHADOW_COLOUR);
-    fontlib_SetCursorPosition(GFX_LCD_WIDTH - CORNER_X - 1 - fontlib_GetStringWidth(VERSION_TEXT), CORNER_Y);
-    fontlib_DrawString(VERSION_TEXT);
+    pico8Draw(SITE_TEXT, CORNER_X, CORNER_Y, SHADOW_COLOUR);
+    pico8Draw(VERSION_TEXT, GFX_LCD_WIDTH - CORNER_X - 1 - pico8Width(VERSION_TEXT), CORNER_Y, SHADOW_COLOUR);
 
-    gfx_SetTransparentColor(NO_TEXT_BG);
-    gfx_TransparentSprite(splash, SPLASH_CX - splash->width / 2, SPLASH_CY - splash->height / 2);
+    drawSprite(splash, SPLASH_CX - splash->width / 2, SPLASH_CY - splash->height / 2, NO_TEXT_BG);
 
-    gfx_SetFontData(legacy_font);
-    gfx_SetFontSpacing(legacy_spacing);
     for (uint8_t i = 0; i < BUTTONS; i++) {
         drawButton(BUTTON_X, BUTTON_Y0 + i * BUTTON_DY, BUTTON_W, labels[i], buttonColour(i == selected));
     }
 }
 
 void titleDraw(void) {
-    // unclipped text (graphx clipped text ignores the scale): fixed strings, or fitted (fitLabel),
-    // all inside 160 x 120
-    gfx_SetTextBGColor(NO_TEXT_BG);
-    gfx_SetTextTransparentColor(NO_TEXT_BG);
-    fontlib_SetFont(PICO8_FONT, 0);
-    fontlib_SetWindow(0, 0, GFX_LCD_WIDTH, GFX_LCD_HEIGHT);
-    fontlib_SetTransparency(true);
-
     if (screen == SCREEN_MAIN && !paused) {
         drawMain();
         return;
     }
-    gfx_SetTextScale(1, 1);
-    gfx_SetFontData(legacy_font);
-    gfx_SetFontSpacing(legacy_spacing);
     if (screen == SCREEN_MAIN) {
         drawPause();
     } else if (screen == SCREEN_FAST) {

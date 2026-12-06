@@ -53,7 +53,7 @@ void titlePause(uint8_t can_save);
 extern uint8_t autosave_on;
 // the settings (render distance, fog, FPS info, autosave, crosshair hiding, shadows) from the AppVar CCSETUP, if valid
 void titleLoadSettings(void);
-// writes and archives CCSETUP if the settings changed: after gfx_End (archiving may garbage collect)
+// writes and archives CCSETUP if the settings changed: after displayEnd (archiving may garbage collect)
 // and after the world is closed (creating a variable may move a world in RAM)
 void titleSaveSettings(void);
 // after drawSpans: the title and the buttons (the frame needs deinterlaceFrame(GFX_LCD_HEIGHT))

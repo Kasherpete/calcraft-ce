@@ -135,11 +135,11 @@ extern uint8_t  run_dist;
 
 // Sets the chunk slot pointers, and creates the scratch AppVar for the slots that are in neither bss
 // nor VRAM (only with FILL_REFERENCE). Before worldStart (so the world does not move after it is
-// opened) and before graphx starts: on failure (not enough free RAM) it says so on the home screen,
+// opened) and before displayLoading: on failure (not enough free RAM) it says so on the home screen,
 // waits for a key and returns 0
 uint8_t windowAlloc(void);
 
-// Deletes the scratch AppVar (if any). After gfx_End, before worldClose (which may need the RAM)
+// Deletes the scratch AppVar (if any). After displayEnd, before worldClose (which may need the RAM)
 void windowFree(void);
 
 // the sort tables, the occupancy grid and an empty window (nothing loaded). After displayInit and

@@ -29,7 +29,7 @@ void crosshairSetRow(uint8_t row);
 void crosshairSetMaterial(uint8_t m);
 // the X instead of the plus (an edit refused), or the plus again
 void crosshairDenied(uint8_t on);
-// hidden, and the LCD timing as it was. Before gfx_End
+// hidden, and the LCD timing as it was. Before displayEnd
 void crosshairEnd(void);
 
 // SOFT_CROSSHAIR (make emu, for CEmu 2.0): drawn into the back buffer instead, after drawSpans

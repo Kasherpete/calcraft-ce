@@ -43,8 +43,8 @@ uint8_t world_count = 0;
 uint8_t world_current = WORLD_NONE;
 static char open_appvar[9];            // the open world's AppVar ("" if none)
 
-// AppVars moved to RAM (renamed) or created while graphx runs: archived by worldArchivePending
-// after gfx_End (archiving may need a garbage collection, which shows its own screen)
+// AppVars moved to RAM (renamed) or created while the game has the LCD: archived by worldArchivePending
+// after displayEnd (archiving may need a garbage collection, which shows its own screen)
 static char pending[WORLD_LIST_MAX][9];
 static uint8_t pending_count = 0;
 
@@ -671,7 +671,7 @@ uint8_t worldMerge(void) {
     return ok;
 }
 
-// Autosave, while graphx runs: the merged file, with the date, the position and its CRC, goes to
+// Autosave, while the game has the LCD: the merged file, with the date, the position and its CRC, goes to
 // a new AppVar, archived at once, and replaces the world's. Only if archiving needs no garbage
 // collection (the OS would ask over the game); else nothing changes (the log stays)
 const char *worldAutosave(void) {

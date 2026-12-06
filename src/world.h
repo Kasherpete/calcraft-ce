@@ -108,7 +108,7 @@ extern uint8_t world_current;      // world_list index of the open world, WORLD_
 // Lists the AppVars (RAM or archive) whose data starts with WORLD_MAGIC, most recently played
 // first, and finds the open world among them again (world_current)
 void worldScan(void);
-// Before graphx starts: whether the archive has room, without a garbage collection, for an
+// Before displayLoading: whether the archive has room, without a garbage collection, for an
 // autosave of the largest world (worldScan) with a full edit log
 uint8_t worldArchiveRoom(void);
 // the world_list index of the AppVar, WORLD_NONE if it is not listed
@@ -122,7 +122,7 @@ uint8_t worldOpen(const char *appvar);
 uint8_t worldSelect(uint8_t i);
 // a short message for a worldOpen() error
 const char *worldError(uint8_t err);
-// Before graphx starts: worldScan, then opens the most recently played world that passes the
+// Before displayLoading: worldScan, then opens the most recently played world that passes the
 // checks. WORLD_OK, or the first world's error (WORLD_MISSING if there is none: world_count 0);
 // then no world is open (world NULL) and the title says so
 uint8_t worldStart(void);
@@ -140,7 +140,7 @@ const world_voxel_t *worldChunk(int24_t cx, int24_t cz, uint8_t *count, uint8_t 
 #define WORLD_RAM_MARGIN 256
 #define WORLD_SIZE_MAX   65505
 uint8_t worldCanSave(uint24_t *need, uint24_t *avail, uint24_t edits);
-// Save & Quit, after the last frame and before gfx_End (it builds the new file in VRAM; the last
+// Save & Quit, after the last frame and before displayEnd (it builds the new file in VRAM; the last
 // frame stays on screen): the edit log merged into the chunk records. Every chunk with entries,
 // or next to one, gets its records with the log applied and its exposed faces computed again
 // (without runs); the rest are copied. The new file replaces the AppVar (archived again by
@@ -149,7 +149,7 @@ uint8_t worldCanSave(uint24_t *need, uint24_t *avail, uint24_t edits);
 // without the RAM or room for the new file. The chunk window is unusable after it
 uint8_t worldMerge(void);
 // autosave (the setting): worldMerge's file, with the date, the position (worldSetPlayer) and its
-// CRC, archived at once; while graphx runs, with the hudSaving icon. Nothing changes if there is
+// CRC, archived at once; while the game has the LCD, with the hudSaving icon. Nothing changes if there is
 // not the RAM, or archiving would need a garbage collection. Either way the chunk window is gone:
 // windowInit after it. NULL if saved, else why not (a static string, for hudNote)
 const char *worldAutosave(void);
@@ -158,11 +158,11 @@ void worldSetPlayer(int16_t x, int16_t z, int8_t feet, uint8_t yaw);
 // Closes the world. With save, first stores the current date and time as last played (and the
 // position of worldSetPlayer, if it was called) and the edit log (in place of the file's: the
 // AppVar is resized), and updates the checksum (only for a world that was played, not one only seen behind the title). An archived world is moved to RAM for that and archived again, which needs free RAM the size of
-// the world (otherwise nothing is saved and it returns 0). Call it after gfx_End(): archiving may run a
+// the world (otherwise nothing is saved and it returns 0). Call it after displayEnd(): archiving may run a
 // garbage collection, which shows its own screen. Returns 0 if the date could not be saved
 uint8_t worldClose(uint8_t save);
 
-// While graphx runs (title screen): renames world_list[i] (name cut to WORLD_NAME_LEN - 1
+// While the game has the LCD (title screen): renames world_list[i] (name cut to WORLD_NAME_LEN - 1
 // characters) and updates its checksum. An archived world is moved to RAM for it (needs free RAM
 // the size of the world) and archived again by worldArchivePending. Then the list is scanned again
 // (indices may change: worldFind). WORLD_OK, WORLD_NO_MEMORY or WORLD_BAD_HEADER
@@ -171,7 +171,7 @@ uint8_t worldRename(uint8_t i, const char *name);
 // AppVar WORLDn (the first free name, into appvar, 9 bytes), archived by worldArchivePending; then
 // scans the list again. WORLD_OK or WORLD_NO_MEMORY
 uint8_t worldCreate(const char *name, char *appvar);
-// After gfx_End and worldClose: archives the AppVars worldRename and worldCreate left in RAM (may
+// After displayEnd and worldClose: archives the AppVars worldRename and worldCreate left in RAM (may
 // show the OS garbage collection screen; one that does not fit stays in RAM)
 void worldArchivePending(void);
 

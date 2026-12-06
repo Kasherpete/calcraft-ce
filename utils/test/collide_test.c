@@ -12,6 +12,7 @@
 #include "chunks.h"
 #include "colours.h"
 #include "display.h"
+#include "pico8_font.h"
 #include "fill.h"
 #include "hud.h"
 #include "player.h"
@@ -68,6 +69,11 @@ int main(void) {
     coloursInit();
     playerSpawn();
     hudInit();
+    // the harness still draws with fontlibc (the game has draw.h)
+    fontlib_SetFont(PICO8_FONT, 0);
+    fontlib_SetTransparency(true);
+    fontlib_SetWindowFullScreen();
+    fontlib_SetColors(0x00, 0xff);
     displayInit();
     cameraInit();
     sceneInit();
@@ -152,7 +158,7 @@ int main(void) {
         deinterlaceFrame(HUD_ROWS);
         swapBuffer();
     }
-    gfx_End();
+    displayEnd();
     windowFree();
     return 0;
 }
