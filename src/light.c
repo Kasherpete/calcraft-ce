@@ -66,7 +66,8 @@ static void shadeChunk(chunk_t *ch, uint8_t lit) {
     memset(ch->stand, 0, sizeof ch->stand);
     for (uint8_t i = 0; i < ch->n; i++) {
         const int8_t *r = ch->rec[i];
-        if ((uint8_t)r[4] & FACE_RUN_REC) {
+        // a torch (scene.c) casts no shadow and leaves the ground under it lit
+        if (((uint8_t)r[4] & FACE_RUN_REC) || isLamp(r)) {
             continue;
         }
         int8_t *t = &top[row8[(uint8_t)r[2]] + (uint8_t)r[0]];

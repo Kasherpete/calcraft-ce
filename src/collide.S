@@ -22,6 +22,7 @@
 ; No apostrophes in comments: this file goes through the C preprocessor.
 
 #include "collide.h"
+#include "engine.h"
 
 #define GRID_W		8
 #define GRID_H		16
@@ -313,6 +314,10 @@ _collideMark:
 	dec	b
 	ret	z
 .Lmark:
+	ld	a, (iy + 3)		; a torch (the lamp block) is not solid (scene.c)
+	and	a, MAT_COUNT - 1
+	cp	a, MAT_LAMP
+	jr	z, .Lmark_next
 	ld	a, (iy + 0)
 .Lmx:	sub	a, 0			; dx (patched)
 	cp	a, GRID_W

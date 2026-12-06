@@ -506,13 +506,52 @@ static void aimCentre(uint8_t axis, int8_t side) {
     crosshairSetRow((uint8_t)(aim >> 8));
 }
 
+// The cell a torch in (x, y, z) hangs on, as torchDraw (scene.c) reads its exposed byte: the face
+// towards it (FACE_BOT: the cell below), 0 if no torch there or it stands in the air
+static uint8_t torchSupport(int24_t x, int24_t y, int24_t z) {
+    if (y < WORLD_Y_MIN || y > WORLD_Y_MAX) {
+        return 0;
+    }
+    const chunk_t *ch = windowChunk(x >> 3, z >> 3);
+    if (ch == NULL) {
+        return 0;
+    }
+    const uint8_t r = findRecord(ch, x & 7, (int8_t)(y + 1), z & 7);
+    if (r == NOT_FOUND || ((uint8_t)ch->rec[r][3] & (MAT_COUNT - 1)) != MAT_LAMP) {
+        return 0;
+    }
+    const uint8_t e = (uint8_t)ch->rec[r][4];
+    if (!(e & FACE_BOT)) {
+        return FACE_BOT;
+    }
+    const uint8_t walls = (uint8_t)(~e & (FACE_XP | FACE_XN | FACE_ZP | FACE_ZN));
+    return (uint8_t)(walls & -walls);   // the first wall, in torchDraw's order
+}
+
+// the 5 cells a torch held by a cell can be in, and the face of each towards that cell
+static const int8_t torch_at[5][3] = {{-1, 0, 0}, {1, 0, 0}, {0, 0, -1}, {0, 0, 1}, {0, -1, 0}};
+static const uint8_t torch_face[5] = {FACE_XP, FACE_XN, FACE_ZP, FACE_ZN, FACE_BOT};
+
 static uint8_t breakBlock(void) {
     hit_t h;
     if (!raycast(&h, (uint8_t)(aim >> 8)) || h.ground) {
         return 0;
     }
+    // the torches held by this cell, found before its break recomputes their faces
+    uint8_t held = 0;
+    for (uint8_t i = 0; i < 5; i++) {
+        if (torchSupport(h.cell[0] + torch_at[i][0], h.cell[1] + torch_at[i][1], h.cell[2] + torch_at[i][2]) ==
+            torch_face[i]) {
+            held |= (uint8_t)(1 << i);
+        }
+    }
     if (!editSet(h.cell[0], h.cell[1], h.cell[2], EDIT_AIR)) {
         return 0;
+    }
+    for (uint8_t i = 0; i < 5; i++) {
+        if (held & (1 << i)) {
+            editSet(h.cell[0] + torch_at[i][0], h.cell[1] + torch_at[i][1], h.cell[2] + torch_at[i][2], EDIT_AIR);
+        }
     }
     aimCentre(0, 2);
     return 1;

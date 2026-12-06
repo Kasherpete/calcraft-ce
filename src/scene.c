@@ -426,6 +426,208 @@ static void groundLight(void) {
     fillLogged(n);
 }
 
+// ---- torches (the lamp block, MAT_LAMP) ----
+// A lamp is drawn as a torch: a stick of gravel top colour (grey and brown) and a flame of the lamp's top colour,
+// projected from two points, its base and its tip, through the log tables (in C: project.S has no
+// room left in the flash cache). Standing (nothing exposed below it, or no wall beside it): the
+// stick is upright in the cell centre, two rectangles. Against a wall (the first of +x, -x, +z, -z
+// not exposed, so the lamp's exposed byte is the orientation: no bit is free to store one): its base
+// near the wall, its tip leaning out, so the stick is a parallelogram (the top face of a GEN box,
+// as groundQuads writes). Its width and the flame's height come from 1/z: always facing the camera.
+// It lies inside its cell, so drawing it where its record sorts keeps the painter's order exact.
+// It covers nothing (occMark, make_world.py), is not solid (collideMark) and casts no shadow.
+// shortcut: a torch with its base or tip nearer than the near plane is not drawn (it vanishes when
+// the eye is about inside its cell). Clip it in camera space if it shows. Breaking the cell a
+// torch hangs on breaks the torch (breakBlock, edit.c)
+#define MAT_STICK    13     // the stick's colour: the gravel top (light grey and brown dither)
+#define TORCH_W      16     // the stick's width (1/SUB units): 1/8
+#define TORCH_H      80     // its length: 5/8
+#define TORCH_FLAME  16     // the flame: the top 1/8 of the stick
+#define WALL_BASE    56     // a wall torch: its base 1/16 from the wall (from the cell centre) ...
+#define WALL_TIP     24     // ... its tip 5/16 from it ...
+#define WALL_UP      24     // ... and its base 3/16 above the cell bottom
+#define COORD_MIN    (CENTRE_X - SCREEN_COORD_MAX)
+#define COORD_MAX    (CENTRE_X + SCREEN_COORD_MAX)
+
+// per frame, made by the first torch drawn (torchSetup): the eye in its cell, the wall offsets
+// rotated to camera space
+static uint8_t torch_ready;
+static int24_t torch_fx, torch_fz, torch_eye, torch_bc, torch_bs, torch_tc, torch_ts;
+
+static void torchSetup(void) {
+    const int24_t s = cam_sin, c = cam_cos;
+    torch_fx = ((const uint8_t *)&player_x)[1] >> 1;
+    torch_fz = ((const uint8_t *)&player_z)[1] >> 1;
+    torch_eye = *(const int24_t *)((const uint8_t *)&player_y + 1) >> 1;
+    torch_bc = (WALL_BASE * c) >> 7;
+    torch_bs = (WALL_BASE * s) >> 7;
+    torch_tc = (WALL_TIP * c) >> 7;
+    torch_ts = (WALL_TIP * s) >> 7;
+    torch_ready = 1;
+}
+
+// 64 a / z, lz = logOf(z), z at least NEAR_PLANE. The expTable index is clamped, so any a is safe
+// (the result is then at most SCREEN_COORD_MAX, off the screen)
+static int24_t torchProject(int24_t a, int24_t lz) {
+    uint8_t neg = 0;
+    if (a < 0) {
+        a = -a;
+        neg = 1;
+    }
+    int24_t i = logOf(a) - lz - 3 * EXP_TABLE_MIN;
+    if (i < 0) {
+        i = 0;
+    } else if (i > 3 * (EXP_TABLE_LEN - 1)) {
+        i = 3 * (EXP_TABLE_LEN - 1);
+    }
+    const int24_t v = *(const int24_t *)((const uint8_t *)expTable + i);
+    return neg ? -v : v;
+}
+
+// a BOX_RECT of [l, r) x [t, b), clipped to the viewport (fill.S .Lrect assumes a column in it).
+// 0: nothing of it on screen
+static uint8_t torchRect(projected_box_t *p, uint8_t mat, int24_t l, int24_t r, int24_t t, int24_t b) {
+    if (l < VIEW_X0) {
+        l = VIEW_X0;
+    }
+    if (r > VIEW_X1) {
+        r = VIEW_X1;
+    }
+    if (t < 0) {
+        t = 0;
+    }
+    if (b > VIEW_H) {
+        b = VIEW_H;
+    }
+    if (l >= r || t >= b) {
+        return 0;
+    }
+    p->kind = BOX_RECT;
+    p->faces = FACE_TOP;
+    p->mat = mat;
+    p->v[0] = l;
+    p->v[1] = r;
+    p->v[2] = t;
+    p->v[3] = b;
+    return 1;
+}
+
+static int24_t clampCoord(int24_t x) {
+    return x < COORD_MIN ? COORD_MIN : x > COORD_MAX ? COORD_MAX : x;
+}
+
+// The torch of lamp record r of chunk ch: into projected[] and filled. 0 when every row is covered
+static uint8_t torchDraw(const chunk_t *ch, const int8_t *r) {
+    const uint8_t e = (uint8_t)r[4];
+    if (!e) {
+        return 1;                       // enclosed: nothing can see it
+    }
+    // its cell from the camera's: the render circle and the fog (radTab, engine.h)
+    const int24_t cx = ch->ox - 1 + r[0] - cam_cell_x, cz = ch->oz - 1 + r[2] - cam_cell_z;
+    if (cx < -GRID_RANGE || cx > GRID_RANGE || cz < -GRID_RANGE || cz > GRID_RANGE) {
+        return 1;
+    }
+    const uint8_t gi = (uint8_t)(GRID_RANGE + cx);
+    const uint8_t adz = (uint8_t)(cz < 0 ? -cz : cz);
+    if (adz >= radTab[RAD_CULL + gi]) {
+        return 1;
+    }
+    const uint8_t mat = (uint8_t)((uint8_t)r[3] + (adz >= radTab[RAD_FOG + gi] ? MAT_FOGGED : 0));
+    if (!torch_ready) {
+        torchSetup();
+    }
+    // the cell centre from the eye, then in camera space (as groundLight)
+    const int24_t s = cam_sin, c = cam_cos;
+    const int24_t dx = (cx << 7) + SUB / 2 - torch_fx, dz = (cz << 7) + SUB / 2 - torch_fz;
+    int24_t bx = (dx * c - dz * s) >> 7, bz = (dx * s + dz * c) >> 7;
+    int24_t tx = bx, tz = bz;
+    int24_t by = ((int24_t)r[1] << 7) - torch_eye;      // the cell bottom (Y = y cell + 1)
+    // against a wall: there is something below it to stand on unless FACE_BOT is exposed
+    if (e & FACE_BOT) {
+        int24_t ux = 0, uz = 0, vx = 0, vz = 0;         // base and tip offsets, camera space
+        if (!(e & FACE_XP)) {
+            ux = torch_bc, uz = torch_bs, vx = torch_tc, vz = torch_ts;
+        } else if (!(e & FACE_XN)) {
+            ux = -torch_bc, uz = -torch_bs, vx = -torch_tc, vz = -torch_ts;
+        } else if (!(e & FACE_ZP)) {
+            ux = -torch_bs, uz = torch_bc, vx = -torch_ts, vz = torch_tc;
+        } else if (!(e & FACE_ZN)) {
+            ux = torch_bs, uz = -torch_bc, vx = torch_ts, vz = -torch_tc;
+        }
+        if (ux || uz) {
+            bx += ux;
+            bz += uz;
+            tx += vx;
+            tz += vz;
+            by -= WALL_UP;
+        }
+    }
+    const int24_t ty = by - TORCH_H;
+    if (bz < NEAR_PLANE || tz < NEAR_PLANE || bz >= cam_far || tz >= cam_far) {
+        return 1;
+    }
+    const int24_t lb = logOf(bz), lt = logOf(tz);
+    const int24_t sbx = CENTRE_X + torchProject(bx, lb), sby = CENTRE_Y + torchProject(by, lb);
+    const int24_t stx = CENTRE_X + torchProject(tx, lt), sty = CENTRE_Y + torchProject(ty, lt);
+    int24_t w = torchProject(TORCH_W, lb), fh = torchProject(TORCH_FLAME, lt);
+    if (w < 1) {
+        w = 1;
+    }
+    if (fh < 1) {
+        fh = 1;
+    }
+    const int24_t half = w >> 1;
+    projected_box_t *p = projected;
+    p += torchRect(p, mat, stx - half, stx - half + w, sty, sty + fh);     // the flame: nearer first
+    const uint8_t stick = (uint8_t)((mat & ~(MAT_COUNT - 1)) | MAT_STICK);
+    if (sbx == stx) {
+        p += torchRect(p, stick, sbx - half, sbx - half + w, sty, sby > sty ? sby : sty + 1);
+    } else {
+        // the parallelogram as the top face of a GEN box: corners 2, 3, 1, 0 clockwise from top left
+        const int24_t bl = clampCoord(sbx - half), br = clampCoord(sbx - half + w);
+        const int24_t tl = clampCoord(stx - half), tr = clampCoord(stx - half + w);
+        const int24_t xmin = bl < tl ? bl : tl, xmax = br > tr ? br : tr;
+        if (xmax > VIEW_X0 && xmin < VIEW_X1 && sby > 0 && sty < VIEW_H) {
+            p->kind = BOX_GEN;
+            p->faces = FACE_TOP;
+            p->mat = stick;
+            p->v[0] = bl;
+            p->v[1] = br;
+            p->v[2] = tl;
+            p->v[3] = tr;
+            p->v[4] = p->v[5] = p->v[8] = p->v[9] = clampCoord(sby);
+            p->v[6] = p->v[7] = p->v[10] = p->v[11] = clampCoord(sty);
+            p++;
+        }
+    }
+    const uint8_t k = (uint8_t)(p - projected);
+    num_projected += k;
+    return fillLogged(k);
+}
+
+// projectRange over a chunk's records, with its torches drawn where they sort
+static uint8_t projectChunk(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n, uint8_t runs, uint8_t y_in) {
+    if (!(ch->light & CHUNK_LAMPS)) {
+        return projectRange(ch->ox, ch->oz, rec, n, runs, y_in);
+    }
+    uint8_t start = 0;
+    for (uint8_t i = 0; i < n; i++) {
+        const int8_t *r = rec[i];
+        // y cell 0 (Y 1): a lamp in the ground's surface stays a block
+        if (((uint8_t)r[3] & (MAT_COUNT - 1)) != MAT_LAMP || ((uint8_t)r[4] & FACE_RUN_REC) || r[1] == 1) {
+            continue;
+        }
+        if (i > start && !projectRange(ch->ox, ch->oz, rec + start, (uint8_t)(i - start), runs, y_in)) {
+            return 0;
+        }
+        start = (uint8_t)(i + 1);
+        if (!torchDraw(ch, r)) {
+            return 0;
+        }
+    }
+    return start < n ? projectRange(ch->ox, ch->oz, rec + start, (uint8_t)(n - start), runs, y_in) : 1;
+}
+
 // Chunks nearest first (visit_order), the boxes of each near to far (sortChunk), so the boxes reach
 // fillBoxes near to far (chunks.h, painter's order). A box with no face both towards the camera and
 // not covered by a neighbour is skipped before projecting. The per-box loop is in project.S.
@@ -438,6 +640,7 @@ void projectScene(uint24_t base) {
     PROF(prof_cull_cycles += CYCLES() - tc;)
     fillBegin(base);
     num_projected = 0;
+    torch_ready = 0;
     // the eye height in 1/SUB units, rounded down (the 16.16 value >> 9 from its bytes)
     const int24_t eye = (int24_t)(*(const int24_t *)((const uint8_t *)&player_y + 1) >> 1);
 #ifdef FILL_REFERENCE
@@ -499,7 +702,7 @@ void projectScene(uint24_t base) {
         // its faces (in the plain colours), its chunk is drawn without them
         const uint8_t t = editTargetRecord(ch);
         if (t == 0xff) {
-            if (!projectRange(ch->ox, ch->oz, rec, n, runs, y_in)) {
+            if (!projectChunk(ch, rec, n, runs, y_in)) {
                 goto done;
             }
         } else {
@@ -509,7 +712,7 @@ void projectScene(uint24_t base) {
                 hideRuns(ch, 1);
             }
             r[3] += MAT_HI;
-            const uint8_t more = projectRange(ch->ox, ch->oz, rec, n, hide ? 0 : runs, y_in);
+            const uint8_t more = projectChunk(ch, rec, n, hide ? 0 : runs, y_in);
             r[3] -= MAT_HI;
             if (hide) {
                 hideRuns(ch, 0);

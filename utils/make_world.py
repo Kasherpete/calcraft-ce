@@ -126,7 +126,8 @@ class World:
             self.cells[(x, y, z)] = mat
 
     def occupied(self, x, y, z):
-        return (x, y, z) in self.cells or (self.ground is not None and y >= 0)
+        # a lamp is drawn as a torch (scene.c): it covers nothing
+        return self.cells.get((x, y, z), LAMP) != LAMP or (self.ground is not None and y >= 0)
 
     def faces(self, x, y, z):
         return sum(bit for dx, dy, dz, bit in FACES if not self.occupied(x + dx, y + dy, z + dz))
@@ -155,7 +156,8 @@ class World:
         for bit in bits:
             lines = {}              # (fixed coordinate, y, material) -> positions along the run axis
             for (x, y, z), mat in cells.items():
-                if y != 0 and self.faces(x, y, z) & bit:     # y = 0: never a rectangle (project.S)
+                # y = 0: never a rectangle (project.S). A lamp is a torch, not faces
+                if y != 0 and mat != LAMP and self.faces(x, y, z) & bit:
                     key, pos = ((x, y, mat), z) if orient == 1 else ((z, y, mat), x)
                     lines.setdefault(key, []).append(pos)
             for (fixed, y, mat), ps in lines.items():
@@ -373,7 +375,7 @@ def preset_random():
         if abs(x - 24) < 3 and abs(z - 24) < 3:
             continue
         dx, dz, h = rng.randint(0, 2), rng.randint(0, 2), rng.randint(1, 5)
-        mat = rng.choice([m for m in range(1, 16) if m != GRASS])
+        mat = rng.choice([m for m in range(1, 16) if m not in (GRASS, LAMP)])
         w.box(x, x + dx, -h, -1, z, z + dz, mat)
     w.spawn = (24, 24, 0)
     return w
@@ -530,7 +532,7 @@ def preset_tutorial():
 
     # the corners: tall pillars of different blocks, seen from afar
     for (x, z), mat in zip(((16, 16), (n - 18, 16), (16, n - 18), (n - 18, n - 18)),
-                           (BRICKS, LAMP, MOSSY, COBBLE)):
+                           (BRICKS, GRAVEL, MOSSY, COBBLE)):
         w.box(x, x + 1, -10, -1, z, z + 1, mat)
 
     # lone trees and rocks elsewhere, off the paths
@@ -593,7 +595,8 @@ def preset_plains():
 
     # a stepped pyramid to the north-east
     px, pz = c + 48, c + 48
-    hill(w, px, pz, (5, 4, 3, 2, 1, 0), (SAND, SAND, SAND, SAND, SAND, LAMP))
+    hill(w, px, pz, (5, 4, 3, 2, 1, 0), (SAND, SAND, SAND, SAND, SAND, COBBLE))
+    w.set(px, -7, pz, LAMP)                                 # a torch on the top
 
     # a stone circle with lintels to the north-west
     sx, sz = c - 48, c + 44

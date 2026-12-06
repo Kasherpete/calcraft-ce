@@ -17,11 +17,11 @@
 ; neighbours are at +-1, +-OCC_ROW and +-OCC_LAYER: all (ix + d) displacements. A record is in
 ; layer L = Y - ybase, where ybase = the chunk least Y - 1.
 ;
-; occMark sets the cell of each of the n records to 1.
+; occMark sets the cell of each of the n records to 1, but a lamp: drawn as a torch, it covers nothing.
 ; occNeighbour marks the records of a neighbouring chunk that touch this one: those whose
 ; coordinate axis (0: x, 2: z) is edge, and whose layer is 1 .. ylen (the chunk own layers), at
 ; occ_layer[L] + at + their other coordinate (at = -1 or CHUNK_SIZE on the x axis; on the z axis
-; that times OCC_ROW).
+; that times OCC_ROW). Lamps are skipped there too.
 ; occExpose stores in each voxel record [4] the FACE_* bits of the neighbouring cells that are 0
 ; (and leaves runs, FACE_RUN_REC, as they are).
 ; All do nothing for n = 0.
@@ -160,8 +160,13 @@ _occMark:
 	dec	b
 	ret	z
 .Lmark:
+	ld	a, (iy + 3)		; a torch (the lamp block) covers nothing (scene.c)
+	and	a, MAT_COUNT - 1
+	cp	a, MAT_LAMP
+	jr	z, .Lmark_skip
 	CELL	.Lmyb
 	ld	(hl), 1
+.Lmark_skip:
 	lea	iy, iy + 5
 	djnz	.Lmark
 	ret
@@ -197,6 +202,10 @@ _occNeighbour:
 
 	; x axis: the cell is occ_layer[L] + at + OCC_ROW z
 .Lnx:
+	ld	a, (iy + 3)		; a torch covers nothing
+	and	a, MAT_COUNT - 1
+	cp	a, MAT_LAMP
+	jr	z, 1f
 	ld	a, (iy + 0)
 .Lnxe:	cp	a, 0			; edge (patched)
 	jr	nz, 1f
@@ -222,6 +231,10 @@ _occNeighbour:
 
 	; z axis: the cell is occ_layer[L] + at + x
 .Lnz:
+	ld	a, (iy + 3)		; a torch covers nothing
+	and	a, MAT_COUNT - 1
+	cp	a, MAT_LAMP
+	jr	z, 1f
 	ld	a, (iy + 2)
 .Lnze:	cp	a, 0
 	jr	nz, 1f

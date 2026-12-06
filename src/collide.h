@@ -1,7 +1,7 @@
 // Collision with the world: the voxels of the chunk window and the ground. Included by collide.S:
 // defines only outside the __ASSEMBLER__ guard.
 //
-// Solid are every voxel, every cell at y >= 0 (the ground plane, or the floor of a world without
+// Solid are every voxel but a lamp (drawn as a torch, scene.c), every cell at y >= 0 (the ground plane, or the floor of a world without
 // one: the player never falls below y = 0) and every cell above CAM_Y_MIN (chunks.h: keeps the
 // camera's y cell in the range the sort keys allow).
 //

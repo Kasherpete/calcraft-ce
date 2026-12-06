@@ -158,8 +158,11 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [ ] Add animations for breaking blocks
 - [ ] Fix minor shadow glitches
 - [x] Resize MAX_PROJECTED when turning (more FPS)
+- [x] Add torch instead of lamp
 
 ## Changelog
+
+**v1.6.1** - Added torches
 
 **v1.6.0** - Moved self-modifying assembly into cursor RAM where reads are 25% faster, moved most of projectRecord, fillScene, and sortRecords into flash cache (hardware revision M+) where reads are up to 50% faster, updated ground plane optimization techniques, updated garbage collection handler, dynamically resize MAX_PROJECTED for certain graphics-intensive scenes
 
