@@ -24,8 +24,20 @@
 #define CURSOR_CODE     0xE30900
 #define CURSOR_CODE_MAX 768
 
+// The hotbar's slots (hud.c): while hotbar_on, viewport columns [HOTBAR_XL, HOTBAR_XR) of rows
+// [HOTBAR_Y0, HOTBAR_Y1) start closed (fillBegin), so nothing is drawn there; drawSpans gives those
+// rows background on the sides only and deinterlaceFrame copies only the sides. The slots, drawn
+// into both frames at full resolution (both LCD rows), stay. HOTBAR_XL and VIEW_W - HOTBAR_XR are
+// multiples of 3 (drawSpans pushes 3 bytes at a time); rows above and below stay open
+#define HOTBAR_Y0       106
+#define HOTBAR_Y1       118
+#define HOTBAR_XL       33
+#define HOTBAR_XR       127
+
 #ifndef __ASSEMBLER__
 #include <stdint.h>
+
+extern uint8_t hotbar_on;
 
 // Before the wait: fillBegin starts a frame drawn at base (draw_buffer_ctrl): every row open, the
 // span list empty. Then fillBoxes, any number of times, front to back over boxes[] (near to far,

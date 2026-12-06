@@ -133,7 +133,6 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [x] Remove draw time from HUD, add voxel count
 - [x] Add pause menu
 - [x] Update title edition text
-- [ ] Add entities and items
 - [x] Make the world editable (place and break blocks)
 - ~~[ ] Every other turning frame, shift the whole frame (ripoff DLSS)~~
 - [x] Add other screens in settings (update, changelog, credits)
@@ -148,17 +147,19 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [x] Implement autosave
 - [x] Better handle the garbage collector
 - [x] Add lighting/shadows
-- [ ] Add HUD and/or inventory
+- [x] Add HD and/or inventory
 - [x] Make settings menu scroll, add auto-hide crosshair toggle
 - [x] autosave makes keys act up even in CEmu
-- [ ] add weather
 - [x] Fix lighting glitch
 - ~~[ ] Make leaves have a bit of day lighting~~
 - [x] Add shadows
-- [ ] Add animations for breaking blocks
-- [ ] Fix minor shadow glitches
+- [x] Fix minor shadow glitches
 - [x] Resize MAX_PROJECTED when turning (more FPS)
 - [x] Add torch instead of lamp
+- [ ] Add entities and items
+- [ ] add weather
+- [ ] Add animations for breaking blocks
+- [ ] Add game modes with inventory
 
 ## Changelog
 

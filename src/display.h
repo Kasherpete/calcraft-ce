@@ -108,5 +108,7 @@ void deInterlaceFullBuffer(uint24_t buffer);
 // deinterlace.S: for each of the 120 graphx rows from row0, copies bytes 0 .. width-1 to the LCD
 // row below (+160). width must be 1 .. 160
 void deinterlaceRows(uint8_t *row0, uint24_t width);
+// deinterlace.S: sprites with transparent pixels over a frame, from a list hotbarDraw (hud.c) builds
+void overlayDraw(uint8_t *dst, const uint8_t *ops);
 
 #endif

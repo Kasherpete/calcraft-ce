@@ -23,6 +23,9 @@
 // -DBENCH_LOD_RECT=a overrides the level of detail distance, -DBENCH_RENDER=d the far plane
 // (render_dist), -DBENCH_FOG=d fog_dist (at or beyond the far plane: no fog), -DBENCH_RUN_DIST=d
 // run_dist (chunks.h), -DBENCH_NO_OCCLUSION turns the chunk occlusion test off.
+// -DBENCH_HOTBAR leaves the hotbar rows closed (fill.h, hotbar_on) over frames zeroed once: a
+// write into them shows as a mismatch with the reference or as a bad de-interlaced row pair.
+// Without a comparison (FILL_REFERENCE ...) the hearts and hunger are drawn too, in "deint k".
 // -DBENCH_SCENES renders the fixed close-up views of scenes[] instead (BENCH_VIEWS of them, cycling
 // through the list with a quarter cell of sideways offset per round): walls, the house and the hill
 // of the test world up close, the slow views.
@@ -227,6 +230,11 @@ int main(void) {
     coloursUpdate(0);
 #endif
 
+#ifdef BENCH_HOTBAR
+    hotbarShow(1);      // builds the hearts list; the frames are zeroed again below
+    memset((void *)BUFFER_1, 0, 2 * (BUFFER_2 - BUFFER_1));
+#endif
+
     uint32_t t_load = 0, t_proj = 0, t_fill = 0, t_draw = 0, t_max = 0, nboxes = 0, t_setup = 0, t_deint = 0;
     uint24_t max_boxes = 0, full = 0, max_load = 0;
 #if defined(FILL_REFERENCE) || defined(BENCH_RUNS_CHECK) || defined(BENCH_OCCLUSION_CHECK)
@@ -293,6 +301,13 @@ int main(void) {
         deinterlaceFrame(0);
         t_deint += CYCLES() - t3;
         checkDeinterlace(BUFFER_1);
+#if defined(BENCH_HOTBAR) && !defined(FILL_REFERENCE) && !defined(BENCH_RUNS_CHECK) && !defined(BENCH_OCCLUSION_CHECK)
+        {
+            const uint24_t t4 = CYCLES();
+            hotbarOverlay();
+            t_deint += CYCLES() - t4;
+        }
+#endif
 #ifdef BENCH_CACHE_CHECK
         {
             const unsigned out = flashLines();

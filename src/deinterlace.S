@@ -37,3 +37,43 @@ _deinterlaceRows:
 	dec	a
 	jr	nz, 1b
 	ret
+
+
+; overlayDraw: copies sprites with transparent pixels over a frame (the hearts and hunger, hud.c).
+;
+;   void overlayDraw(uint8_t *dst, const uint8_t *ops)
+;
+; ops is a list of entries, each starting skip (bytes to move dst on by), then n:
+;   n 1 .. 127: n opaque bytes follow, copied (ldir)
+;   n 0: one byte with a transparent pixel follows as and, or: dst = (dst AND and) OR or
+;   n 128 .. 255: the end (no skip read after it matters)
+; dst moves past every byte written. The builder (hotbarDraw) keeps every byte in the frame.
+	.section	.text._overlayDraw,"ax",@progbits
+	.global	_overlayDraw
+_overlayDraw:
+	ld	iy, 0
+	add	iy, sp
+	ld	de, (iy + 3)
+	ld	hl, (iy + 6)
+	ld	bc, 0			; b and the upper byte stay 0 (ldir ends with bc 0)
+1:	ld	c, (hl)			; skip
+	inc	hl
+	ex	de, hl
+	add	hl, bc
+	ex	de, hl
+	ld	a, (hl)			; n
+	inc	hl
+	or	a, a
+	jr	z, 2f
+	ret	m
+	ld	c, a
+	ldir
+	jr	1b
+2:	ld	a, (de)
+	and	a, (hl)
+	inc	hl
+	or	a, (hl)
+	inc	hl
+	ld	(de), a
+	inc	de
+	jr	1b

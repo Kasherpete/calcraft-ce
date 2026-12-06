@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "edit.h"
+#include "hud.h"
 #include "light.h"
 #include "collide.h"
 #include "crosshair.h"
@@ -603,6 +604,8 @@ void editResume(void) {
     keys_seen = 0;
     repeat_time = aim_held = idle_time = 0;
     edit_active = 1;
+    material = hotbar_items[hotbar_slot];
+    crosshairSetMaterial(material);
     STALE;                      // a world opened or the game resumed
 }
 
@@ -653,7 +656,8 @@ void editUpdate(uint24_t dt) {
     }
 
     if (pressed & KEY_MATERIAL) {
-        material = (material + 1) & (MAT_COUNT - 1);
+        hotbarSelect(hotbar_slot == HOTBAR_SLOTS - 1 ? 0 : hotbar_slot + 1);
+        material = hotbar_items[hotbar_slot];
         crosshairSetMaterial(material);
     }
 

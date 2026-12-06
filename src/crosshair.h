@@ -17,7 +17,7 @@
 // the horizon, where a ray from the eye is level
 #define CROSSHAIR_CENTRE  120
 #define CROSSHAIR_MIN     16
-#define CROSSHAIR_MAX     224
+#define CROSSHAIR_MAX     188    // its swatch (to +12) stays above the hotbar (fill.h: LCD row 2 HOTBAR_Y0)
 
 // the images and the palette, hidden. After displayInit
 void crosshairInit(void);

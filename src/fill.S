@@ -76,6 +76,7 @@
 ;   +4      the open intervals: n pairs [left, right), sorted left to right, then the sentinel
 ;           [255, 255]. A face skips the intervals left of it and stops at the first one right
 ;           of it. A split moves the rest up one place, a closed interval moves them down
+;   +28     non-zero: a hotbar row (fill.h): columns [HOTBAR_XL, HOTBAR_XR) start closed
 ;   +29     address of the first viewport column of this row in the frame being drawn
 ; Overflow: a row holds at most GAP_MAX intervals. A face strictly inside an interval splits it;
 ; with no room left, the part right of the face is dropped from the list. It then shows the
@@ -125,7 +126,11 @@
 #define B_XR		2
 #define B_BG		3
 #define B_GAPS		4
+#define B_HUD		28
 #define B_ROWBASE	29
+#if HOTBAR_XL % 3 || (VIEW_X1 - VIEW_X0 - HOTBAR_XR) % 3 || HOTBAR_XL >= HOTBAR_XR || HOTBAR_Y0 < 1 || HOTBAR_Y0 >= HOTBAR_Y1 || HOTBAR_Y1 >= VIEW_H
+#error "hotbar: drawSpans pushes its sides 3 bytes at a time, deinterlaceFrame needs rows above and below"
+#endif
 
 #define SPAN_LEN	120		/* longest short span: 2 len and the 4 stubs fit a page */
 #define PUSH_MAX	53		/* push bc per long span: VIEW_W / 3 */
@@ -189,6 +194,7 @@
 	.extern	_ground_colour3
 	.extern	_bg_dither3
 	.extern	_bg_rows
+	.extern	_hotbar_on
 
 ; ==================================================================================================
 	.section	.text._fillBegin,"ax",@progbits
@@ -225,6 +231,20 @@ _fillBegin:
 	lea	ix, ix + GAP_BLOCK
 	dec	a
 	jr	nz, 2b
+	; the hotbar rows (fill.h): two intervals, [0, HOTBAR_XL) and [HOTBAR_XR, VIEW_W)
+	ld	ix, .Lrows + GAP_BLOCK * HOTBAR_Y0
+	ld	a, (_hotbar_on)
+	ld	b, HOTBAR_Y1 - HOTBAR_Y0
+3:	ld	(ix + B_HUD), a
+	or	a, a
+	jr	z, 4f
+	ld	(ix + B_N), 2
+	ld	(ix + B_GAPS + 1), HOTBAR_XL
+	ld	(ix + B_GAPS + 2), HOTBAR_XR
+	ld	(ix + B_GAPS + 3), VIEW_X1 - VIEW_X0
+	ld	(ix + B_GAPS + 5), 255		; the sentinel (B_GAPS + 4 is 255 already)
+4:	lea	ix, ix + GAP_BLOCK
+	djnz	3b
 	ld	a, VIEW_H
 	ld	(.Lopen), a
 	ld	(.Lbg_pending), a	; non-zero: drawSpans fills the background
@@ -1437,7 +1457,10 @@ _drawSpans:
 	push	de
 	.endr
 	jr	5f			; hl: the next row
-4:	.rept	BG_REM
+4:	ld	a, (ix + B_HUD)
+	or	a, a
+	jp	nz, 6f
+	.rept	BG_REM
 	ld	(hl), e
 	inc	hl
 	.endr
@@ -1445,6 +1468,20 @@ _drawSpans:
 	add	hl, bc
 	ld	sp, hl
 	.rept	(VIEW_W - (BG_REM)) / 3
+	push	de
+	.endr
+	ld	bc, 320 - VIEW_X1 + VIEW_X0
+	jr	3f
+6:	ld	bc, HOTBAR_XL		; a hotbar row: [0, HOTBAR_XL) and [HOTBAR_XR, VIEW_W)
+	add	hl, bc
+	ld	sp, hl
+	.rept	HOTBAR_XL / 3
+	push	de
+	.endr
+	ld	bc, VIEW_W - HOTBAR_XL
+	add	hl, bc
+	ld	sp, hl
+	.rept	(VIEW_X1 - VIEW_X0 - HOTBAR_XR) / 3
 	push	de
 	.endr
 	ld	bc, 320 - VIEW_X1 + VIEW_X0
@@ -1767,7 +1804,7 @@ _cursorBodyEnd:
 ; After drawSpans: copies each viewport row of the frame drawn to the LCD row below it
 ; (the 2 x 2 pixels, see CLAUDE.md), except the rows nothing was drawn in: drawSpans already filled
 ; both of their LCD rows with the background. The first force rows are copied anyway (the HUD
-; draws text into them after drawSpans). About 1.3k cycles per row copied, 0.1k per row skipped
+; draws text into them after drawSpans). Hotbar rows (fill.h): only the sides. About 1.3k cycles per row copied, 0.1k per row skipped
 	.section	.text._deinterlaceFrame,"ax",@progbits
 	.global	_deinterlaceFrame
 	.type	_deinterlaceFrame,@function
@@ -1777,8 +1814,41 @@ _deinterlaceFrame:
 	ld	a, (iy + 3)
 	push	ix
 	ld	ix, .Lrows
-	ld	iyl, VIEW_H
 	ld	iyh, a			; rows still to copy regardless
+	ld	a, (_hotbar_on)
+	or	a, a
+	jr	nz, 5f
+	ld	iyl, VIEW_H
+	call	.Ldeint_rows
+	pop	ix
+	ret
+5:	ld	iyl, HOTBAR_Y0
+	call	.Ldeint_rows
+	; the hotbar rows (fill.h): only the sides, the hotbar is drawn in both LCD rows
+	ld	iyl, HOTBAR_Y1 - HOTBAR_Y0
+6:	ld	de, (ix + B_ROWBASE)
+	ld	hl, 160			; the LCD row below
+	add	hl, de
+	ex	de, hl
+	ld	bc, HOTBAR_XL
+	ldir
+	ld	bc, HOTBAR_XR - HOTBAR_XL
+	add	hl, bc
+	ex	de, hl
+	add	hl, bc
+	ex	de, hl
+	ld	bc, VIEW_X1 - VIEW_X0 - HOTBAR_XR
+	ldir
+	lea	ix, ix + GAP_BLOCK
+	dec	iyl
+	jr	nz, 6b
+	ld	iyl, VIEW_H - HOTBAR_Y1
+	call	.Ldeint_rows
+	pop	ix
+	ret
+
+; iyl (at least 1) rows from the block at ix, iyh of them copied regardless
+.Ldeint_rows:
 1:	ld	a, iyh
 	or	a, a
 	jr	z, 2f
@@ -1801,7 +1871,6 @@ _deinterlaceFrame:
 4:	lea	ix, ix + GAP_BLOCK
 	dec	iyl
 	jr	nz, 1b
-	pop	ix
 	ret
 
 

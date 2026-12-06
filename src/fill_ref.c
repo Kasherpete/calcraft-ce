@@ -303,6 +303,12 @@ void fillSceneRef(const projected_box_t *boxes, uint24_t n, uint24_t base) {
         gap_n[y] = 1;
         gap_x0[y][0] = 0;
         gap_x1[y][0] = VIEW_W;
+        if (hotbar_on && y >= HOTBAR_Y0 && y < HOTBAR_Y1) {     // fill.h: the hotbar starts closed
+            gap_n[y] = 2;
+            gap_x1[y][0] = HOTBAR_XL;
+            gap_x0[y][1] = HOTBAR_XR;
+            gap_x1[y][1] = VIEW_W;
+        }
     }
     open_rows = VIEW_H;
 

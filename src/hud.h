@@ -36,6 +36,21 @@ extern uint32_t prof_sort_cycles, prof_load_cycles, prof_cull_cycles, prof_proj_
 
 // autosave (worldAutosave): the icon, drawn into the frame on screen; each call moves its dot on
 void hudSaving(void);
+// The hotbar: 9 slots, the hearts and the hunger, at full resolution at the bottom centre (fill.h:
+// the slots are in rows fill.S leaves alone while hotbar_on; the hearts and hunger lie over the world). hotbarShow (each frame, before
+// projectScene) turns it on or off and draws it into both frames when it is new or changed
+#define HOTBAR_SLOTS  9
+extern const uint8_t hotbar_items[HOTBAR_SLOTS];   // the materials in the slots
+extern uint8_t hotbar_slot;                         // the one selected (hotbarSelect)
+// health and hunger in half icons, 0 .. 20 (nothing changes them yet): hotbarRedraw after a change
+extern uint8_t hud_health, hud_hunger;
+void hotbarShow(uint8_t on);
+// the hearts and hunger over the world: into the frame being drawn, after deinterlaceFrame
+void hotbarOverlay(void);
+void hotbarSelect(uint8_t slot);
+// draw it again: something wrote over it (worldAutosave builds the file in BUFFER_2)
+void hotbarRedraw(void);
+
 // a note (autosave failed) at the top right of the frame being drawn: deinterlaceFrame(HUD_ROWS)
 void hudNote(const char *s);
 

@@ -194,6 +194,7 @@ static int play(void) {
                     note = worldAutosave();
                     note_time = NOTE_TICKS;
                     windowInit();       // windowFollow below loads it all again
+                    hotbarRedraw();     // the merge used BUFFER_2
                 }
                 note_time = note_time > dt ? note_time - dt : 0;
                 if (autosave_time >= AUTOSAVE_TICKS) {
@@ -210,6 +211,7 @@ static int play(void) {
         }
         const uint8_t menu = title || paused;
         crosshairShow(!menu && edit_active);
+        hotbarShow(!menu && !loading);  // before projectScene: fill.S leaves its rows alone
         coloursUpdate(menu);         // before the chunks are filled
         // [left]/[right] held: the far boxes are not looked at, drop some to keep the frame short
         max_projected = (!menu && (kb_Data[7] & (kb_Left | kb_Right))) ? MAX_PROJECTED_TURN : MAX_PROJECTED;
@@ -264,6 +266,7 @@ static int play(void) {
                 hudNote(note);
             }
             deinterlaceFrame(hud_shown || noted ? HUD_ROWS : 0);
+            hotbarOverlay();
         }
         uint24_t present_start = CYCLES();
         presentFrame();
