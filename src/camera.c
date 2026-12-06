@@ -49,6 +49,13 @@ static const uint8_t axis_corners[4][4] = {
 // consecutive pages. n >= 2 GRID_RANGE: a box projectRecords culls, so no faces (ifs: see the
 // compiler bug in CLAUDE.md)
 void cameraInit(void) {
+    // shortcut: project.S steps from face_x to face_y and face_z with inc h, so the three pages must
+    // not cross a 64 KB boundary (they are 256-aligned, not 1024: up to 1 KB less bss padding). The
+    // link fixes it, so any run of a build shows it: stop here rather than draw wrong faces
+    const uint24_t at = (uint24_t)face_x;
+    if (((const uint8_t *)&at)[1] > 0xfd) {        // the page: byte 1 of the address
+        for (;;) {}
+    }
     uint8_t n = 0;
     do {
         if (n < GRID_RANGE) {               // box cell < camera cell
@@ -155,8 +162,8 @@ static void radBuild(uint8_t rd, uint8_t fd, uint8_t lr) {
 void setupCamera(void) {
     const uint8_t *yaw = (const uint8_t *)&player_yaw;
     const uint8_t angle = yaw[2];
-    const int24_t s = sinTable[angle];
-    const int24_t c = sinTable[(uint8_t)(angle + 64)];
+    const int24_t s = sinOf(angle);
+    const int24_t c = sinOf((uint8_t)(angle + 64));
     // N/E/S/W: the rotation is sampled at the step angle (the fraction of a step is ignored), so a
     // multiple of 64 steps is an exactly cardinal view, whatever the fraction (the fast path)
     cam_cardinal = (angle & 0x3f) == 0;

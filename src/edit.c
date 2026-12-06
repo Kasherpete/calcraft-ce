@@ -136,20 +136,11 @@ static uint8_t logSet(int24_t cx, int24_t cz, uint8_t xz, int8_t y, uint8_t mat)
 
 #pragma clang attribute pop     // per frame: for speed
 
-// the voxel record of chunk-local cell (x, Y = y + 1, z), or NOT_FOUND (runs are skipped)
-// (raycast calls it every frame for each cell: a pointer walk, Y first, which rejects most)
-static uint8_t findRecord(const chunk_t *ch, uint8_t x, int8_t Y, uint8_t z) {
-    const int8_t *r = ch->rec[0];
-    for (uint8_t n = ch->n; n != 0; n--, r += 5) {
-        if (r[1] != Y) {
-            continue;
-        }
-        if (r[0] == (int8_t)x && r[2] == (int8_t)z && !((uint8_t)r[4] & FACE_RUN_REC)) {
-            return (uint8_t)(ch->n - n);
-        }
-    }
-    return NOT_FOUND;
-}
+// the voxel record of chunk-local cell (x, Y = y + 1, z), or NOT_FOUND (runs are skipped): chunk.S
+// (raycast calls it every frame the ray moves, for each cell in the chunk's Y range)
+uint8_t findRecord(const int8_t (*rec)[5], uint8_t n, uint8_t x, int8_t Y, uint8_t z);
+_Static_assert(NOT_FOUND == 0xff && FACE_RUN_REC == 0x80, "chunk.S findRecord");
+#define findRecord(ch, x, Y, z)  findRecord((const int8_t (*)[5])(ch)->rec, (ch)->n, (x), (Y), (z))
 
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
 
@@ -320,10 +311,10 @@ static uint8_t editSet(int24_t x, int24_t y, int24_t z, uint8_t mat) {
     // the exposed faces: the chunk, and a neighbour the cell touches
     const uint8_t w = windowPos(ch);
     computeExposure(w);
-    if (lx == 0 && w % WINDOW > 0) {
+    if (lx == 0 && win_wx[w] > 0) {
         computeExposure(w - 1);
     }
-    if (lx == CHUNK_SIZE - 1 && w % WINDOW < WINDOW - 1) {
+    if (lx == CHUNK_SIZE - 1 && win_wx[w] < WINDOW - 1) {
         computeExposure(w + 1);
     }
     if (lz == 0 && w >= WINDOW) {
@@ -377,8 +368,8 @@ static uint8_t target_ok = 0;
 #define T_ONE  256
 static uint8_t raycast(hit_t *h, uint8_t row) {
     const uint8_t angle = ((const uint8_t *)&player_yaw)[2];
-    const int24_t d[3] = {sinTable[angle], (int24_t)row - CROSSHAIR_CENTRE,
-                          sinTable[(uint8_t)(angle + 64)]};
+    const int24_t d[3] = {sinOf(angle), (int24_t)row - CROSSHAIR_CENTRE,
+                          sinOf((uint8_t)(angle + 64))};
     // the eye's cells, and the high bytes of its fractions (1/256 units). Read from the globals:
     // CELL_OF of a local copy read stack bytes clang never stored (an int16_t read of an int32_t
     // breaks strict aliasing, so at -Oz it dropped the copy: player.h)
@@ -535,7 +526,7 @@ static uint8_t placeBlock(void) {
     // the side face towards the player, by the axis the view runs along most (NNE: south face,
     // ENE: west face; +z is north)
     const uint8_t angle = ((const uint8_t *)&player_yaw)[2];
-    const int24_t dx = sinTable[angle], dz = sinTable[(uint8_t)(angle + 64)];
+    const int24_t dx = sinOf(angle), dz = sinOf((uint8_t)(angle + 64));
     const int24_t ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
     if (ax > az) {
         aimCentre(0, dx > 0 ? -1 : 1);

@@ -17,8 +17,8 @@
 #define PX_INVERT   3       // the picture under it, inverted
 #define SIZE        32      // LCD pixels per side (LCD_CURSOR_SIZE_SMALL)
 #define ROW_BYTES   (SIZE / 4)
-#define IMG_PLUS    0       // cursor image indices (four 256-byte images fit the cursor RAM)
-#define IMG_DENIED  1
+#define IMG_PLUS    0       // cursor image indices (four 256-byte images fit the cursor RAM;
+#define IMG_DENIED  1       // 2 and 3 hold fill.S code: CURSOR_CODE, fill.h)
 #define LEFT        (LCD_WIDTH / 2 - SIZE / 2)    // the centre is between LCD columns 159 and 160
 
 static uint32_t timing2;    // lcd_Timing2 before crosshairInit (lcd_CrsrSetup changes it)

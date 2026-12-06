@@ -49,6 +49,7 @@ void cullLoop(int24_t row_x, int24_t row_z);
 // project.S has already kept only the side that points at the camera position most (.Llod_side),
 // so the order here doesn't matter and the table is fixed
 void sceneInit(void) {
+    fillInit();
     for (uint8_t m = 0; m < 64; m++) {
         uint8_t slot = (m & FACE_TOP) ? MAT_TOP : MAT_BOTTOM;
         if (m & (FACE_ZP | FACE_ZN)) {
@@ -134,7 +135,8 @@ static uint8_t fillLogged(uint8_t n) {
 
 // Projects and fills records rec[0 .. n), ox and oz their origin (chunk_t), a batch at a time. 0 when the frame is done:
 // every row covered or the most boxes projected
-__attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, const int8_t (*rec)[5], uint8_t n, uint8_t runs) {
+__attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, const int8_t (*rec)[5], uint8_t n, uint8_t runs,
+                                                     uint8_t y_in) {
     for (;;) {
         PROF(const uint24_t tp = CYCLES();)
         uint8_t room = PROJECT_BATCH;
@@ -143,7 +145,7 @@ __attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, co
         }
         project_full = 0;
         const uint8_t kept = projectRecords(rec, n, projected, room,
-                                            cam_bias_x + ox, cam_bias_z + oz, runs);
+                                            cam_bias_x + ox, cam_bias_z + oz, runs, y_in);
         PROF(const uint24_t tf = CYCLES(); prof_proj_cycles += tf - tp;)
         num_projected += kept;
         const uint8_t open = fillLogged(kept);
@@ -166,10 +168,24 @@ __attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, co
     }
 }
 
+// shortcut: shadows this many cells away or farther are not drawn (a few pixels there, and each
+// costs the same as a near one); raise if they visibly pop in
+#define SHADE_DIST   12
+
+// shared: run_exposed while chunks are drawn, groundShade's tables after (bss is short)
+#define SHADE_K0     (SHADE_DIST - 1 + CHUNK_SIZE)    // ks[k + SHADE_K0]: the least k groundShade keeps
+static union {
+    uint8_t run_exposed[CHUNK_MAX];
+    struct {
+        int24_t ks[SHADE_K0 + SHADE_DIST], kc[SHADE_K0 + SHADE_DIST];   // k sin, k cos
+        int24_t hs[CHUNK_SIZE + 1], hc[CHUNK_SIZE + 1];                 // n sin / 2, n cos / 2
+    } shade;
+} scratch;
+#define run_exposed scratch.run_exposed
+
 // projectRecords with no runs takes every record for a voxel (runs are normally left out by n:
 // they come last in a plain sort). For the highlighted block's chunk, sorted with its runs among the
 // voxels, they are hidden for the moment instead: exposed byte 0, "no face can show"
-static uint8_t run_exposed[CHUNK_MAX];
 static void hideRuns(chunk_t *ch, uint8_t hide) {
     for (uint8_t i = 0; i < ch->n; i++) {
         int8_t *e = &ch->rec[i][4];
@@ -197,7 +213,7 @@ static void highlightGround(void) {
         const int8_t z = (int8_t)(cell[2] - (win_cz - WINDOW_HALF) * CHUNK_SIZE);
         rec[0][3] = (int8_t)(g + MAT_HI + groundLevel(x, z) * MAT_LIGHT);
         fillBoxes(projected, projectRecords((const int8_t (*)[5])rec, 1, projected, 1,
-                                            cam_bias_x + cell[0] + 1, cam_bias_z + cell[2] + 1, 0));
+                                            cam_bias_x + cell[0] + 1, cam_bias_z + cell[2] + 1, 0, 0));
     }
 }
 
@@ -255,26 +271,40 @@ static uint8_t groundFog(uint8_t x, uint8_t z) {
 }
 
 // ---- the ground in shadow (light.h) ----
-// the most a rectangle (at most a chunk) reaches from its centre, 1/SUB units
-#define SHADE_REACH  (CHUNK_SIZE * SUB * 3 / 4)
-// shortcut: shadows this many cells away or farther are not drawn (a few pixels there, and each
-// costs the same as a near one); raise if they visibly pop in
-#define SHADE_DIST   12
 
-// After every box, so only in pixels nothing covers
+// After every box, so only in pixels nothing covers. Per rectangle no multiply or shift (each a
+// library call in C): its centre and half sizes in camera space are sums of per-frame tables, by
+// whole cells from the camera's cell (ks, kc), by half its size (hs, hc), and the eye's place in
+// its cell (base_x, base_z). Rounding apart from the exact rotation by a subunit or two, which the
+// 1/32 cell overlap covers
+extern uint8_t gridDist[256];
 static void groundShade(void) {
-    static int24_t nc[CHUNK_SIZE + 1], ns[CHUNK_SIZE + 1];     // n cos, n sin, by addition
+    int24_t *const ks = scratch.shade.ks, *const kc = scratch.shade.kc;
+    int24_t *const hs = scratch.shade.hs, *const hc = scratch.shade.hc;
     if (!shadows_on || !ground_shade_count || !groundSetup()) {
         return;
     }
     const int24_t s = cam_sin, c = cam_cos;
-    // 1/32 cell over each size: rectangles that share an edge round apart and showed seams
-    nc[0] = c >> 5;
-    ns[0] = s >> 5;
-    for (uint8_t i = 1; i <= CHUNK_SIZE; i++) {
-        nc[i] = nc[i - 1] + c;
-        ns[i] = ns[i - 1] + s;
+    int24_t a = -SHADE_K0 * s, b = -SHADE_K0 * c;
+    for (uint8_t i = 0; i < SHADE_K0 + SHADE_DIST; i++) {
+        ks[i] = a;
+        kc[i] = b;
+        a += s;
+        b += c;
     }
+    a = b = 0;
+    for (uint8_t i = 0; i <= CHUNK_SIZE; i++) {
+        hs[i] = a >> 1;
+        hc[i] = b >> 1;
+        a += s;
+        b += c;
+    }
+    // the eye in its cell, 1/SUB units (as groundSetup: byte 1 of the 16.16 value, halved)
+    const int24_t fx = ((const uint8_t *)&player_x)[1] >> 1, fz = ((const uint8_t *)&player_z)[1] >> 1;
+    const int24_t base_x = -((fx * c - fz * s) >> 7), base_z = -((fx * s + fz * c) >> 7);
+    // 1/32 cell over each size: rectangles that share an edge round apart and showed seams
+    const int24_t grow_c = c >> 6, grow_s = s >> 6;
+    const uint8_t fog_on = fog_dist < render_dist;
     // the camera's cell from the window's first (the window is centred on its chunk)
     const uint8_t camx = (uint8_t)(cam_cell_x - (win_cx - WINDOW_HALF) * CHUNK_SIZE);
     const uint8_t camz = (uint8_t)(cam_cell_z - (win_cz - WINDOW_HALF) * CHUNK_SIZE);
@@ -283,25 +313,35 @@ static void groundShade(void) {
         const uint8_t *r = ground_shades[i];
         const uint8_t x = r[0], z = r[1], nx = r[2], nz = r[3];
         // the rectangle's nearest cell, by bytes (window cells are under 64)
-        if ((int8_t)(x - camx) >= SHADE_DIST || (int8_t)(camx - x - nx) >= SHADE_DIST - 1 ||
-            (int8_t)(z - camz) >= SHADE_DIST || (int8_t)(camz - z - nz) >= SHADE_DIST - 1) {
+        const int8_t kx = (int8_t)(x - camx), kz = (int8_t)(z - camz);
+        if (kx >= SHADE_DIST || (int8_t)(-kx - nx) >= SHADE_DIST - 1 ||
+            kz >= SHADE_DIST || (int8_t)(-kz - nz) >= SHADE_DIST - 1) {
             continue;
         }
-        const int24_t dx = ground_ox + ((int24_t)(2 * x + nx - 1) << 6);
-        const int24_t dz = ground_oz + ((int24_t)(2 * z + nz - 1) << 6);
-        const int24_t cz = (dx * s + dz * c) >> 7;
-        if (cz + SHADE_REACH < ground_zn || cz - SHADE_REACH > ground_zf) {
+        const uint8_t ix = (uint8_t)(kx + SHADE_K0), iz = (uint8_t)(kz + SHADE_K0);
+        // the most it reaches from its centre, 1/SUB units: half its sizes added (and the 1/32)
+        const int24_t reach = ((int24_t)(uint8_t)(nx + nz + 1) << 6);
+        const int24_t cz = ks[ix] + kc[iz] + hs[nx] + hc[nz] + base_z;
+        if (cz + reach < ground_zn || cz - reach > ground_zf) {
             continue;
         }
-        const int24_t cx = (dx * c - dz * s) >> 7;
+        const int24_t cx = kc[ix] - ks[iz] + hc[nx] - hs[nz] + base_x;
         // wholly left or right of the view (a wider one: |x| <= 2 z)
-        const int24_t side = 2 * (cz + SHADE_REACH) + SHADE_REACH;
+        const int24_t side = 2 * (cz + reach) + reach;
         if (cx > side || cx < -side) {
             continue;
         }
-        const uint8_t fog = groundFog((uint8_t)(x + (nx >> 1)), (uint8_t)(z + (nz >> 1)));
-        n += groundQuads(cx, cz, -((nc[nx] + ns[nz]) >> 1), (nc[nz] - ns[nx]) >> 1,
-                         (nc[nx] - ns[nz]) >> 1, (ns[nx] + nc[nz]) >> 1,
+        // its middle cell in the fog (radTab, engine.h, as a box there would be)
+        uint8_t fog = 0;
+        if (fog_on) {
+            const int8_t mx = (int8_t)(kx + (nx >> 1)), mz = (int8_t)(kz + (nz >> 1));
+            if (gridDist[(uint8_t)(GRID_RANGE + mz)] >= radTab[RAD_FOG + GRID_RANGE + mx]) {
+                fog = MAT_FOGGED;
+            }
+        }
+        // half sizes: u = -(nx c + nz s) / 2, v = (nx c - nz s) / 2 (by world x and z), grown
+        const int24_t hcx = hc[nx] + grow_c, hsx = hs[nx] + grow_s, hcz = hc[nz] + grow_c, hsz = hs[nz] + grow_s;
+        n += groundQuads(cx, cz, -(hcx + hsz), hcz - hsx, hcx - hsz, hsx + hcz,
                          &projected[n], (uint8_t)(world->ground + r[4] * MAT_LIGHT + fog));
         if (n > PROJECT_BATCH - 3) {
             num_projected += n;
@@ -420,11 +460,20 @@ void projectScene(uint24_t base) {
         const int8_t (*rec)[5] = ch->rec;
         PROF(prof_records += n; prof_chunks++;)
         const uint8_t runs = run_faces[ch->mode];
+        // every record's Y has a grid index inside the tables: projectRecords skips the check (ifs:
+        // see the compiler bug in CLAUDE.md)
+        _Static_assert(CHUNK_SIZE == 8, "project.S .Lgxz: chunk-local X and Z are 0 .. 7");
+        uint8_t y_in = 0;
+        if (ch->ymin + cam_bias_y >= 0) {
+            if (ch->ymax + cam_bias_y < 2 * GRID_RANGE) {
+                y_in = 1;
+            }
+        }
         // The block under the crosshair in its highlight colours (edit.h). If runs draw some of
         // its faces (in the plain colours), its chunk is drawn without them
         const uint8_t t = editTargetRecord(ch);
         if (t == 0xff) {
-            if (!projectRange(ch->ox, ch->oz, rec, n, runs)) {
+            if (!projectRange(ch->ox, ch->oz, rec, n, runs, y_in)) {
                 goto done;
             }
         } else {
@@ -434,7 +483,7 @@ void projectScene(uint24_t base) {
                 hideRuns(ch, 1);
             }
             r[3] += MAT_HI;
-            const uint8_t more = projectRange(ch->ox, ch->oz, rec, n, hide ? 0 : runs);
+            const uint8_t more = projectRange(ch->ox, ch->oz, rec, n, hide ? 0 : runs, y_in);
             r[3] -= MAT_HI;
             if (hide) {
                 hideRuns(ch, 0);

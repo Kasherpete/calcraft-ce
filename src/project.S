@@ -1,7 +1,7 @@
 ; projectRecords: cull and project the scene.
 ;
 ;   uint8_t projectRecords(const int8_t (*rec)[5], uint8_t n, projected_box_t *out, uint8_t room,
-;                          int24_t bias_x, int24_t bias_z, uint8_t runs)
+;                          int24_t bias_x, int24_t bias_z, uint8_t runs, uint8_t y_in)
 ;
 ; For each record {X, Y, Z, material, exposed faces} of one chunk, in order: the faces facing the
 ; camera (face_x/y/z, by grid index) that are also exposed; none, and the box is skipped. Otherwise
@@ -12,7 +12,10 @@
 ;
 ; X and Z are chunk local: the grid index of a record is X + bias_x (Z + bias_z, and Y + cam_bias_y),
 ; where projectScene (scene.c) passes bias_x = cam_bias_x + the x of the first cell of the
-; chunk + 1. The voxel spans the cell whose grid index that is (engine.h).
+; chunk + 1. The voxel spans the cell whose grid index that is (engine.h). When every X and Z of
+; the chunk has an index inside the tables (all but the outer chunks of the window), the indices
+; are the bytes the face test adds up, with no range check (.Lgxz); the same for Y when y_in is
+; not 0 (the caller knows the chunk's Y range).
 ;
 ; Level of detail: a box whose nearest corner is at least cam_lod_rect deep becomes BOX_RECT, the
 ; rectangle of its x and y extent projected at its centre depth (4 projections instead of 12). It
@@ -223,6 +226,19 @@
 	PROJECT_TO V_LB, V_SB, CENTRE_Y, \sb
 	.endm
 
+; CORNER if bit sx of VAR(V_SX0) is set (the general path), else x 0 into slot sx
+	.macro	GCORNER sx, st, sb
+	bit	\sx, (VAR(V_SX0))
+	jp	z, .Lgc_skip\sx
+	CORNER	\sx, \st, \sb
+	jp	.Lgc_done\sx
+.Lgc_skip\sx:
+	or	a, a
+	sbc	hl, hl
+	ld	(OUT(\sx)), hl
+.Lgc_done\sx:
+	.endm
+
 ; grid line (record byte at iy + off) - 1 -> table index 3 n in hl, n checked against
 ; [0, 2 * GRID_RANGE) so n + 1 is in the table too. n = X + bias in 16 bits: X is a byte and the
 ; camera cell and the chunk origin (so the bias) are int16, so n is far from wrapping 16 bits and
@@ -328,6 +344,27 @@ _projectRecords:
 	ld	(.Lrgbz + 1), hl
 	ld	hl, (_cam_bias_y)
 	ld	(.Lrgby + 1), hl
+	; every X (Z) of the chunk, 0 .. 7, has a grid index in 0 .. 2 GRID_RANGE - 1
+	; when 0 <= bias <= 2 GRID_RANGE - 8: then x and z take the bytes of the face test
+	ld	c, 0x01			; ld bc, nn: on into the fast path
+	ld	de, 8 - 2 * GRID_RANGE - 1	; CHUNK_SIZE 8 (scene.c checks)
+	ld	hl, (iy + 18)
+	add	hl, de
+	jr	c, 1f			; bias_x outside (negative: huge)
+	ld	hl, (iy + 21)
+	add	hl, de
+	jr	nc, 2f
+1:	ld	c, 0xc3			; jp: the range checked path
+2:	ld	a, c
+	ld	(.Lgxz), a
+	ld	a, (_cam_bias_y)
+	ld	(.Lfby2 + 1), a
+	ld	a, (iy + 27)		; y_in
+	or	a, a
+	ld	a, 0x01
+	jr	nz, 3f
+	ld	a, 0xc3
+3:	ld	(.Lgy), a
 
 .Lrec:
 	ld	iy, (VAR(V_REC))
@@ -364,17 +401,49 @@ _projectRecords:
 	jp	z, .Lnext
 	ld	(VAR(V_EXPO)), a
 .Lra_end:
+	; ---- the faces towards the camera, by the low byte of the grid index (camera.c), that
+	; are also exposed. None: nothing of this box can show. First: it needs no rotation, and
+	; it rejects records the culling below would cost more on ----
+	ld	hl, _face_x
+	ld	a, (iy + 0)
+.Lfbx:	add	a, 0			; + bias_x (patched)
+	ld	l, a
+	ld	e, a			; (the x grid index, for the circles)
+	ld	c, (hl)
+	inc	h			; face_y (the next page: cameraInit checks there is no wrap)
+	ld	a, (iy + 1)
+.Lfby:	add	a, 0
+	ld	l, a
+	ld	a, (hl)
+	or	a, c
+	ld	c, a
+	inc	h			; face_z
+	ld	a, (iy + 2)
+.Lfbz:	add	a, 0
+	ld	l, a
+	ld	d, a			; (the z grid index)
+	ld	a, (hl)
+	or	a, c
+.Lft:	and	a, (VAR(V_EXPO))	; exposed, less runs (bits 6, 7 never face). Runs off: (iy + 4)
+	jp	z, .Lnext
+	ld	(VAR(V_FACES)), a
+	ld	(VAR(V_LT)), de		; the grid indices, for the circles (V_LT: free until YLOGS)
 
-	; ---- the rotated x and z grid lines of the box ----
-	GRID_INDEX 2, .Lgbz
-	add	hl, hl			; 6 n: {ZS, ZC} pairs
-	ld	de, _rotZ_
-	add	hl, de
-	ld	(VAR(V_CX)), hl		; (scratch until the general path)
-	GRID_INDEX 0, .Lgbx
-	add	hl, hl			; {XC, XS} pairs
+	; ---- the rotated x and z grid lines of the box. The chunk inside the tables: d and e (patched:
+	; ld bc, nn, harmless), else the checked path (jp) ----
+.Lgxz:	jp	.Lgxz_check
+	ld	h, 6			; 6 n: {ZS, ZC} pairs (mlt clears the upper byte)
+	ld	l, d
+	mlt	hl
+	ld	bc, _rotZ_
+	add	hl, bc
+	ld	(VAR(V_CX)), hl
+	ld	h, 6
+	ld	l, e
+	mlt	hl
 	ld	de, _rotX_
 	add	hl, de
+.Lgxz_done:
 
 	; ---- cull in camera space (engine.h lists the tests), cheapest rejections first ----
 	; depth of corner (X-1, Z-1): z00 = XS + ZC
@@ -429,9 +498,15 @@ _projectRecords:
 	sbc	hl, de			; 4 x00 + 5 z00 - cxl
 	jp	m, .Lskip
 
-	; camera y of the box top
+	; camera y of the box top. The chunk inside the tables: no check (patched as .Lgxz)
 	ld	iy, (VAR(V_REC))
-	GRID_INDEX 1, .Lgby
+.Lgy:	jp	.Lgy_check
+	ld	a, (iy + 1)
+.Lfby2:	add	a, 0			; + the low byte of cam_bias_y (patched)
+	ld	l, a
+	ld	h, 3
+	mlt	hl
+.Lgy_done:
 	ld	de, _camY_
 	add	hl, de
 	ld	hl, (hl)
@@ -450,34 +525,9 @@ _projectRecords:
 	sbc	hl, de			; yt + z00 - cyl
 	jp	m, .Lskip
 
-	; ---- the faces towards the camera, by the low byte of the grid index (camera.c), that
-	; are also exposed. None: nothing of this box can show ----
-	ld	hl, _face_x
-	ld	a, (iy + 0)
-.Lfbx:	add	a, 0			; + bias_x (patched)
-	ld	l, a
-	ld	e, a			; (the x grid index, for the circles)
-	ld	c, (hl)
-	inc	h			; face_y (the tables are 1024-aligned: no wrap)
-	ld	a, (iy + 1)
-.Lfby:	add	a, 0
-	ld	l, a
-	ld	a, (hl)
-	or	a, c
-	ld	c, a
-	inc	h			; face_z
-	ld	a, (iy + 2)
-.Lfbz:	add	a, 0
-	ld	l, a
-	ld	d, a			; (the z grid index)
-	ld	a, (hl)
-	or	a, c
-.Lft:	and	a, (VAR(V_EXPO))	; exposed, less runs (bits 6, 7 never face). Runs off: (iy + 4)
-	jp	z, .Lnext
-	ld	(VAR(V_FACES)), a
-
 	; ---- the render distance and fog circles (engine.h, radTab), by the cells from the
 	; camera's: the same at every yaw. The grid indices passed GRID_INDEX: below 2 GRID_RANGE ----
+	ld	de, (VAR(V_LT))
 	ld	hl, _gridDist
 	ld	l, d
 	ld	a, (hl)			; |dz|
@@ -610,6 +660,22 @@ _projectRecords:
 	ld	(_project_full), a
 	jr	.Lend
 
+	; the grid indices with the range check, for chunks at the edge of the tables (.Lgxz, .Lgy)
+.Lgxz_check:
+	GRID_INDEX 2, .Lgbz
+	add	hl, hl			; 6 n: {ZS, ZC} pairs
+	ld	de, _rotZ_
+	add	hl, de
+	ld	(VAR(V_CX)), hl		; (scratch until the general path)
+	GRID_INDEX 0, .Lgbx
+	add	hl, hl			; {XC, XS} pairs
+	ld	de, _rotX_
+	add	hl, de
+	jp	.Lgxz_done
+.Lgy_check:
+	GRID_INDEX 1, .Lgby
+	jp	.Lgy_done
+
 	; ==== level of detail: the rectangle of the x and y extent, at the centre depth. Each side
 	; projected straight into out[] (no logs kept: each is used once). Neighbouring boxes at
 	; the same depth project the same grid lines, so their rectangles meet exactly. A unit is at
@@ -688,11 +754,24 @@ _projectRecords:
 	or	a, a
 	sbc	hl, de
 	jp	m, .Lgen_clip
+	; the corners its faces use: a top or bottom all 4, sides only their own (2 or 3 of them).
+	; A corner left out gets x 0 (so fill.S sees no x outside 0 .. 255), and no face reads it
+	ld	a, (VAR(V_FACES))
+	ld	c, 15
+	cp	a, FACE_TOP
+	jr	nc, .Lgc_all
+	ld	hl, .Lcorner_mask
+	ld	de, 0
+	ld	e, a
+	add	hl, de
+	ld	c, (hl)
+.Lgc_all:
+	ld	(VAR(V_SX0)), c		; (V_SX0 is only the AXIS path)
 	ld	hl, (VAR(V_X00))
 	ld	(VAR(V_CX)), hl
 	ld	hl, (VAR(V_Z00))
 	ld	(VAR(V_CZ)), hl
-	CORNER	0, 4, 8
+	GCORNER	0, 4, 8
 
 	ld	hl, (VAR(V_X00))		; corner 1: + (c, s)
 	ld	de, (VAR(V_CAM_COS3))
@@ -702,7 +781,7 @@ _projectRecords:
 	ld	de, (VAR(V_CAM_SIN3))
 	add	hl, de
 	ld	(VAR(V_CZ)), hl
-	CORNER	1, 5, 9
+	GCORNER	1, 5, 9
 
 	ld	hl, (VAR(V_X00))		; corner 2: + (-s, c)
 	ld	de, (VAR(V_CAM_SIN3))
@@ -713,7 +792,7 @@ _projectRecords:
 	ld	de, (VAR(V_CAM_COS3))
 	add	hl, de
 	ld	(VAR(V_CZ)), hl
-	CORNER	2, 6, 10
+	GCORNER	2, 6, 10
 
 	ld	hl, (VAR(V_CX))		; corner 3: corner 2 + (c, s)
 	ld	de, (VAR(V_CAM_COS3))
@@ -723,10 +802,17 @@ _projectRecords:
 	ld	de, (VAR(V_CAM_SIN3))
 	add	hl, de
 	ld	(VAR(V_CZ)), hl
-	CORNER	3, 7, 11
+	GCORNER	3, 7, 11
 
 	ld	a, BOX_GEN
 	jp	.Ldone
+; the corners (bits 0 .. 3) the sides FACE_XP .. FACE_ZN use (engine.h): by the side bits
+.Lcorner_mask:
+	.set	i, 0
+	.rept	16
+	.byte	(0x0a * (i & FACE_XP)) | (0x05 * ((i & FACE_XN) >> 1)) | (0x0c * ((i & FACE_ZP) >> 2)) | (0x03 * ((i & FACE_ZN) >> 3))
+	.set	i, i + 1
+	.endr
 
 	; ==== any other yaw, with corners behind the near plane (see Near plane above) ====
 	; The 4 corners {x, z} into .Lcorn, each moved to the near plane if behind it into .Lclp
@@ -1767,8 +1853,9 @@ _project_left:	.zero	1			; records not done (engine.h)
 .Lr_ve:		.zero	12
 
 ; Faces of a box towards the camera by the grid index of each axis (camera.c, cameraInit):
-; three consecutive pages, so inc h steps from one to the next
-	.balign	1024
+; three consecutive pages, so inc h steps from one to the next. Only 256-aligned (1024, so that h
+; never wraps, cost up to 1 KB of padding): cameraInit checks the link put them in one 64 KB bank
+	.balign	256
 	.global	_face_x, _face_y, _face_z
 _face_x:	.zero	256
 _face_y:	.zero	256

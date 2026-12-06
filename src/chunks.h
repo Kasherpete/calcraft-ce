@@ -121,6 +121,8 @@ typedef struct {
 #define CHUNKS_APPVAR  "VXSCRTCH"               // the scratch AppVar for the rest, if any (deleted on exit)
 
 extern chunk_t *win[WINDOW_N];         // the chunk at window position (dz + 3) * 7 + (dx + 3)
+// a window position's x and z (w % WINDOW, w / WINDOW: a byte division is a library call)
+extern const uint8_t win_wx[WINDOW_N], win_wz[WINDOW_N];
 extern int24_t  win_cx, win_cz;        // the chunk the window is centred on
 extern uint8_t  visit_order[WINDOW_N]; // window positions by distance from the centre, nearest first
 // 0 draws every chunk without its runs (sorted plainly, voxels drawing all their faces). Clear every

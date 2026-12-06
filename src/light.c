@@ -171,7 +171,7 @@ static void shadeGround(void) {
         if (!(ch->light & CHUNK_SHADED)) {
             continue;
         }
-        const uint8_t x0 = (uint8_t)(w % WINDOW * CHUNK_SIZE), z0 = (uint8_t)(w / WINDOW * CHUNK_SIZE);
+        const uint8_t x0 = (uint8_t)(win_wx[w] * CHUNK_SIZE), z0 = (uint8_t)(win_wz[w] * CHUNK_SIZE);
         uint8_t full[CHUNK_SIZE], half[CHUNK_SIZE];
         memcpy(full, ch->shade, sizeof full);
         memset(half, 0, sizeof half);
@@ -205,7 +205,7 @@ static void lightChunk(uint8_t w) {
     chunk_t *ch = win[w];
     const uint8_t day = sky_light >= LIGHT_MAX;
     uint8_t n = 0;
-    const int8_t wx = (int8_t)(w % WINDOW), wz = (int8_t)(w / WINDOW);
+    const int8_t wx = (int8_t)(win_wx[w]), wz = (int8_t)(win_wz[w]);
     for (int8_t dz = -1; dz <= 1; dz++) {
         for (int8_t dx = -1; dx <= 1; dx++) {
             const uint8_t nx = (uint8_t)(wx + dx), nz = (uint8_t)(wz + dz);
@@ -254,7 +254,7 @@ static void lightChunk(uint8_t w) {
 
 // whether flag is set for window position w or one of its 8 neighbours
 static uint8_t near(uint8_t w, const uint8_t *flag) {
-    const uint8_t wx = w % WINDOW, wz = w / WINDOW;
+    const uint8_t wx = win_wx[w], wz = win_wz[w];
     for (uint8_t z = wz ? wz - 1 : 0; z <= wz + 1 && z < WINDOW; z++) {
         for (uint8_t x = wx ? wx - 1 : 0; x <= wx + 1 && x < WINDOW; x++) {
             if (flag[z * WINDOW + x]) {
@@ -289,8 +289,8 @@ static void lightGround(void) {
                 return;
             }
             int8_t *l = ground_lamps[ground_lamp_count++];
-            l[0] = (int8_t)(w % WINDOW * CHUNK_SIZE + r[0]);
-            l[1] = (int8_t)(w / WINDOW * CHUNK_SIZE + r[2]);
+            l[0] = (int8_t)(win_wx[w] * CHUNK_SIZE + r[0]);
+            l[1] = (int8_t)(win_wz[w] * CHUNK_SIZE + r[2]);
             l[2] = y;
         }
     }
@@ -313,11 +313,17 @@ uint8_t groundLevel(int8_t x, int8_t z) {
 // that left the window keeps lighting it, as it should)
 void lightWindow(const uint8_t *fresh) {
     uint8_t lamps[WINDOW_N];
+    uint8_t any = 0;                    // a new chunk has lamps: then old ones next to it too
     for (uint8_t w = 0; w < WINDOW_N; w++) {
-        lamps[w] = fresh[w] && (win[w]->light & CHUNK_LAMPS);
+        lamps[w] = 0;                   // (ifs: see the compiler bug in CLAUDE.md)
+        if (fresh[w]) {
+            if (win[w]->light & CHUNK_LAMPS) {
+                lamps[w] = any = 1;
+            }
+        }
     }
     for (uint8_t w = 0; w < WINDOW_N; w++) {
-        if (fresh[w] || near(w, lamps)) {
+        if (fresh[w] || (any && near(w, lamps))) {
             lightChunk(w);
         }
     }

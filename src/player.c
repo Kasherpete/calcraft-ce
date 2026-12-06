@@ -233,7 +233,7 @@ static void updateMotion(uint8_t keys, uint24_t dt) {
         const uint8_t angle = ((const uint8_t *)&player_yaw)[2];
         const int24_t walk = (walk_vel * (int24_t)dt) >> 7;
         const int24_t strafe = (strafe_vel * (int24_t)dt) >> 7;
-        const int24_t s = sinTable[angle], c = sinTable[(uint8_t)(angle + 64)];
+        const int24_t s = sinOf(angle), c = sinOf((uint8_t)(angle + 64));
         // x along (sin, cos) for walking, (cos, -sin) for strafing; sinTable is x SUB = 128
         const int24_t dx = (walk * s + strafe * c) >> 7, dz = (walk * c - strafe * s) >> 7;
         // In the open (the usual case) one query for both axes. Against something, each axis on

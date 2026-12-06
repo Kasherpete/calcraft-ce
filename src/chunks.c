@@ -166,7 +166,7 @@ void sortChunk(chunk_t *ch) {
 
 // chunk.S: the n file records as records {x, y + 1, z, material, faces}, and the least and greatest
 // record Y in yrange[0] and [1]
-void copyVoxels(int8_t (*rec)[5], const world_voxel_t *v, uint8_t n, int8_t *yrange);
+uint8_t copyVoxels(int8_t (*rec)[5], const world_voxel_t *v, uint8_t n, int8_t *yrange);
 
 // Copies chunk (cx, cz) from the world file into ch (an empty chunk outside the world)
 static void loadChunk(chunk_t *ch, int24_t cx, int24_t cz) {
@@ -179,7 +179,7 @@ static void loadChunk(chunk_t *ch, int24_t cx, int24_t cz) {
     ch->n = n;
     ch->runs = runs;
     ch->sorted = 0;
-    copyVoxels(ch->rec, v, n, &ch->ymin);
+    const uint8_t lamp = copyVoxels(ch->rec, v, n, &ch->ymin);
     // the runs: the file has them after the voxels (worldOpen checked)
     uint8_t r = 0;
     while (r < n && (v[n - 1 - r].faces & FACE_RUN_REC)) {
@@ -191,8 +191,10 @@ static void loadChunk(chunk_t *ch, int24_t cx, int24_t cz) {
     ch->light = 0;
     if (edit_count) {
         editApplyChunk(ch);     // (no call without edits: chunk loads are ~5% faster)
+        lightScan(ch);          // the edits may have placed or broken a lamp
+    } else if (lamp) {
+        ch->light = CHUNK_LAMPS;    // what lightScan finds (copyVoxels looked)
     }
-    lightScan(ch);
 }
 
 
@@ -275,7 +277,7 @@ void computeExposure(uint8_t w) {
     }
 
     occMark(ch->rec, ch->n, ybase);
-    const uint8_t wx = w % WINDOW;
+    const uint8_t wx = win_wx[w];
     if (wx > 0) {
         const chunk_t *nb = win[w - 1];
         occNeighbour(nb->rec, nb->n, 0, CHUNK_SIZE - 1, -1, ybase, ylen);
@@ -382,7 +384,7 @@ void windowInit(void) {
     uint8_t k = 0;
     for (uint8_t d = 0; d <= 2 * WINDOW_HALF; d++) {
         for (uint8_t w = 0; w < WINDOW_N; w++) {
-            const int8_t dx = (int8_t)(w % WINDOW) - WINDOW_HALF, dz = (int8_t)(w / WINDOW) - WINDOW_HALF;
+            const int8_t dx = (int8_t)win_wx[w] - WINDOW_HALF, dz = (int8_t)win_wz[w] - WINDOW_HALF;
             if ((dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) == d) {
                 visit_order[k++] = w;
             }
@@ -394,6 +396,12 @@ void windowInit(void) {
     win_cx = CHUNK_NONE;
 }
 
+_Static_assert(WINDOW == 7, "win_wx, win_wz");
+const uint8_t win_wx[WINDOW_N] = {0, 1, 2, 3, 4, 5, 6, 0, 1, 2, 3, 4, 5, 6, 0, 1, 2, 3, 4, 5, 6, 0, 1, 2, 3, 4,
+                                  5, 6, 0, 1, 2, 3, 4, 5, 6, 0, 1, 2, 3, 4, 5, 6, 0, 1, 2, 3, 4, 5, 6};
+const uint8_t win_wz[WINDOW_N] = {0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3,
+                                  3, 3, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6};
+
 // v mod WINDOW in 0 .. WINDOW - 1 (a division: once per axis and window update)
 static uint8_t modWindow(int24_t v) {
     const int24_t m = v % WINDOW;
@@ -402,7 +410,7 @@ static uint8_t modWindow(int24_t v) {
 
 // whether flag is set for a window neighbour of w (fresh[], or win[]->edited with fresh NULL)
 __attribute__((minsize)) static uint8_t neighbourSet(uint8_t w, const uint8_t *fresh) {
-    const uint8_t wx = w % WINDOW;
+    const uint8_t wx = win_wx[w];
     uint8_t nb[4], k = 0;
     if (wx > 0) {
         nb[k++] = w - 1;

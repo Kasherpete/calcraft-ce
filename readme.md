@@ -155,6 +155,7 @@ utils/test/run_collide_test.sh /tmp/c              # scripted collision test
 - [x] Fix lighting glitch
 - ~~[ ] Make leaves have a bit of day lighting~~
 - [x] Add shadows
+- [ ] Add animations for breaking blocks
 
 ## Changelog
 

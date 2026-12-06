@@ -35,7 +35,7 @@ RENDER_DIST = 24        # largest far plane, in world units (GRID_RANGE). The 7 
 NEAR_PLANE = 23
 LOG_STEPS = 128         # log table resolution: steps per doubling (0.54% per step; 256 was 7 KB more)
 SIN_STEPS = 256         # yaw angles per full turn
-LOG_ZERO = -400         # logTable[0]: low enough that a = 0 always projects to offset 0
+LOG_ZERO = -318         # logTable[0]: low enough that a = 0 always projects to offset 0
 
 FAR_PLANE = RENDER_DIST * SUBUNITS
 
@@ -50,6 +50,9 @@ def main():
     assert VIEW_HALF_WIDTH * CULL_X_DEN == FOCAL_LENGTH * CULL_X_NUM, \
         "horizontal culling must match the viewport (project.S hard-codes 4 x vs 5 z)"
 
+    # only a quarter of the sine is stored (sinOf): the rest must follow from it exactly
+    assert all(sin_table[a] == (-1 if a & 128 else 1) * sin_table[(128 - (a & 127)) if (a & 127) > 64 else (a & 127)]
+               for a in range(SIN_STEPS)), "sinOf: quarter-wave symmetry"
     # Size the tables so project.S needs no range check: cover every |a| and every log difference
     # logTable[|a|] - logTable[z] that survives the culling in project.S.
     #   Every corner has z < FAR_PLANE, and the farthest one z >= NEAR_PLANE. A corner nearer than
@@ -71,8 +74,12 @@ def main():
     def y_bound(zmax):
         return zmax + SUBUNITS
 
-    # zmax < FAR_PLANE: the log table must reach the largest |a| of all
-    log_table_len = max(x_bound(FAR_PLANE - 1), y_bound(FAR_PLANE - 1)) + 1
+    # zmax < FAR_PLANE: the log table must reach the largest |a| of all. The render distance is
+    # also a circle (radTab, tested in project.S before any projection): a kept box's corners are
+    # within (4 RENDER_DIST - 1) / 4 cells of the eye, so |x| and z are too (64 of slack for the
+    # rounded sines). 0x0F00: ground.S halves past it, and occlude.S saturates at 5/4 of the far plane
+    circle = (4 * RENDER_DIST - 1) * SUBUNITS // 4 + 64
+    log_table_len = max(min(x_bound(FAR_PLANE - 1), circle), min(y_bound(FAR_PLANE - 1), circle + SUBUNITS), 0x0F00) + 1
 
     log_table = [LOG_ZERO] + [rnd(LOG_STEPS * math.log2(v)) for v in range(1, log_table_len)]
     log_table3 = [3 * v for v in log_table]  # stored x3, see the module docstring
@@ -143,7 +150,8 @@ def main():
 #ifndef __ASSEMBLER__
 #include <stdint.h>
 // round(TABLE_SUBUNITS * sin(2 pi a / SIN_TABLE_LEN))
-extern const int24_t sinTable[SIN_TABLE_LEN];
+extern const uint8_t sinQuarter[SIN_TABLE_LEN / 4 + 1];
+int24_t sinOf(uint8_t a);
 // 3 * round({LOG_STEPS} * log2(v)), v in 1/TABLE_SUBUNITS units. x3 so that the difference of two
 // entries is a byte offset into expTable. [0] makes a = 0 project to 0
 extern const int24_t logTable[LOG_TABLE_LEN];
@@ -159,8 +167,8 @@ extern const uint24_t recipTable[RECIP_TABLE_LEN];
 
     tables = banner + f"""#include "projection_tables.h"
 
-const int24_t sinTable[SIN_TABLE_LEN] = {{
-{rows(sin_table)}
+const uint8_t sinQuarter[SIN_TABLE_LEN / 4 + 1] = {{
+{rows(sin_table[:SIN_STEPS // 4 + 1])}
 }};
 
 const int24_t logTable[LOG_TABLE_LEN] = {{
@@ -170,6 +178,15 @@ const int24_t logTable[LOG_TABLE_LEN] = {{
 const int24_t expTable[EXP_TABLE_LEN] = {{
 {rows(exp_table)}
 }};
+
+// the sine table entry of angle a, from the quarter wave: sin(a) = sin(128 - a) = -sin(a + 128).
+// Not inlined: per frame only, and each inlined copy was bigger than the call
+__attribute__((noinline)) int24_t sinOf(uint8_t a) {{
+    uint8_t n = a & 0x7F;
+    if (n > SIN_TABLE_LEN / 4)
+        n = SIN_TABLE_LEN / 2 - n;
+    return (a & 0x80) ? -(int24_t)sinQuarter[n] : sinQuarter[n];
+}}
 
 const uint24_t recipTable[RECIP_TABLE_LEN] = {{
 {rows(recip_table, 10)}

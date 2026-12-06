@@ -1,14 +1,15 @@
 ; The per-voxel loops of chunk loading and exposure (chunks.c: loadChunk, computeExposure).
 ;
-;   void copyVoxels(int8_t (*rec)[5], const world_voxel_t *v, uint8_t n, int8_t *yrange)
+;   uint8_t copyVoxels(int8_t (*rec)[5], const world_voxel_t *v, uint8_t n, int8_t *yrange)
 ;   void occMark(const int8_t (*rec)[5], uint8_t n, uint8_t ybase)
 ;   void occNeighbour(const int8_t (*rec)[5], uint8_t n, uint8_t axis, uint8_t edge, int24_t at,
 ;                     uint8_t ybase, uint8_t ylen)
 ;   void occExpose(int8_t (*rec)[5], uint8_t n, uint8_t ybase)
+;   uint8_t findRecord(const int8_t (*rec)[5], uint8_t n, uint8_t x, int8_t Y, uint8_t z)
 ;
 ; copyVoxels turns n file records {x + 8 z, y, material, faces} (world.h) into records {x, Y = y + 1,
 ; z, material, faces}, and stores the least and greatest Y in yrange[0] and [1] (127 and -128 for
-; n = 0).
+; n = 0). Returns nonzero if a voxel (not a run) is a lamp (MAT_LAMP): light.c then needs no scan.
 ;
 ; The occupancy grid (chunks.c, OCC) holds one byte per cell of a chunk and a border of one around
 ; it, 0 or 1: OCC_ROW bytes per row of x, OCC_LAYER per layer of z rows. occ_layer[L] is the
@@ -88,6 +89,7 @@ _copyVoxels:
 	ld	iy, (iy + 6)		; v
 	ld	c, 0xff			; least Y, biased by 0x80 (unsigned order)
 	ld	h, 0			; greatest
+	ld	l, h			; a lamp seen
 	inc	b
 	dec	b
 	jr	z, .Lcopied
@@ -114,9 +116,12 @@ _copyVoxels:
 	and	a, 7
 	ld	(de), a
 	inc	de
-	ld	a, (iy + 2)		; material
+	ld	a, (iy + 2)		; material (the block only in the file, length too in a run)
 	ld	(de), a
 	inc	de
+	cp	a, MAT_LAMP
+	jr	z, .Lcopy_lamp
+.Lcopy_faces:
 	ld	a, (iy + 3)		; exposed faces
 	ld	(de), a
 	inc	de
@@ -132,7 +137,13 @@ _copyVoxels:
 	ld	a, h
 	xor	a, 0x80
 	ld	(iy + 1), a
+	ld	a, l
 	ret
+.Lcopy_lamp:				; a lamp, unless a run of one cell
+	bit	7, (iy + 3)		; FACE_RUN_REC
+	jr	nz, .Lcopy_faces
+	inc	l
+	jr	.Lcopy_faces
 
 
 	.section	.text._occMark,"ax",@progbits
@@ -279,6 +290,43 @@ _occExpose:
 ; uint8_t lampLight(int8_t (*rec)[5], uint8_t n, const int8_t (*lamp)[3], uint8_t lamps)
 ; ixl: the least distance, ixh: the light bits seen. The record cell is patched into the loop over
 ; the lamps. Distances through gridDist (sort.S, 256 aligned): |d| at d + GRID_RANGE
+; findRecord (edit.c: the crosshair ray, every frame it moves, and the edits): the index of the
+; voxel record {x, Y, z} among rec[0 .. n), runs (FACE_RUN_REC) skipped, or 0FFh. Y first: it
+; rejects most. About 45 cycles per record that does not match (clang: about 130)
+	.section	.text._findRecord,"ax",@progbits
+	.global	_findRecord
+	.type	_findRecord,@function
+_findRecord:
+	ld	iy, 0
+	add	iy, sp
+	ld	b, (iy + 6)		; n
+	ld	h, b
+	ld	d, (iy + 9)		; x
+	ld	c, (iy + 12)		; Y
+	ld	e, (iy + 15)		; z
+	ld	iy, (iy + 3)
+	inc	b
+	jr	2f
+1:	ld	a, (iy + 1)
+	cp	a, c
+	jr	z, 3f
+4:	lea	iy, iy + 5
+2:	djnz	1b
+	ld	a, 0xff			; not found
+	ret
+3:	ld	a, (iy + 0)
+	cp	a, d
+	jr	nz, 4b
+	ld	a, (iy + 2)
+	cp	a, e
+	jr	nz, 4b
+	bit	7, (iy + 4)		; FACE_RUN_REC: a run, not a voxel
+	jr	nz, 4b
+	ld	a, h
+	sub	a, b			; the index: n - the records left, this one included
+	ret
+
+
 	.section	.text._lampLight,"ax",@progbits
 	.global	_lampLight
 _lampLight:
