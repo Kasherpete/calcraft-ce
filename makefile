@@ -50,8 +50,10 @@ $(BINDIR)/%.8xv: utils/make_world.py
 
 # the relocations of the routines that run from flash (src/flashcode.c, utils/gen_relocs.py)
 obj/relocs.h: obj/src/project.S.o obj/src/fill.S.o obj/src/sort.S.o utils/gen_relocs.py
-	$(Q)python3 utils/gen_relocs.py $@ project obj/src/project.S.o .text._projectRecords \
+	$(Q)python3 utils/gen_relocs.py --budget 8192 obj/src/project.S.o:_projectBody:_projectBodyEnd obj/src/fill.S.o:_fillBody:_fillBodyEnd obj/src/fill.S.o:_cursorBody:_cursorBodyEnd obj/src/sort.S.o:_sortBody:_sortBodyEnd $@ project obj/src/project.S.o .text._projectRecords \
 		fill obj/src/fill.S.o .text._fillBoxes fillcur obj/src/fill.S.o .text._fillCursor:.text._fillBoxes \
+		cur obj/src/fill.S.o .text._fillCursor fillin obj/src/fill.S.o .text._fillBoxes:.text._fillCursor \
+		spans obj/src/fill.S.o .text._drawSpans:.text._fillCursor \
 		sort obj/src/sort.S.o .text._sortRecords
 obj/src/flashcode.c.bc obj/src/flashcode.c.s: obj/relocs.h
 

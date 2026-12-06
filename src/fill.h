@@ -18,8 +18,9 @@
 // but about 200 more per span): 9-byte records (see fill.S, "Spans")
 #define LONG_MIN        28
 
-// fill.S runs its hottest loops from the LCD cursor image RAM (opcode fetches there are faster than
-// from RAM): images 1 to 3, past the crosshair's image 0 (crosshair.c). fillInit copies them
+// fill.S runs its hottest loops (the cursor block) from flash (flashcode.c) or, if that does not
+// work, from the LCD cursor image RAM (opcode fetches there are faster than from RAM): images 1 to 3,
+// past the crosshair's image 0 (crosshair.c). fillInit copies them there
 #define CURSOR_CODE     0xE30900
 #define CURSOR_CODE_MAX 768
 
@@ -33,7 +34,7 @@
 // calls return at once). Touches no frame buffer, unless the span list fills up: then it waits for
 // the back buffer (waitForBufferScan) and draws the spans so far. Runs with interrupts disabled.
 void fillBegin(uint24_t base);
-// Once, before any of these: copies the cursor block to CURSOR_CODE
+// Once, before any of these and after flashCodeInit (flashcode.c): sets up the cursor block where it runs
 void fillInit(void);
 uint8_t fillBoxes(const projected_box_t *boxes, uint24_t n);
 // Between fillBoxes calls: non-zero if a row y0 .. y0 + rows - 1 (rows >= 1, inside the viewport)

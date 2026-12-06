@@ -52,7 +52,6 @@ void cullLoop(int24_t row_x, int24_t row_z);
 // so the order here doesn't matter and the table is fixed
 void sceneInit(void) {
     fillInit();
-    flashFillPatch();
     for (uint8_t m = 0; m < 64; m++) {
         uint8_t slot = (m & FACE_TOP) ? MAT_TOP : MAT_BOTTOM;
         if (m & (FACE_ZP | FACE_ZN)) {

@@ -120,9 +120,6 @@
 #endif
 
 
-/* the address of a label of the cursor block where it runs. No parentheses: see CLAUDE.md */
-#define CUR(l)		CURSOR_CODE + l - .Lcur
-
 #define B_N		0
 #define B_XL		1
 #define B_XR		2
@@ -580,17 +577,10 @@ _fillBody:
 	ret
 
 
-; ---- a = the colour: into the row loop, and what turns it into the other phase of the
-; checkerboard (its nibbles swapped, on every other row) and back. Clobbers a, l
+; ---- a = the colour of the face: into .Lcolv (the row loop turns it into the other phase of the
+; checkerboard, its nibbles swapped, on every other row)
 .Lcolour:
 	ld	(.Lcolv), a
-	ld	l, a
-	rrca
-	rrca
-	rrca
-	rrca
-	xor	a, l
-	ld	(CUR(.Lsm_mask) + 1), a
 	ret
 
 
@@ -757,7 +747,7 @@ _fillBody:
 ; ---- 2. rows [max(ymin, 0), min(ymax, VIEW_H)), trimmed to rows where something can show
 ; (faces and rectangles) ----
 .Lrows_setup:
-	call	CUR(.Lrows_find)
+	call	.Lrows_find
 	ret	nc			; nothing of it can show
 	jp	.Lrows_found
 
@@ -877,14 +867,16 @@ _fillBody:
 	ld	a, (.Lpage + L_R0)
 	rrca
 	jr	nc, .Lsm_even
-	ld	hl, CUR(.Lsm_mask) + 1
 	ld	a, c
-	xor	a, (hl)
+	rrca
+	rrca
+	rrca
+	rrca
 	ld	c, a
 .Lsm_even:
 	ld	(.Lrow_sp), sp
 	ld	sp, (.Lspanp)
-	jp	CUR(.Lrow)
+	jp	.Lrow
 .Lrows_done:
 	ld	(.Lspanp), sp
 	ld	sp, (.Lrow_sp)
@@ -958,7 +950,7 @@ _fillBody:
 	ld	hl, (ix + B_ROWBASE)
 	add	hl, de
 	push	hl			; the address past the end
-	jp	CUR(.Lrow_next)
+	jp	.Lrow_next
 
 ; the start of .Lrow_multi is in the cursor block (.Lcur)
 .Lgap_emit:
@@ -1005,12 +997,12 @@ _fillBody:
 	ld	(iy + 2), a
 	ld	a, (ix + B_XL)
 	ld	(iy + 1), a		; [g0, xl)
-	jp	CUR(.Lrow_next)
+	jp	.Lrow_next
 .Lgap_full:
 	ld	a, (ix + B_XL)		; no room: [xr, g1) keeps the background (see the header)
 	ld	(iy + 1), a
 	ld	(ix + B_BG), 1
-	jp	CUR(.Lrow_next)
+	jp	.Lrow_next
 .Lg_to_g1:
 	; [xl, g1): the interval becomes [g0, xl), and the next one may overlap too
 	ld	a, (iy + 1)
@@ -1018,7 +1010,7 @@ _fillBody:
 	sub	a, e
 	EMIT
 	lea	iy, iy + 2
-	jp	CUR(.Lgap)
+	jp	.Lgap
 .Lg_from_g0:
 	; xl <= g0: the span starts at g0
 	ld	e, (iy + 0)
@@ -1028,7 +1020,7 @@ _fillBody:
 	ld	(iy + 0), a		; [xr, g1) stays open, and nothing right of it can overlap
 	sub	a, e
 	EMIT
-	jp	CUR(.Lrow_next)
+	jp	.Lrow_next
 .Lg_all:
 	; the whole interval: remove it (move the rest and the sentinel down one place)
 	ld	a, (iy + 1)
@@ -1052,10 +1044,10 @@ _fillBody:
 	pop	de
 	pop	bc
 	dec	(ix + B_N)
-	jp	nz, CUR(.Lgap)		; the next interval is now at iy
+	jp	nz, .Lgap		; the next interval is now at iy
 	ld	hl, .Lopen
 	dec	(hl)			; closed
-	jp	CUR(.Lrow_next)
+	jp	.Lrow_next
 
 
 ; ==================================================================================================
@@ -1189,8 +1181,8 @@ _fillBody:
 	ld	b, (V(L_COUNT))
 	bit	0, (V(L_CLAMPE))
 	ld	ix, (V(L_OUTP))
-	jp	nz, CUR(.Lclamp)
-	jp	CUR(.Lfast)
+	jp	nz, .Lclamp
+	jp	.Lfast
 ; the loops themselves (.Lfast, .Lclamp) are in the cursor block (.Lcur)
 
 
@@ -1502,9 +1494,9 @@ _drawSpans:
 	; ---- the spans ----
 .Lspans:
 	ld	sp, (.Lspanp)
-	ld	ix, CUR(.Ldraw_page)
-	ld	iy, CURSOR_CODE + 256	; the page of the push run (.Llong_tab entries are offsets in it)
-	jp	CUR(.Ldraw_next)
+	ld	ix, .Ldraw_page
+	ld	iy, .Lpush_page		; the page of the push run (.Llong_tab entries are offsets in it)
+	jp	.Ldraw_next
 
 ; the draw page (.Ldraw_page, .Ldraw_next) is in the cursor block (.Lcur)
 
@@ -1548,15 +1540,20 @@ _drawSpans:
 
 
 ; ==================================================================================================
-; ---- the cursor block: copied by fillInit to CURSOR_CODE, the LCD cursor image RAM past the
-; crosshair's image (crosshair.c), where an opcode fetch costs about 2.7 cycles a byte instead
-; of 4 (measured in CEmu: a fetch-bound loop 26% faster). Only the hottest loops: the span writer,
-; the one-interval path of the row loop and the start of the several-interval one, the edge loops,
-; and the search for the rows of a face that can show. Code here runs at CUR(label): jumps inside it are jr,
-; or jp CUR(...), and jumps out of it are absolute (the rest of the program stays where it is)
+; ---- the cursor block: the hottest loops of the filler (the span writer, the one-interval path of
+; the row loop, the start of the several-interval one, the edge loops, the search for the rows of
+; a face that can show). It runs from the archive (flashcode.c: an opcode fetch from flash in the
+; cache costs 2 cycles a byte, from the LCD cursor image RAM 3, from RAM 4) or, if that does not
+; work, from the cursor image RAM past the crosshair's image (CURSOR_CODE, fill.h); fillInit puts
+; it there. Either way it is rebased like the bodies (obj/relocs.h): it holds absolute addresses
+; of itself, the words of fillBoxes and drawSpans that point into it are patched, and it must start
+; on a 256-byte boundary where it runs (the draw page and the push run are indexed by their low byte).
+; No self-modifying code
 	.section	.text._fillCursor,"ax",@progbits
+	.global	_cursorBody, _cursorBodyEnd
+_cursorBody:
 .Lcur:
-.Ldraw_page:			; = .Lcur: 256-aligned at CURSOR_CODE
+.Ldraw_page:			; = .Lcur: 256-aligned where it runs
 	jp	.Ldraw_exit		; entry point 0: the end of the list
 	jp	.Llong0			; 4, 8, 12: a long span with len % 3 = 0, 1, 2
 	jp	.Llong1
@@ -1621,9 +1618,11 @@ _drawSpans:
 	sub	a, e
 	EMIT_C
 .Lrow_next:
-	ld	a, c			; the other phase of the checkerboard
-.Lsm_mask:
-	xor	a, 0			; patched: the colour xor itself with the nibbles swapped
+	ld	a, c			; the other phase of the checkerboard: the nibbles swapped
+	rrca
+	rrca
+	rrca
+	rrca
 	ld	c, a
 	lea	ix, ix + GAP_BLOCK
 	dec	b
@@ -1631,7 +1630,7 @@ _drawSpans:
 .Lrow:
 	ld	a, (ix + B_N)
 	dec	a
-	jp	nz, CUR(.Lrow_multi)
+	jp	nz, .Lrow_multi
 	ld	hl, (ix + B_XL)		; l = xl, h = xr
 	ld	a, (ix + B_GAPS)
 	cp	a, l
@@ -1701,7 +1700,7 @@ _drawSpans:
 	ld	de, 0
 	or	a, a
 	sbc	hl, de
-	jp	p, CUR(.Lfr_top)
+	jp	p, .Lfr_top
 	sbc	hl, hl			; above the viewport: 0 (no borrow above)
 .Lfr_top:	ld	(V(L_Y0)), hl		; may be past the end
 	ld	hl, (V(L_YMAX))
@@ -1709,12 +1708,12 @@ _drawSpans:
 	or	a, a
 	sbc	hl, de
 	add	hl, de			; (keeps the sign flag)
-	jp	m, CUR(.Lfr_end)
+	jp	m, .Lfr_end
 	ex	de, hl			; below the viewport: VIEW_H
 .Lfr_end:	ld	de, (V(L_Y0))
 	or	a, a
 	sbc	hl, de			; rows
-	jp	m, CUR(.Lfind_none)
+	jp	m, .Lfind_none
 	jr	z, .Lfind_none
 	ld	b, l			; at most VIEW_H: bytes from here on
 	ld	a, e			; first row
@@ -1736,11 +1735,11 @@ _drawSpans:
 	; ---- no open interval, or several (sorted, then the sentinel) ----
 .Lrow_multi:
 	inc	a
-	jp	z, CUR(.Lrow_next)		; closed
+	jp	z, .Lrow_next		; closed
 	ld	hl, (ix + B_XL)		; l = xl, h = xr
 	ld	a, l
 	cp	a, h
-	jp	nc, CUR(.Lrow_next)		; xl >= xr: nothing (rounding inversion)
+	jp	nc, .Lrow_next		; xl >= xr: nothing (rounding inversion)
 	; skip the intervals left of xl. The sentinel (g1 = 255 > xl) ends it
 	lea	iy, ix + B_GAPS
 1:	cp	a, (iy + 1)
@@ -1751,27 +1750,17 @@ _drawSpans:
 	; iy -> [g0, g1) with g1 > xl. Overlap unless g0 >= xr (always for the sentinel)
 	ld	a, (ix + B_XR)
 	cp	a, (iy + 0)
-	jp	z, CUR(.Lrow_next)
-	jp	c, CUR(.Lrow_next)
+	jp	z, .Lrow_next
+	jp	c, .Lrow_next
 	jp	.Lgap_emit
 .Lcur_end:
+_cursorBodyEnd:
 	.if	.Lpush_end - .Lcur < 256 || .Lpush_end - .Lcur > 511
 	.error	"the push run and its end must be on the second page of the cursor block"
 	.endif
 	.if	.Ldraw_page - .Lcur || .Lcur_end - .Lcur > CURSOR_CODE_MAX
 	.error	"the cursor block must start with the draw page and fit CURSOR_CODE_MAX"
 	.endif
-
-	.section	.text._fillInit,"ax",@progbits
-	.global	_fillInit
-	.type	_fillInit,@function
-_fillInit:
-	ld	hl, .Lcur
-	ld	de, CURSOR_CODE
-	ld	bc, .Lcur_end - .Lcur
-	ldir
-	ret
-
 
 ; ==================================================================================================
 ;   void deinterlaceFrame(uint8_t force)

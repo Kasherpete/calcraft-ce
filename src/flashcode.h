@@ -1,6 +1,6 @@
 // The hottest routines (projectRecords, fillBoxes, sortRecords) run from flash (flashcode.c):
 // flashCodeInit once, before the world is opened (creating or archiving a variable can move RAM
-// variables and the archive), and flashFillPatch right after fillInit. If it does not work the
+// variables and the archive), and fillInit (fill.h) after it. If it does not work the
 // bodies run from RAM: the same code, slower
 #ifndef FLASHCODE_H
 #define FLASHCODE_H
@@ -14,7 +14,7 @@
 #define FAST_FAILED     3   // the variable could not be made, or did not land where it was written for
 
 uint8_t flashCodeInit(void);
-void flashFillPatch(void);          // after fillInit: the cursor block jumps into fillBoxes
+unsigned flashLines(void);          // bench: lines of the modules in flash that are not in the cache
 extern uint8_t flash_code;          // 1: the routines run from flash
 
 #endif

@@ -7,11 +7,20 @@ For each group, NAME_relocs[] holds the offsets (from the start of SECTION) of t
 SECTION that point into TARGET (default: SECTION itself). A group with another TARGET is for
 code elsewhere (the cursor RAM block) that jumps into a routine that moved.
 Reads the relocations with the CEdev binutils (z80-none-elf-objdump -r).
+
+With `--budget BYTES OBJECT:START:END ...` first, warns if the routines between the symbols START
+and END (one object each) add up to more than BYTES: the flash cache holds 8192, and code that does
+not fit it thrashes (src/flashcode.c).
 """
 import os, re, shutil, subprocess, sys
 
-out = sys.argv[1]
-args = sys.argv[2:]
+args = sys.argv[1:]
+budget = None
+if args[0] == '--budget':
+    budget = (int(args[1]), [a for a in args[2:] if ':' in a and a.count(':') == 2 and not a.startswith('.')])
+    args = args[2 + len(budget[1]):]
+out = args[0]
+args = args[1:]
 objdump = shutil.which('z80-none-elf-objdump')
 if not objdump:
     clang = shutil.which('ez80-clang') or os.path.expanduser('~/CEdev/bin/ez80-clang')
@@ -45,3 +54,17 @@ with open(out, 'w') as f:
         f.write(f'static const uint16_t {name}_relocs[{name.upper()}_RELOCS] = {{')
         f.write(','.join(('\n    ' if j % 12 == 0 else ' ') + str(o) for j, o in enumerate(offs)))
         f.write('\n};\n')
+
+if budget:
+    total = 0
+    for spec in budget[1]:
+        obj, a, b = spec.split(':')
+        sym = {}
+        for line in subprocess.run([objdump, '-t', obj], check=True, capture_output=True, text=True).stdout.splitlines():
+            f = line.split()
+            if f and f[-1] in (a, b):
+                sym[f[-1]] = int(f[0], 16)
+        total += sym[b] - sym[a]
+    print(f'gen_relocs: flash modules {total} bytes of the 8192 byte cache', file=sys.stderr)
+    if total > budget[0]:
+        print(f'gen_relocs: WARNING: {total} bytes exceed the {budget[0]} byte flash cache: lines will evict each other', file=sys.stderr)

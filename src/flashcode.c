@@ -29,27 +29,51 @@
 #define TRIES       4
 
 extern const uint8_t projectBody[], projectBodyEnd[], fillBody[], fillBodyEnd[],
-                     sortBody[], sortBodyEnd[];
+                     sortBody[], sortBodyEnd[], cursorBody[], cursorBodyEnd[];
 
 void *project_entry = (void *)projectBody;
 void *fill_entry = (void *)fillBody;
 void *sort_entry = (void *)sortBody;
 uint8_t flash_code;
-static uint24_t fill_delta;         // where fillBoxes is in flash less where it is in RAM
+static uint24_t cursor_flash;       // where the cursor block lies in flash (256-aligned)
+static const uint8_t *region;       // the modules in flash
+static unsigned region_len;
+
+// The words of a module that hold addresses of a module (maybe itself) that run from elsewhere
+typedef struct {
+    const uint16_t *offs;           // offsets from the module's start
+    uint16_t count;
+    uint8_t target;                 // the module the words point into
+} group_t;
 
 typedef struct {
     const uint8_t *start, *end;     // as linked in RAM
-    const uint16_t *relocs;         // the words that hold addresses of the body itself
-    uint16_t count;
-    void **entry;
+    const group_t *groups;
+    uint8_t ngroups;
+    void **entry;                   // set to the flash copy, if the module has one
 } module_t;
 
-static const module_t modules[] = {
-    {projectBody, projectBodyEnd, project_relocs, PROJECT_RELOCS, &project_entry},
-    {fillBody, fillBodyEnd, fill_relocs, FILL_RELOCS, &fill_entry},
-    {sortBody, sortBodyEnd, sort_relocs, SORT_RELOCS, &sort_entry},
+// In the order they lie in the variable: the cursor block first, where the variable's padding
+// puts it on a 256-byte boundary. Together they must stay within the 8 KB cache (2 ways of 128
+// 32-byte lines, probed with utils/test/cache): lying contiguous from a line boundary, no set then
+// holds more than 2 of their lines (utils/gen_relocs.py warns at build time). Other orders
+// measured 0.1-0.9% slower
+enum { M_CUR, M_PROJECT, M_FILL, M_SORT, MODULES };
+
+static const group_t cur_groups[] = {{cur_relocs, CUR_RELOCS, M_CUR},
+                                     {fillcur_relocs, FILLCUR_RELOCS, M_FILL}};
+static const group_t project_groups[] = {{project_relocs, PROJECT_RELOCS, M_PROJECT}};
+static const group_t fill_groups[] = {{fill_relocs, FILL_RELOCS, M_FILL},
+                                      {fillin_relocs, FILLIN_RELOCS, M_CUR}};
+static const group_t sort_groups[] = {{sort_relocs, SORT_RELOCS, M_SORT}};
+
+static const module_t modules[MODULES] = {
+    {cursorBody, cursorBodyEnd, cur_groups, 2, NULL},
+    {projectBody, projectBodyEnd, project_groups, 1, &project_entry},
+    {fillBody, fillBodyEnd, fill_groups, 2, &fill_entry},
+    {sortBody, sortBodyEnd, sort_groups, 1, &sort_entry},
 };
-#define MODULES (sizeof modules / sizeof modules[0])
+static uint24_t delta[MODULES];     // where each lies in flash less where it is in RAM
 
 static uint24_t word_at(const uint8_t *p) {
     return p[0] | (uint24_t)p[1] << 8 | (uint24_t)p[2] << 16;
@@ -69,25 +93,43 @@ static unsigned total_len(void) {
     return len;
 }
 
-// The bodies, each rebased to lie at base + the bodies before it: written to the variable h, or
-// (h 0) compared with the flash at flash
-static uint8_t stream(uint8_t h, const uint8_t *flash, uint24_t base) {
+// The modules lie one after the other from base
+static void layout(uint24_t base) {
+    for (uint8_t m = 0; m < MODULES; m++) {
+        delta[m] = base - (uint24_t)modules[m].start;
+        base += modules[m].end - modules[m].start;
+    }
+}
+
+// The modules, each rebased by delta[]: written to the variable h, or (h 0) compared with the
+// flash at flash
+static uint8_t stream(uint8_t h, const uint8_t *flash) {
     uint24_t off = 0;
     uint8_t word[3];
     for (uint8_t m = 0; m < MODULES; m++) {
         const module_t *const mod = &modules[m];
-        const uint24_t delta = base + off - (uint24_t)mod->start;
         const uint8_t *src = mod->start;
-        for (unsigned i = 0; i <= mod->count; i++) {
-            const uint8_t *const stop = i < mod->count ? mod->start + mod->relocs[i] : mod->end;
+        uint16_t next[2] = {0, 0};
+        for (;;) {
+            // the first word not done yet, of whichever group
+            int8_t g = -1;
+            uint16_t at = 0xFFFF;
+            for (uint8_t k = 0; k < mod->ngroups; k++) {
+                if (next[k] < mod->groups[k].count && mod->groups[k].offs[next[k]] < at) {
+                    at = mod->groups[k].offs[next[k]];
+                    g = k;
+                }
+            }
+            const uint8_t *const stop = g < 0 ? mod->end : mod->start + at;
             const unsigned n = stop - src;
             if (h ? n && ti_Write(src, n, 1, h) != 1 : memcmp(src, flash + off + (src - mod->start), n)) {
                 return 0;
             }
-            if (i == mod->count) {
+            if (g < 0) {
                 break;
             }
-            word_to(word, word_at(stop) + delta);
+            next[g]++;
+            word_to(word, word_at(stop) + delta[mod->groups[g].target]);
             if (h ? ti_Write(word, 3, 1, h) != 1 : memcmp(word, flash + off + (stop - mod->start), 3)) {
                 return 0;
             }
@@ -98,14 +140,40 @@ static uint8_t stream(uint8_t h, const uint8_t *flash, uint24_t base) {
     return 1;
 }
 
-static void use(const uint8_t *at) {
+static void use(const uint8_t *base) {
     uint24_t off = 0;
+    region = base;
+    region_len = total_len();
+    cursor_flash = (uint24_t)base;
     for (uint8_t m = 0; m < MODULES; m++) {
-        *modules[m].entry = (void *)(at + off);
+        if (modules[m].entry) {
+            *modules[m].entry = (void *)(base + off);
+        }
         off += modules[m].end - modules[m].start;
     }
-    fill_delta = (uint24_t)*modules[1].entry - (uint24_t)fillBody;
     flash_code = 1;
+}
+
+// Test (bench): reads a byte of every 32-byte line of the modules in flash and returns how many
+// took over 100 cycles (a miss is ~197, a hit a few): the lines that were not in the cache. Reading
+// loads them. Interrupts off and timer 2 running, as the bench leaves them
+unsigned flashLines(void) {
+    unsigned miss = 0;
+    if (!region) {
+        return 0;
+    }
+    for (const uint8_t *p = (const uint8_t *)((uint24_t)region & ~31u); p < region + region_len; p += 32) {
+        const uint24_t t = CYCLES();
+        (void)*(volatile const uint8_t *)p;
+        miss += CYCLES() - t > 100;
+    }
+    return miss;
+}
+
+// The padding the variable needs before its modules: data at address at, the cursor block on a
+// 256-byte boundary
+static unsigned pad_for(uint24_t at) {
+    return (256 - (at & 255)) & 255;
 }
 
 // A tiny archived variable: its data address, 0 if it could not be made
@@ -158,18 +226,20 @@ uint8_t flashCodeInit(void) {
     uint8_t h = ti_Open(VAR_NAME, "r");
     if (h) {
         const uint8_t *const at = ti_GetDataPtr(h);
-        const uint8_t ok = ti_GetSize(h) == len && ti_IsArchived(h) &&
-                           stream(0, at, (uint24_t)at);
+        const unsigned pad = pad_for((uint24_t)at);
+        layout((uint24_t)at + pad);
+        const uint8_t ok = ti_GetSize(h) == pad + len && ti_IsArchived(h) &&
+                           stream(0, at + pad);
         ti_Close(h);
         if (ok) {
-            use(at);
+            use(at + pad);
             return FAST_OK;
         }
         ti_Delete(VAR_NAME);
     }
     // where the next variable will start: after the last one (its data and the gap between)
     const unsigned psize = 16 + len % 16;       // the same alignment as the real one, if any
-    if (!ti_ArchiveHasRoom(2 * (psize + 64) + (TRIES + 1) * (len + 64))) {
+    if (!ti_ArchiveHasRoom(2 * (psize + 64) + (TRIES + 1) * (len + 64 + 256))) {
         return FAST_NO_ROOM;
     }
     const uint24_t a = probe(PROBE_A, psize), b = probe(PROBE_B, psize);
@@ -185,12 +255,15 @@ uint8_t flashCodeInit(void) {
     // two of ours (16 until then)
     uint24_t gap = b > a ? b - a - psize : 16, want = b > a ? b + psize + gap : a;
     uint24_t last = 0;
+    unsigned lastpad = 0;
     for (uint8_t tries = 0; tries < TRIES; tries++) {
         h = ti_Open(VAR_NAME, "w");
         if (!h) {
             return FAST_FAILED;
         }
-        const uint8_t written = stream(h, NULL, want);
+        const unsigned pad = pad_for(want);
+        layout(want + pad);
+        const uint8_t written = (!pad || ti_Write(projectBody, pad, 1, h) == 1) && stream(h, NULL);
         uint24_t at = 0;
         if (written && ti_SetArchiveStatus(true, h)) {
             ti_Rewind(h);
@@ -198,31 +271,52 @@ uint8_t flashCodeInit(void) {
         }
         ti_Close(h);
         if (at == want) {
-            use((const uint8_t *)at);
+            use((const uint8_t *)at + pad);
             return FAST_OK;
         }
         ti_Delete(VAR_NAME);
         if (!at) {
             return FAST_FAILED;
         }
-        if (last && at > last + len) {
-            gap = at - last - len;
+        if (last && at > last + len + lastpad) {
+            gap = at - last - len - lastpad;
         }
         last = at;
-        want = at + len + gap;
+        lastpad = pad;
+        want = at + len + pad + gap;
     }
     return FAST_FAILED;
 }
 
-// fillInit has copied the cursor block: its jumps into fillBoxes go to the flash copy
-void flashFillPatch(void) {
+// Where the words of RAM code that point into the cursor block point now
+static uint24_t patched;
+
+static void patch(const uint8_t *code, const uint16_t *offs, unsigned count, uint24_t by) {
+    for (unsigned i = 0; i < count; i++) {
+        uint8_t *const p = (uint8_t *)code + offs[i];
+        word_to(p, word_at(p) + by);
+    }
+}
+
+// Once, before the first frame: the cursor block runs from flash if the bodies do, else it is
+// copied to the LCD cursor image RAM (CURSOR_CODE), rebased there. The words of the RAM code
+// that jump into it are moved to where it runs (the body of fillBoxes only if it runs from RAM)
+void fillInit(void) {
+    const uint24_t start = (uint24_t)cursorBody;
+    if (!patched) {
+        patched = start;
+    }
+    uint24_t at = cursor_flash;
     if (!flash_code) {
-        return;
+        at = CURSOR_CODE;
+        memcpy((void *)CURSOR_CODE, cursorBody, cursorBodyEnd - cursorBody);
+        patch((const uint8_t *)CURSOR_CODE, cur_relocs, CUR_RELOCS, at - start);
     }
-    for (unsigned i = 0; i < FILLCUR_RELOCS; i++) {
-        uint8_t *const p = (uint8_t *)CURSOR_CODE + fillcur_relocs[i];
-        word_to(p, word_at(p) + fill_delta);
+    patch((const uint8_t *)drawSpans, spans_relocs, SPANS_RELOCS, at - patched);
+    if (!flash_code) {
+        patch(fillBody, fillin_relocs, FILLIN_RELOCS, at - patched);
     }
+    patched = at;
 }
 
 #pragma clang attribute pop

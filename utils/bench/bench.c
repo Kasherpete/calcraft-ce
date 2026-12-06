@@ -237,6 +237,9 @@ int main(void) {
     prof_loads = 0;
     prof_cull_cycles = prof_proj_cycles = prof_fill_cycles = prof_occ_cycles = 0;
     prof_chunks = prof_records = prof_occluded = 0;
+#ifdef BENCH_CACHE_CHECK
+    uint24_t cache_out = 0, cache_max = 0, cache_views = 0;
+#endif
     for (uint24_t v = 0; v < BENCH_VIEWS; v++) {
 #if defined(BENCH_SCENES)
         const int16_t *sc = scenes[v % SCENES];
@@ -273,6 +276,11 @@ int main(void) {
         if (prof_loads != loads) {
             checkExposure();
         }
+#ifdef BENCH_CACHE_CHECK
+        __asm__("di");
+        flashLines();       // every line in the cache now: those out after the frame were evicted by it
+        cache_views += flashLines();    // a second pass right after: what the check itself calls a miss
+#endif
         const uint24_t before = windowXor();
         setDrawBuffer(BUFFER_1);
         const uint32_t fill0 = prof_fill_cycles;
@@ -285,6 +293,13 @@ int main(void) {
         deinterlaceFrame(0);
         t_deint += CYCLES() - t3;
         checkDeinterlace(BUFFER_1);
+#ifdef BENCH_CACHE_CHECK
+        {
+            const unsigned out = flashLines();
+            cache_out += out;
+            if (out > cache_max) cache_max = out;
+        }
+#endif
 #ifdef BENCH_FRAME_SUM
         for (const uint8_t *f = (const uint8_t *)BUFFER_1, *e = f + 38400; f != e; f++) {
             frame_sum = (frame_sum << 5) - frame_sum + *f;
@@ -343,6 +358,11 @@ int main(void) {
 #endif
     line(64, 3, "fl ", flash_code);
     line(3, 11, "boxes ", (uint24_t)nboxes);
+#ifdef BENCH_CACHE_CHECK
+    line(84, 83, "cout ", cache_out);        // lines a frame evicted, summed over the views
+    line(84, 91, "cmax ", cache_max);
+    line(84, 99, "idle ", cache_views);
+#endif
     line(3, 19, "proj k ", (uint24_t)(t_proj / 1000));
     line(3, 27, "fill k ", (uint24_t)(t_fill / 1000));
     line(3, 35, "draw k ", (uint24_t)(t_draw / 1000));
@@ -379,9 +399,15 @@ int main(void) {
     line(84, 75, "chunks ", prof_chunks);
     line(3, 99, "occluded ", prof_occluded);
     line(3, 107, "occ k ", (uint24_t)(prof_occ_cycles / 1000));
+#ifndef BENCH_CACHE_CHECK
     line(84, 83, "rec/v ", prof_records / BENCH_VIEWS);
+#endif
+#ifndef BENCH_CACHE_CHECK
     line(84, 91, "setup k ", (uint24_t)(t_setup / 1000));
+#endif
+#ifndef BENCH_CACHE_CHECK
     line(84, 99, "deint k ", (uint24_t)(t_deint / 1000));
+#endif
     line(84, 83 + 8 * 3, "deint bad ", deint_bad);
     deInterlaceFullBuffer(BUFFER_1);
     while (!(kb_Data[6] & kb_Clear)) {
