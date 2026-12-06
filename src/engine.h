@@ -78,10 +78,6 @@
 #define MAT_BOTTOM   3
 #define MAT_COUNT    16    // materials a world may use (the blocks, colours.c)
 #define MAT_LAMP     10    // the block that lights its surroundings (light.h)
-// ground.S: the most points of a ground polygon (a chunk wide rectangle with one at every cell),
-// and the most quads it can write (4 more points from clipping, fanned two at a time)
-#define GROUND_POINTS 32
-#define GROUND_QUADS  17
 #define MAT_WATER    12    // at ground level it is waded through (player.c)
 #define LAMP_REACH   7     // cells, Manhattan distance, a lamp lights (light.h, chunk.S)
 

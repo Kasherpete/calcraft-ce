@@ -173,11 +173,11 @@ __attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, co
 #define SHADE_DIST   12
 
 // shared: run_exposed while chunks are drawn, groundRects's tables after (bss is short)
-#define RECT_K0      (GRID_RANGE - 1 + CHUNK_SIZE)    // ks[k + RECT_K0], |k| <= RECT_K0
+#define RECT_K0      (GRID_RANGE - 1 + CHUNK_SIZE)    // ks[k + RECT_K0]: the least k kept
 static union {
     uint8_t run_exposed[CHUNK_MAX];
     struct {
-        int24_t ks[2 * RECT_K0 + 1], kc[2 * RECT_K0 + 1];               // k sin, k cos
+        int24_t ks[RECT_K0 + GRID_RANGE], kc[RECT_K0 + GRID_RANGE];     // k sin, k cos
         int24_t hs[CHUNK_SIZE + 1], hc[CHUNK_SIZE + 1];                 // n sin / 2, n cos / 2
     } rect;
 } scratch;
@@ -230,10 +230,10 @@ static void highlightGround(void) {
 // z >= half the eye height (the ground there is below the screen), z before the far plane and
 // |x| <= 16 z (keeps every projection inside expTable), projects it through the log tables and
 // writes it as quads (the top faces of GEN boxes): 1 to 3 per diamond instead of a face per cell.
-// the polygon of the n points of ground_corners (ground.S)
-uint8_t groundQuads(int24_t cx, int24_t cz, int24_t r, projected_box_t *out, uint8_t n, uint8_t mat);
-extern int24_t ground_zn, ground_zf, ground_lh, ground_corners[2 * GROUND_POINTS];
-_Static_assert(GROUND_POINTS == 4 * CHUNK_SIZE && PROJECT_BATCH >= GROUND_QUADS, "a rectangle fits");
+// the parallelogram with corners centre + u, + v, - u, - v (clockwise as a top face)
+uint8_t groundQuads(int24_t cx, int24_t cz, int24_t ux, int24_t uz, int24_t vx, int24_t vz,
+                    projected_box_t *out, uint8_t mat);
+extern int24_t ground_zn, ground_zf, ground_lh;
 
 // logTable of a >= 0 (x3), past its end by halving (an octave is 3 TABLE_LOG_STEPS)
 static int24_t logOf(int24_t a) {
@@ -277,22 +277,22 @@ static uint8_t groundFog(uint8_t x, uint8_t z) {
 // ---- rectangles on the ground: ground level blocks, and shadows (light.h) ----
 
 // After every box, so only in pixels nothing covers. Per rectangle no multiply or shift (each a
-// library call in C). Every point is a grid point computed exactly as setupCamera does a box corner
-// (camera.S): x = XC - ZS, z = XS + ZC, with XC = k cos - floor(fx cos / 256) by whole cells k from
-// the camera's cell, so neighbours, boxes included, get identical vertices. ks, kc hold k sin and
-// k cos, base the rest. The centre (culling) is only close: hs, hc by half sizes
+// library call in C): its centre and half sizes in camera space are sums of per-frame tables, by
+// whole cells from the camera's cell (ks, kc), by half its size (hs, hc), and the eye's place in
+// its cell (base_x, base_z). Rounding apart from the exact rotation by a subunit or two, which the
+// 1/32 cell overlap covers
 extern uint8_t gridDist[256];
 // the rectangles of list[] within dist cells (at most GRID_RANGE). patches: r[4] is the material
-// byte, else a shadow level of the ground. split[i]: the points on its edges (light.h). 0: every row
-// is covered
-static uint8_t drawRects(const uint8_t (*list)[5], const uint8_t (*split)[4], uint8_t count, uint8_t dist,
-                         uint8_t patches) {
+// byte, else a shadow level of the ground. 0: every row is covered
+static uint8_t drawRects(const uint8_t (*list)[5], uint8_t count, uint8_t dist, uint8_t patches) {
     const int24_t *const ks = scratch.rect.ks, *const kc = scratch.rect.kc;
     const int24_t *const hs = scratch.rect.hs, *const hc = scratch.rect.hc;
     const int24_t s = cam_sin, c = cam_cos;
-    const int24_t fx = ((const uint8_t *)&player_x)[1], fz = ((const uint8_t *)&player_z)[1];
-    const int24_t base_x = ((fz * s) >> 8) - ((fx * c) >> 8);
-    const int24_t base_z = -((fx * s) >> 8) - ((fz * c) >> 8);
+    // the eye in its cell, 1/SUB units (as groundSetup: byte 1 of the 16.16 value, halved)
+    const int24_t fx = ((const uint8_t *)&player_x)[1] >> 1, fz = ((const uint8_t *)&player_z)[1] >> 1;
+    const int24_t base_x = -((fx * c - fz * s) >> 7), base_z = -((fx * s + fz * c) >> 7);
+    // 1/32 cell over each size: rectangles that share an edge round apart and showed seams
+    const int24_t grow_c = c >> 6, grow_s = s >> 6;
     const uint8_t fog_on = fog_dist < render_dist;
     // the camera's cell from the window's first (the window is centred on its chunk)
     const uint8_t camx = (uint8_t)(cam_cell_x - (win_cx - WINDOW_HALF) * CHUNK_SIZE);
@@ -333,45 +333,11 @@ static uint8_t drawRects(const uint8_t (*list)[5], const uint8_t (*split)[4], ui
             }
         }
         const uint8_t mat = patches ? r[4] : (uint8_t)(world->ground + r[4] * MAT_LIGHT);
-        // clockwise from (x, z + nz): along each side the corner it starts at, then its points
-        const uint8_t *sp = split[i];
-        int24_t *p = ground_corners;
-        uint8_t k, bit, m;
-// the grid point (a, b) cells from the rectangle's first corner
-#define POINT(a, b)  (p[0] = kc[(uint8_t)(ix + (a))] - ks[(uint8_t)(iz + (b))] + base_x, \
-                      p[1] = ks[(uint8_t)(ix + (a))] + kc[(uint8_t)(iz + (b))] + base_z, p += 2)
-        POINT(0, nz);
-        for (m = sp[0], k = 1, bit = 1; m; k++, bit <<= 1) {
-            if (m & bit) {
-                m ^= bit;
-                POINT(k, nz);
-            }
-        }
-        POINT(nx, nz);
-        for (m = sp[1], k = 7, bit = 0x40; m; k--, bit >>= 1) {
-            if (m & bit) {
-                m ^= bit;
-                POINT(nx, k);
-            }
-        }
-        POINT(nx, 0);
-        for (m = sp[2], k = 7, bit = 0x40; m; k--, bit >>= 1) {
-            if (m & bit) {
-                m ^= bit;
-                POINT(k, 0);
-            }
-        }
-        POINT(0, 0);
-        for (m = sp[3], k = 1, bit = 1; m; k++, bit <<= 1) {
-            if (m & bit) {
-                m ^= bit;
-                POINT(0, k);
-            }
-        }
-#undef POINT
-        n += groundQuads(cx, cz, reach, &projected[n], (uint8_t)((p - ground_corners) >> 1),
-                         (uint8_t)(mat + fog));
-        if (n > PROJECT_BATCH - GROUND_QUADS) {
+        // half sizes: u = -(nx c + nz s) / 2, v = (nx c - nz s) / 2 (by world x and z), grown
+        const int24_t hcx = hc[nx] + grow_c, hsx = hs[nx] + grow_s, hcz = hc[nz] + grow_c, hsz = hs[nz] + grow_s;
+        n += groundQuads(cx, cz, -(hcx + hsz), hcz - hsx, hcx - hsz, hsx + hcz,
+                         &projected[n], (uint8_t)(mat + fog));
+        if (n > PROJECT_BATCH - 3) {
             num_projected += n;
             if (!fillLogged(n)) {
                 return 0;               // every row covered
@@ -394,7 +360,7 @@ static void groundRects(void) {
     int24_t *const hs = scratch.rect.hs, *const hc = scratch.rect.hc;
     const int24_t s = cam_sin, c = cam_cos;
     int24_t a = -RECT_K0 * s, b = -RECT_K0 * c;
-    for (uint8_t i = 0; i < 2 * RECT_K0 + 1; i++) {
+    for (uint8_t i = 0; i < RECT_K0 + GRID_RANGE; i++) {
         ks[i] = a;
         kc[i] = b;
         a += s;
@@ -407,10 +373,9 @@ static void groundRects(void) {
         a += s;
         b += c;
     }
-    if (drawRects((const uint8_t (*)[5])ground_patches, (const uint8_t (*)[4])patch_split, ground_patch_count,
-                  render_dist, 1)) {
+    if (drawRects((const uint8_t (*)[5])ground_patches, ground_patch_count, render_dist, 1)) {
         const uint8_t dist = render_dist < SHADE_DIST ? render_dist : SHADE_DIST;
-        drawRects((const uint8_t (*)[5])ground_shades, (const uint8_t (*)[4])shade_split, shades, dist, 0);
+        drawRects((const uint8_t (*)[5])ground_shades, shades, dist, 0);
     }
 }
 
@@ -444,19 +409,9 @@ static void groundLight(void) {
             if (r < 0) {
                 continue;
             }
-            // corners centre + u, + v, - u, - v: u = (-s, c), v = (c, s)
-            const int24_t x = lamp_x[i], z = lamp_z[i], a = half_s[r], b = half_c[r];
-            ground_corners[0] = x - a;
-            ground_corners[1] = z + b;
-            ground_corners[2] = x + b;
-            ground_corners[3] = z + a;
-            ground_corners[4] = x + a;
-            ground_corners[5] = z - b;
-            ground_corners[6] = x - b;
-            ground_corners[7] = z - a;
-            n += groundQuads(x, z, ((int24_t)r << 7) + 64, &projected[n], 4,
+            n += groundQuads(lamp_x[i], lamp_z[i], -half_s[r], half_c[r], half_c[r], half_s[r], &projected[n],
                              (uint8_t)(world->ground + level * MAT_LIGHT + lamp_fog[i]));
-            if (n > PROJECT_BATCH - GROUND_QUADS) {
+            if (n > PROJECT_BATCH - 3) {
                 num_projected += n;
                 if (!fillLogged(n)) {
                     return;             // every row covered

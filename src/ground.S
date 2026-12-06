@@ -1,27 +1,27 @@
-; groundQuads: one polygon on the ground (scene.c: a diamond of lamp light, or a rectangle of ground
-; blocks or shadow), clipped, projected and written as quads for fill.S.
+; groundQuads: one parallelogram on the ground (scene.c: a diamond of lamp light, or a rectangle of
+; shadow), clipped, projected and written as quads for fill.S.
 ;
-;   uint8_t groundQuads(int24_t cx, int24_t cz, int24_t r, projected_box_t *out, uint8_t n, uint8_t mat)
+;   uint8_t groundQuads(int24_t cx, int24_t cz, int24_t ux, int24_t uz, int24_t vx, int24_t vz,
+;                       projected_box_t *out, uint8_t mat)
 ;
-; The caller writes its n points (4 .. GROUND_POINTS) {x, z} into ground_corners every call, in the
-; clockwise order of a top face (a diamond: +z, +x, -z, -x in the world): a parallelogram, with
-; any points between its corners on its edges, so that neighbours share every vertex (light.h).
-; In camera space (1/SUB units, not x3) (cx, cz) is its centre (a unit or so off is fine) and r,
-; at most 1088, at least the distance of every point from it per coordinate. It is clipped (Sutherland-Hodgman) by the planes
-; its points may be outside of, plane k inside when f >= 0:
+; In camera space (1/SUB units, not x3) it has its centre c at (cx, cz) and the corners c + u,
+; c + v, c - u, c - v: the clockwise order of a top face (a diamond: +z, +x, -z, -x in the world).
+; u and v are at most 960 per coordinate. It is clipped (Sutherland-Hodgman) by the planes
+; its corners are outside of, plane k inside when f >= 0:
 ;   0: z - ground_zn    1: ground_zf - z    2: 16 z + x    3: 16 z - x
-; Which planes those are comes from the centre and a radius per plane: r for planes 0 and 1 and
-; 17 r for 2 and 3 are bounds, which at worst clips a diamond that needs none
-; (the same points come out) or clips one wholly outside to nothing. A polygon wholly outside one
+; Which planes its corners are outside of comes from the centre and a radius per plane (the
+; corners are the centre plus offsets in +- pairs), r the largest of |ux| |uz| |vx| |vz|: r for
+; planes 0 and 1 and 17 r for 2 and 3 are bounds, which at worst clips a diamond that needs none
+; (the same points come out) or clips one wholly outside to nothing. A diamond wholly outside one
 ; plane is dropped. A crossing point is a + trunc((b - a) t / 128) per coordinate, a the inside
 ; end, t = floor(128 fa / (fa - fb)) (0 .. 127, by 7 steps of division): within the edge x and z
-; range and inside the plane. The points all lie within r of the centre, so an
-; edge spans at most 2176 per coordinate and |fa - fb| at most 17 times that (no overflow below).
+; range and inside the plane. The points all lie in the parallelogram, so an
+; edge spans at most 1920 per coordinate and |fa - fb| at most 17 times that (no overflow below).
 ; Then each point is projected through the log tables (x = CENTRE_X +- 64 |x| / z,
 ; y = CENTRE_Y + 64 h / z, ground_lh = logTable of h): |x| <= 16 z and z <= ground_zf keep every
 ; index in range. z is under 0F00h (the far plane); |x| (up to 65535) is halved while 0F00h or
 ; more. The polygon is written to out[] as a fan of quads 0, j, j + 1, j + 2 (the last repeated for a triangle): top faces of GEN
-; boxes, corners 2, 3, 1, 0 in that order (only their top y is read). Returns the number (0 .. GROUND_QUADS).
+; boxes, corners 2, 3, 1, 0 in that order (only their top y is read). Returns the number (0 .. 3).
 ; No vertex fix-up: y only grows as z falls, and z rises and falls once around the polygon
 ; (clipping keeps that), so each side runs down from the top vertex as fill.S needs.
 ;
@@ -30,10 +30,7 @@
 
 #include "engine.h"
 
-#define POLY_MAX	36		/* GROUND_POINTS clipped by 4 planes (no parentheses: .S) */
-#if POLY_MAX != GROUND_POINTS + 4
-#error "ground.S: POLY_MAX"
-#endif
+#define POLY_MAX	8		/* a quad clipped by 4 planes */
 #define VSZ		6		/* a point: x, z (then screen x, y) */
 
 #if LOG_TABLE_LEN < 0x0F00 || TABLE_LOG_STEPS != 128 || GRID_RANGE * SUB >= 0x0F00
@@ -103,11 +100,58 @@
 _groundQuads:
 	push	ix
 	ld	ix, 0
-	add	ix, sp			; cx +6, cz +9, r +12, out +15, n +18, mat +21
+	add	ix, sp			; cx +6, cz +9, ux +12, uz +15, vx +18, vz +21, out +24, mat +27
 
-	; ---- the planes some point may be outside of (bit k) into c; none inside one: dropped ----
+	; ---- the corners into .Lva ----
+	ld	iy, .Lva
+	ld	hl, (ix + 6)
 	ld	de, (ix + 12)
-	ld	(.Lra), de		; r
+	add	hl, de
+	ld	(iy + 0), hl
+	ld	hl, (ix + 9)
+	ld	de, (ix + 15)
+	add	hl, de
+	ld	(iy + 3), hl
+	ld	hl, (ix + 6)
+	ld	de, (ix + 18)
+	add	hl, de
+	ld	(iy + 6), hl
+	ld	hl, (ix + 9)
+	ld	de, (ix + 21)
+	add	hl, de
+	ld	(iy + 9), hl
+	ld	hl, (ix + 6)
+	ld	de, (ix + 12)
+	or	a, a
+	sbc	hl, de
+	ld	(iy + 12), hl
+	ld	hl, (ix + 9)
+	ld	de, (ix + 15)
+	or	a, a
+	sbc	hl, de
+	ld	(iy + 15), hl
+	ld	hl, (ix + 6)
+	ld	de, (ix + 18)
+	or	a, a
+	sbc	hl, de
+	ld	(iy + 18), hl
+	ld	hl, (ix + 9)
+	ld	de, (ix + 21)
+	or	a, a
+	sbc	hl, de
+	ld	(iy + 21), hl
+
+	; ---- the planes some corner is outside of (bit k) into c; none inside one: dropped ----
+	ld	hl, (ix + 12)
+	call	.Labs
+	ex	de, hl
+	ld	hl, (ix + 15)
+	call	.Lmax
+	ld	hl, (ix + 18)
+	call	.Lmax
+	ld	hl, (ix + 21)
+	call	.Lmax
+	ld	(.Lra), de		; the largest of |ux| |uz| |vx| |vz|
 	ld	c, 0
 	ld	hl, (ix + 9)
 	ld	de, (_ground_zn)
@@ -146,13 +190,13 @@ _groundQuads:
 	sbc	hl, de
 	ld	de, (.Lrr)
 	TEST	3			; 16 cz - cx
-	ld	hl, (ix + 15)
+	ld	hl, (ix + 24)
 	ld	(.Lbox), hl
-	ld	a, (ix + 21)
+	ld	a, (ix + 27)
 	ld	(.Lmat), a		; IX free from here (pop ix restores it)
-	ld	hl, _ground_corners
+	ld	hl, .Lva
 	ld	(.Lsrc), hl
-	ld	a, (ix + 18)
+	ld	a, 4
 	ld	(.Ln), a
 	ld	a, c
 	or	a, a
@@ -283,6 +327,33 @@ _groundQuads:
 .Lnone:
 	xor	a, a
 	pop	ix
+	ret
+
+
+; ---- de = max(de, |hl|)
+.Lmax:
+	call	.Labs
+	push	hl
+	or	a, a
+	sbc	hl, de
+	pop	hl
+	ret	c
+	ex	de, hl
+	ret
+
+
+; ---- hl = |hl|. Keeps de
+.Labs:
+	push	hl
+	add	hl, hl
+	pop	hl
+	ret	nc
+	push	de
+	ex	de, hl
+	or	a, a
+	sbc	hl, hl
+	sbc	hl, de
+	pop	de
 	ret
 
 
@@ -519,13 +590,12 @@ _groundQuads:
 
 
 	.section	.bss._groundQuads,"aw",@nobits
-	.global	_ground_zn, _ground_zf, _ground_lh, _ground_corners
+	.global	_ground_zn, _ground_zf, _ground_lh
 _ground_zn:	.zero	3		; plane 0: z >= it
 _ground_zf:	.zero	3		; plane 1: z <= it
 _ground_lh:	.zero	3		; logTable of the eye height over the ground (x3)
 	.zero	VSZ			; the last point again (.Lclip)
-_ground_corners:
-	.zero	VSZ * POLY_MAX
+.Lva:	.zero	VSZ * POLY_MAX
 	.zero	VSZ
 .Lvb:	.zero	VSZ * POLY_MAX
 	.zero	3
