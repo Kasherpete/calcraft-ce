@@ -1,6 +1,5 @@
 // The scene (scene.h): chunk culling and projection.
 #include "scene.h"
-#include "filler.h"
 #include "camera.h"
 #include "colours.h"
 #include "fill.h"
@@ -649,9 +648,6 @@ void projectScene(uint24_t base) {
 #endif
     uint8_t k = 0;
     while (k < WINDOW_N) {
-        if (filler_pending) {      // tested here: a call costs ~250 cycles a chunk slot, off or not
-            fillerPoll();
-        }
         const uint8_t w = visit_order[k++];
         chunk_t *ch = win[w];
         if (ch->n == 0) {

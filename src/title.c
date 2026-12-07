@@ -9,7 +9,6 @@
 #include "display.h"
 #include "draw.h"
 #include "edit.h"
-#include "filler.h"
 #include "hud.h"
 #include "pico8_font.h"
 #include "player.h"
@@ -121,10 +120,9 @@ static uint8_t key_last[KEY_GROUPS], key_down[KEY_GROUPS], key_up[KEY_GROUPS];
 #define SET_AUTOSAVE 3
 #define SET_CROSSHAIR 4
 #define SET_SHADOWS  5
-#define SET_FILLER   6
-#define SET_HELP     7
-#define SET_DONE     8
-#define SETTINGS     9
+#define SET_HELP     6
+#define SET_DONE     7
+#define SETTINGS     8
 #define RENDER_MIN   8          // render distance steps, up to GRID_RANGE
 #define RENDER_STEP  4
 _Static_assert((GRID_RANGE - RENDER_MIN) % RENDER_STEP == 0, "the steps must reach GRID_RANGE");
@@ -146,9 +144,9 @@ static uint8_t hideStep(uint8_t s) {
 }
 
 // the settings AppVar: render_dist, fog_on, hud_shown, autosave_on, crosshair_hide,
-// shadows_on, filler_on
+// shadows_on
 #define SETTINGS_APPVAR "CCSETUP"
-#define SETTINGS_BYTES  7
+#define SETTINGS_BYTES  6
 #define SETTINGS_OLD    4       // an older file: without the bytes after these
 static uint8_t settings_saved[SETTINGS_BYTES];  // as in the AppVar: unchanged settings are not rewritten
 
@@ -159,7 +157,6 @@ static void settingsGet(uint8_t *b) {
     b[3] = autosave_on;
     b[4] = crosshair_hide;
     b[5] = shadows_on;
-    b[6] = filler_on;
 }
 
 // render_dist and fog_dist from the settings: fog over the last third, so 16 at 24 (FOG_DIST)
@@ -186,8 +183,6 @@ static void changeSetting(uint8_t item, int8_t dir, uint8_t wrap) {
         autosave_on = !autosave_on;
     } else if (item == SET_SHADOWS) {
         shadows_on = !shadows_on;
-    } else if (item == SET_FILLER) {
-        filler_on = !filler_on;
     } else if (item == SET_CROSSHAIR) {
         int24_t i = hideStep(crosshair_hide) + dir;
         if (i >= HIDE_STEPS) {
@@ -213,7 +208,7 @@ void titleLoadSettings(void) {
     ti_Close(h);
     // a file from elsewhere: every value checked
     if (!ok || b[0] < RENDER_MIN || b[0] > GRID_RANGE || (b[0] - RENDER_MIN) % RENDER_STEP ||
-        b[1] > 1 || b[2] > 1 || b[3] > 1 || hideStep(b[4]) == HIDE_STEPS || b[5] > 1 || b[6] > 1) {
+        b[1] > 1 || b[2] > 1 || b[3] > 1 || hideStep(b[4]) == HIDE_STEPS || b[5] > 1) {
         return;
     }
     memcpy(settings_saved, b, SETTINGS_BYTES);
@@ -223,7 +218,6 @@ void titleLoadSettings(void) {
     autosave_on = b[3];
     crosshair_hide = b[4];
     shadows_on = b[5];
-    filler_on = b[6];
     applySettings();
 }
 
@@ -903,9 +897,6 @@ static void drawSettings(void) {
         } else if (i == SET_SHADOWS) {
             p = putStr(p, "Shadows: ");
             putStr(p, shadows_on ? "On" : "Off");
-        } else if (i == SET_FILLER) {
-            p = putStr(p, "Filler: ");
-            putStr(p, filler_on ? "On" : "Off");
         } else if (i == SET_HELP) {
             putStr(p, "How to Play");
         } else {
