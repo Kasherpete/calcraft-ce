@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates src/title_font.h, the title screen's button font (needs Pillow). The PICO-8 text is
-drawn from src/pico8_font.c (converted once from font/myfont.inc).
+drawn with fontlibc from font/myfont.inc (src/pico8_font.c).
 
 - legacy_font / legacy_spacing: font/minecraft-legacy-edition.otf as a graphx font
   (gfx_SetFontData / gfx_SetFontSpacing): 8 bytes per character, MSB left, characters 32-126

@@ -718,6 +718,9 @@ static void splashRender(void) {
     for (uint8_t pass = 0; pass < 2; pass++) {       // the shadow, then the text over it
         for (uint8_t i = 0; i < n; i++) {
             uint8_t c = (uint8_t)s[i];
+            if (c >= 'A' && c <= 'Z') {
+                c += 'a' - 'A';                         // PICO-8 capitals are at the lowercase codes
+            }
             if (c < ' ' || c >= 128) {
                 c = '?';
             }
@@ -791,11 +794,15 @@ static void fitLabel(char *dst, const char *src, uint8_t max_w) {
     dst[n] = '\0';
 }
 
-// src into dst for the PICO-8 font: '?' for what it lacks, at most TEXT_MAX - 1 characters
+// src into dst for the PICO-8 font: lowercase (its capitals), '?' for what it lacks, at most
+// TEXT_MAX - 1 characters
 static void pico8Text(char *dst, const char *src) {
     uint8_t n = 0;
     while (*src && n < TEXT_MAX - 1) {
         uint8_t c = (uint8_t)*src++;
+        if (c >= 'A' && c <= 'Z') {
+            c += 'a' - 'A';
+        }
         if (c < ' ' || c > '~') {
             c = '?';
         }

@@ -5,13 +5,14 @@
 // playerUpdate
 // took in a frame (both in hundreds of cycles).
 #include <keypadc.h>
+#include <fontlibc.h>
 #include <time.h>
 
 #include "camera.h"
 #include "chunks.h"
 #include "colours.h"
 #include "display.h"
-#include "draw.h"
+#include "pico8_font.h"
 #include "fill.h"
 #include "hud.h"
 #include "player.h"
@@ -49,12 +50,13 @@ typedef struct {
 static result_t results[8];
 
 static void num(uint8_t x, uint8_t y, const char *s, int24_t v) {
-    int px = pico8Draw(s, x, y, 0x00);
+    fontlib_SetCursorPosition(x, y);
+    fontlib_DrawString(s);
     if (v < 0) {
-        px = pico8Draw("-", px, y, 0x00);
+        fontlib_DrawGlyph('-');
         v = -v;
     }
-    pico8UInt((uint24_t)v, 1, px, y, 0x00);
+    fontlib_DrawUInt((uint24_t)v, 1);
 }
 
 int main(void) {
@@ -67,6 +69,11 @@ int main(void) {
     coloursInit();
     playerSpawn();
     hudInit();
+    // the harness still draws with fontlibc (the game has draw.h)
+    fontlib_SetFont(PICO8_FONT, 0);
+    fontlib_SetTransparency(true);
+    fontlib_SetWindowFullScreen();
+    fontlib_SetColors(0x00, 0xff);
     displayInit();
     cameraInit();
     sceneInit();
@@ -127,7 +134,10 @@ int main(void) {
         projectScene(draw_buffer_ctrl);
         waitForBufferScan();
         drawSpans();
-        pico8Draw(scenarios[s].name, pico8UInt(s, 1, 3, 3, 0x00) + PICO8_ADVANCE, 3, 0x00);
+        fontlib_SetCursorPosition(3, 3);
+        fontlib_DrawUInt(s, 1);
+        fontlib_DrawGlyph(' ');
+        fontlib_DrawString(scenarios[s].name);
         num(3, 11, "x ", (int24_t)(player_x >> 8));
         num(3, 19, "y ", ey);
         num(3, 27, "z ", (int24_t)(player_z >> 8));
