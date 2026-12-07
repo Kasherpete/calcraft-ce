@@ -1,4 +1,5 @@
 // The scene (scene.h): chunk culling and projection.
+#include <string.h>
 #include "scene.h"
 #include "camera.h"
 #include "colours.h"
@@ -628,6 +629,299 @@ static uint8_t projectChunk(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n
     return start < n ? projectRange(ch->ox, ch->oz, rec + start, (uint8_t)(n - start), runs, y_in) : 1;
 }
 
+// ---- mobs (a zombie as BOX_RECT billboards; CLAUDE.md, Mobs) ----
+// Two halves, each inside one cell (feet cell and the one above), each drawn where that cell
+// sorts among the chunk's records, so the painter's order stays exact while the mob is in one
+// column of cells. Rects, nearest first within a half: upper = arms, head, torso top; lower =
+// torso bottom, legs. One depth (its centre): the heights are multiples of the projected 1/4
+// unit u, so only 3 projections. The per-mob work is mob.S: mobProject (setup), mobRects (the
+// rectangles), mobEvents (where each half goes among the records); C keeps the bookkeeping.
+// MOB_CHECK compares each with the C it replaced (the *Ref functions)
+mob_t mobs[MOB_MAX];
+uint8_t mob_count;
+uint24_t prof_mob_drawn, prof_mob_vis, prof_mob_bad, prof_mob_checked;
+uint32_t prof_mob_cycles, prof_mob_setup, prof_mob_key, prof_mob_fill;
+
+extern uint8_t gridDist[256];
+
+#define Z_SKIN   11     // leaves: green (mob.S has the same)
+#define Z_SHIRT  12     // water: blue
+#define Z_PANTS  1      // obsidian: dark blue
+
+// per mob per frame, written by mobProject (mob.S: F_* offsets). 16 bytes, so indexing is shifts
+typedef struct {
+    int24_t sx, u, sy;      // centre column, the projected 1/4 unit, the feet row
+    uint8_t mat;            // fog addend
+    uint8_t w;              // window position
+    uint8_t rx, rz;         // chunk-local x, z as a record holds them
+    int8_t  ry;             // the feet cell's record Y (cell + 1)
+    uint8_t pad[2];
+} mob_frame_t;
+_Static_assert(sizeof(mob_frame_t) == 16, "mob.S F_* offsets, shifts for indexing");
+mob_frame_t mob_f[MOB_MAX];        // mob.S reads these
+uint8_t mob_vis[MOB_MAX];
+static uint8_t mob_in[WINDOW_N];
+static int8_t  mob_ylo[WINDOW_N], mob_yhi[WINDOW_N];  // record Y range of the mobs in it
+
+extern int24_t mc_ex, mc_ey, mc_ez, mc_lu;
+extern uint8_t mc_wx0, mc_wz0, mc_ccx, mc_ccz;
+uint8_t mobProject(const mob_t *m, mob_frame_t *f);
+uint8_t mobRects(const mob_frame_t *f, uint8_t upper, projected_box_t *out);
+
+#ifdef MOB_CHECK
+uint24_t prof_mob_pbad, prof_mob_rbad;
+static int24_t hi16c(int24_t v) { return *(const int16_t *)((const uint8_t *)&v + 1); }
+// the C version mobProject replaced: 1 when visible, *f filled
+static uint8_t mobProjectRef(const mob_t *m, mob_frame_t *f) {
+    const uint8_t cx = ((const uint8_t *)&m->x)[1], cz = ((const uint8_t *)&m->z)[1];
+    const uint8_t lx = (uint8_t)(cx - mc_wx0), lz = (uint8_t)(cz - mc_wz0);
+    if (lx >= WINDOW * CHUNK_SIZE || lz >= WINDOW * CHUNK_SIZE) return 0;
+    const int8_t dcx = (int8_t)(cx - mc_ccx), dcz = (int8_t)(cz - mc_ccz);
+    if (dcx < -GRID_RANGE || dcx > GRID_RANGE || dcz < -GRID_RANGE || dcz > GRID_RANGE) return 0;
+    const uint8_t gi = (uint8_t)(GRID_RANGE + dcx);
+    const uint8_t adz = (uint8_t)(dcz < 0 ? -dcz : dcz);
+    if (adz >= radTab[RAD_CULL + gi]) return 0;
+    const int24_t s = cam_sin, c = cam_cos;
+    const int24_t dx = m->x - mc_ex, dz = m->z - mc_ez;
+    const int24_t bx = hi16c(dx * c - dz * s), bz = hi16c(dx * s + dz * c);
+    if (bz < NEAR_PLANE || bz >= cam_far) return 0;
+    const int24_t lzv = logOf(bz);
+    const int24_t u = torchProject(32, lzv);
+    const int24_t sx = CENTRE_X + torchProject(bx, lzv);
+    if (sx + u + u < VIEW_X0 || sx - u - u >= VIEW_X1) return 0;
+    f->sy = cam_horizon + torchProject(m->y - mc_ey, lzv + 3 * TABLE_LOG_STEPS);
+    f->sx = sx;
+    f->u = u;
+    f->mat = adz >= radTab[RAD_FOG + gi] ? MAT_FOGGED : 0;
+    f->w = (uint8_t)((lz >> 3) * WINDOW + (lx >> 3));
+    f->rx = cx & 7;
+    f->rz = cz & 7;
+    f->ry = (int8_t)(hi16c(m->y - 1) + 1);
+    return 1;
+}
+static uint8_t mobRectRef(projected_box_t *p, uint8_t mat, int24_t sx, int24_t hw, int24_t t, int24_t b) {
+    return torchRect(p, mat, sx - hw, hw ? sx + hw : sx + 1, t, b > t ? b : t + 1);
+}
+static uint8_t mobRectsRef(const mob_frame_t *f, uint8_t upper, projected_box_t *p) {
+    const int24_t sx = f->sx, u = f->u, u2 = u + u, u4 = u2 + u2;
+    const int24_t y0 = f->sy, y1 = y0 - u2 - u, y2 = y0 - u4, y3 = y2 - u, y4 = y1 - u2 - u, y5 = y2 - u4;
+    const uint8_t m = f->mat;
+    uint8_t k = 0;
+    if (upper) {
+        if (mobRectRef(p, Z_SKIN + m, sx, u2, y4, y3)) { p++; k++; }
+        if (mobRectRef(p, Z_SKIN + m, sx, u, y5, y4)) { p++; k++; }
+        if (mobRectRef(p, Z_SHIRT + m, sx, u, y4, y2)) { k++; }
+    } else {
+        if (mobRectRef(p, Z_SHIRT + m, sx, u, y2, y1)) { p++; k++; }
+        if (mobRectRef(p, Z_PANTS + m, sx, u, y1, y0)) { k++; }
+    }
+    return k;
+}
+#endif
+
+// per frame: each mob's chunk, culling, fog and its projection (mobProject)
+static uint8_t mob_any;          // some mob_in[] set: cleared next frame
+static void mobSetup(void) {
+    if (mob_any) {
+        memset(mob_in, 0, sizeof(mob_in));
+        mob_any = 0;
+    }
+    if (!mob_count) {
+        return;
+    }
+    // the eye in 1/256 units: bytes 1 .. 3 of the 16.16 values
+    mc_ex = *(const int24_t *)((const uint8_t *)&player_x + 1);
+    mc_ey = *(const int24_t *)((const uint8_t *)&player_y + 1);
+    mc_ez = *(const int24_t *)((const uint8_t *)&player_z + 1);
+    mc_wx0 = (uint8_t)((win_cx - WINDOW_HALF) * CHUNK_SIZE);
+    mc_wz0 = (uint8_t)((win_cz - WINDOW_HALF) * CHUNK_SIZE);
+    mc_ccx = (uint8_t)cam_cell_x;
+    mc_ccz = (uint8_t)cam_cell_z;
+    mc_lu = logTable[32];
+    const mob_t *m = mobs;
+    mob_frame_t *f = mob_f;
+    for (uint8_t i = 0; i < mob_count; i++, m++, f++) {
+        const uint8_t v = mobProject(m, f);
+        mob_vis[i] = v;
+#ifdef MOB_CHECK
+        {
+            mob_frame_t r;
+            const uint8_t rv = mobProjectRef(m, &r);
+            if (rv != v || (v && (r.sx != f->sx || r.u != f->u || r.sy != f->sy || r.mat != f->mat || r.w != f->w ||
+                                   r.rx != f->rx || r.rz != f->rz || r.ry != f->ry))) {
+                prof_mob_pbad++;
+            }
+        }
+#endif
+        if (!v) {
+            continue;
+        }
+        const uint8_t w = f->w;
+        const int8_t ry = f->ry;
+        if (!mob_in[w]) {
+            mob_ylo[w] = (int8_t)(ry - 1);
+            mob_yhi[w] = ry;
+        } else {
+            if (ry - 1 < mob_ylo[w]) mob_ylo[w] = (int8_t)(ry - 1);
+            if (ry > mob_yhi[w]) mob_yhi[w] = ry;
+        }
+        mob_in[w] = 1;
+        mob_any = 1;
+        PROF(prof_mob_vis++;)
+    }
+}
+
+static uint8_t mobDraw(uint8_t i, uint8_t upper) {
+    PROF(const uint24_t t0 = CYCLES();)
+    projected_box_t *out = projected;
+    const uint8_t k = mobRects(&mob_f[i], upper, out);
+#ifdef MOB_CHECK
+    {
+        static projected_box_t ref[3];
+        const uint8_t rk = mobRectsRef(&mob_f[i], upper, ref);
+        if (rk != k) {
+            prof_mob_rbad++;
+        } else {
+            for (uint8_t j = 0; j < k; j++) {
+                if (memcmp(&ref[j], &out[j], PB_V + 12)) {     // what a BOX_RECT writes
+                    prof_mob_rbad++;
+                }
+            }
+        }
+    }
+#endif
+    num_projected += k;
+    PROF(const uint24_t tf = CYCLES();)
+    const uint8_t open = fillLogged(k);
+    PROF(prof_mob_fill += CYCLES() - tf;)
+    PROF(prof_mob_cycles += CYCLES() - t0; prof_mob_drawn += k;)
+    return open;
+}
+
+// The sort keys (chunks.h) of the chunk as sortChunk ordered it: gridDist and the grid biases
+// (plain), or the same key tables sortChunk builds (with runs; sortTab is shared, so a copy).
+// mobEvents (mob.S) reads these
+uint8_t sortAxisKeys(uint8_t *t, int8_t d, uint8_t len);
+void sortScaleKeys(uint8_t *t, uint8_t s);
+static uint8_t mob_tab[256] __attribute__((aligned(256)));
+const uint8_t *key_tab;
+uint8_t key_bx, key_by, key_bz, key_run, key_ly;
+int8_t key_ymin, key_ymax;
+uint8_t mobEvents(const int8_t (*rec)[5], uint8_t n, uint8_t w);
+extern uint8_t mob_ev_pos[2 * MOB_MAX], mob_ev_id[2 * MOB_MAX];
+extern int24_t mob_ev_key[2 * MOB_MAX];
+
+static uint8_t gdY(int8_t y) { return gridDist[(uint8_t)(y + cam_bias_y)]; }
+
+static void keyInit(const chunk_t *ch) {
+    if (ch->mode == WORLD_RUNS_NONE) {
+        key_tab = gridDist;
+        key_bx = (uint8_t)(cam_bias_x + ch->ox);
+        key_by = (uint8_t)cam_bias_y;
+        key_bz = (uint8_t)(cam_bias_z + ch->oz);
+        key_run = 3;
+        return;
+    }
+    const uint8_t sx = sortAxisKeys(mob_tab, (int8_t)(ch->ox - 1 - cam_cell_x), CHUNK_SIZE);
+    const uint8_t sz = sortAxisKeys(mob_tab + CHUNK_SIZE, (int8_t)(ch->oz - 1 - cam_cell_z), CHUNK_SIZE);
+    const uint8_t sy = sortAxisKeys(mob_tab + 2 * CHUNK_SIZE, (int8_t)(ch->ymin - 1 - cam_cell_y),
+                                    (uint8_t)(ch->ymax - ch->ymin + 1));
+    if (ch->mode == WORLD_RUNS_X) {
+        sortScaleKeys(mob_tab, (uint8_t)(sy + sz + 1));
+    } else {
+        sortScaleKeys(mob_tab + CHUNK_SIZE, (uint8_t)(sy + sx + 1));
+    }
+    key_tab = mob_tab;
+    key_bx = 0;
+    key_by = (uint8_t)(2 * CHUNK_SIZE - ch->ymin);
+    key_bz = CHUNK_SIZE;
+    key_run = ch->mode;
+    key_ymin = ch->ymin;
+    key_ymax = ch->ymax;
+    key_ly = 0;
+    if (cam_cell_y < ch->ymin - 1 || cam_cell_y > ch->ymax - 1) {
+        const uint8_t a = gdY(ch->ymin), b = gdY(ch->ymax);
+        key_ly = a < b ? a : b;
+    }
+}
+
+#ifdef MOB_CHECK
+// the C mobEvents replaced, and a linear scan for the position: every event must match, in order
+static int24_t keyRef(uint8_t x, int8_t y, uint8_t z) {
+    if (key_run == 3) {
+        return (uint8_t)(key_tab[(uint8_t)(x + key_bx)] + key_tab[(uint8_t)(y + key_by)] + key_tab[(uint8_t)(z + key_bz)]);
+    }
+    const int24_t ky = y >= key_ymin && y <= key_ymax ? key_tab[(uint8_t)(y + key_by)] : (int24_t)gdY(y) - key_ly;
+    return (int24_t)key_tab[x] + ky + key_tab[(uint8_t)(z + CHUNK_SIZE)];
+}
+static uint8_t posRef(const int8_t (*rec)[5], uint8_t n, int24_t k) {
+    if (k < 0) return 0;
+    if (k >= 255) return n;
+    uint8_t pos = 0;
+    for (uint8_t i = 0; i < n; i++) {
+        const int8_t *r = rec[i];
+        uint8_t ki;
+        if (((uint8_t)r[4] & FACE_RUN_REC) && key_run != 3) {
+            ki = key_run == 1 ? key_tab[(uint8_t)(r[0] + key_bx)] : key_tab[(uint8_t)(r[2] + key_bz)];
+        } else {
+            ki = (uint8_t)(key_tab[(uint8_t)(r[0] + key_bx)] + key_tab[(uint8_t)(r[1] + key_by)] + key_tab[(uint8_t)(r[2] + key_bz)]);
+        }
+        if (ki <= k) pos = (uint8_t)(i + 1);     // sorted: the last one keyed at most k
+    }
+    return pos;
+}
+static void eventsCheck(const int8_t (*rec)[5], uint8_t n, uint8_t ne) {
+    for (uint8_t e = 0; e < ne; e++) {
+        const mob_frame_t *f = &mob_f[mob_ev_id[e] >> 1];
+        const int24_t k = n ? keyRef(f->rx, (int8_t)(f->ry - (mob_ev_id[e] & 1)), f->rz) : 0;
+        const uint8_t pos = n ? posRef(rec, n, k) : 0;
+        if (k != mob_ev_key[e] || pos != mob_ev_pos[e]) {
+            prof_mob_bad++;
+        }
+        if (e && (mob_ev_pos[e - 1] > mob_ev_pos[e] ||
+                  (mob_ev_pos[e - 1] == mob_ev_pos[e] && mob_ev_key[e - 1] > mob_ev_key[e]))) {
+            prof_mob_bad++;
+        }
+        prof_mob_checked++;
+    }
+}
+#endif
+
+// projectChunk with the chunk's mobs drawn where their cells sort (mobEvents). Only for a chunk
+// with a visible mob (mob_in[w])
+__attribute__((noinline)) static uint8_t projectChunkMobs(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n,
+                                                          uint8_t runs, uint8_t y_in, uint8_t w) {
+    PROF(const uint24_t tk = CYCLES();)
+#ifdef MOB_KEY_TWICE
+    if (n) {
+        keyInit(ch);
+    }
+    mobEvents(rec, n, w);
+#endif
+    if (n) {
+        keyInit(ch);
+    }
+    const uint8_t ne = mobEvents(rec, n, w);
+#ifdef MOB_CHECK
+    eventsCheck(rec, n, ne);
+#endif
+    PROF(prof_mob_key += CYCLES() - tk;)
+    uint8_t start = 0;
+    for (uint8_t e = 0; e < ne; e++) {
+        const uint8_t pos = mob_ev_pos[e];
+        if (pos > start) {
+            if (!projectChunk(ch, rec + start, (uint8_t)(pos - start), runs, y_in)) {
+                return 0;
+            }
+            start = pos;
+        }
+        if (!mobDraw((uint8_t)(mob_ev_id[e] >> 1), mob_ev_id[e] & 1)) {
+            return 0;
+        }
+    }
+    return start < n ? projectChunk(ch, rec + start, (uint8_t)(n - start), runs, y_in) : 1;
+}
+
 // Chunks nearest first (visit_order), the boxes of each near to far (sortChunk), so the boxes reach
 // fillBoxes near to far (chunks.h, painter's order). A box with no face both towards the camera and
 // not covered by a neighbour is skipped before projecting. The per-box loop is in project.S.
@@ -641,6 +935,9 @@ void projectScene(uint24_t base) {
     fillBegin(base);
     num_projected = 0;
     torch_ready = 0;
+    PROF(const uint24_t tm = CYCLES();)
+    mobSetup();
+    PROF(prof_mob_setup += CYCLES() - tm;)
     // the eye height in 1/SUB units, rounded down (the 16.16 value >> 9 from its bytes)
     const int24_t eye = (int24_t)(*(const int24_t *)((const uint8_t *)&player_y + 1) >> 1);
 #ifdef FILL_REFERENCE
@@ -650,7 +947,7 @@ void projectScene(uint24_t base) {
     while (k < WINDOW_N) {
         const uint8_t w = visit_order[k++];
         chunk_t *ch = win[w];
-        if (ch->n == 0) {
+        if (ch->n == 0 && !mob_in[w]) {
             continue;
         }
         if (!chunk_visible[w]) {
@@ -668,9 +965,14 @@ void projectScene(uint24_t base) {
         }
         if (occlusion_enabled) {
             // its records' cells ymin - 1 .. ymax - 1 span y from ymin - 2 to ymax - 1 (y down),
-            // widened by the rounding of eye
-            const int24_t yt = ((int24_t)(ch->ymin - 2) << 7) - eye - 1;
-            const int24_t yb = ((int24_t)(ch->ymax - 1) << 7) - eye + 1;
+            // widened by the rounding of eye; and by its mobs' cells
+            int8_t y0 = ch->ymin, y1 = ch->ymax;
+            if (mob_in[w]) {
+                if (!ch->n || mob_ylo[w] < y0) y0 = mob_ylo[w];
+                if (!ch->n || mob_yhi[w] > y1) y1 = mob_yhi[w];
+            }
+            const int24_t yt = ((int24_t)(y0 - 2) << 7) - eye - 1;
+            const int24_t yb = ((int24_t)(y1 - 1) << 7) - eye + 1;
             PROF(const uint24_t to = CYCLES();)
             const uint8_t seen = chunkSeen(w, yt, yb);
             PROF(prof_occ_cycles += CYCLES() - to;)
@@ -680,7 +982,9 @@ void projectScene(uint24_t base) {
                 continue;               // hidden behind what is filled so far
             }
         }
-        sortChunk(ch);
+        if (ch->n) {
+            sortChunk(ch);
+        }
         // without runs drawn only the voxels: the runs are after them (chunks.h)
         uint8_t n = ch->n;
         if (ch->mode == WORLD_RUNS_NONE) {
@@ -702,7 +1006,8 @@ void projectScene(uint24_t base) {
         // its faces (in the plain colours), its chunk is drawn without them
         const uint8_t t = editTargetRecord(ch);
         if (t == 0xff) {
-            if (!projectChunk(ch, rec, n, runs, y_in)) {
+            // the test here, not in projectChunkMobs: without mobs no extra call per chunk
+            if (!(mob_in[w] ? projectChunkMobs(ch, rec, n, runs, y_in, w) : projectChunk(ch, rec, n, runs, y_in))) {
                 goto done;
             }
         } else {
@@ -712,7 +1017,8 @@ void projectScene(uint24_t base) {
                 hideRuns(ch, 1);
             }
             r[3] += MAT_HI;
-            const uint8_t more = projectChunk(ch, rec, n, hide ? 0 : runs, y_in);
+            const uint8_t more = mob_in[w] ? projectChunkMobs(ch, rec, n, hide ? 0 : runs, y_in, w)
+                                           : projectChunk(ch, rec, n, hide ? 0 : runs, y_in);
             r[3] -= MAT_HI;
             if (hide) {
                 hideRuns(ch, 0);

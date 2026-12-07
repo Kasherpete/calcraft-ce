@@ -33,6 +33,16 @@
 // 1.5, looking along +x, a quarter cell per view (as walking at 60 FPS crosses about 1/15 cell
 // per frame, the loads and sorts per view are about 4 times a frame's), so "max load k" and the
 // per-view maxima show the hitch of a chunk crossing.
+// -DBENCH_MOBS=n puts n zombies (scene.h, at most 8) on the ground ahead of the camera in every
+// view (3 to 15 cells out, staggered sideways) and shows their costs: m vis (mobs visible, summed
+// over views), m set k (mobSetup), m key k (keyInit and mobEvents), m drw k (mobRects and the
+// rest of mobDraw), m fil k (their fill), m rect (rectangles drawn), p hit / p miss (split
+// positions reused from the last view or searched). -DMOB_CHECK compares mob.S with the C it
+// replaced: m pbad (mobProject), m rbad (mobRects), m bad (each event's key, position and order
+// against a linear scan), m chk (events checked). -DMOB_KEY_TWICE does the key pass twice: the
+// difference in "tot k" is what one pass costs (CEmu charges deferred LCD DMA to the next code
+// running from RAM, so the counters split costs only roughly; the total is exact).
+// -DBENCH_SHOW shows the last view without the results.
 #include <string.h>
 #include <keypadc.h>
 
@@ -183,11 +193,13 @@ static uint32_t rng = 12345;
 static uint24_t rnd24(void) { rng = rng * 1103515245u + 12345u; return (uint24_t)(rng >> 8); }
 #endif
 
-// black on a white box (draw.h)
-static void line(uint8_t x, uint8_t y, const char *s, uint24_t v) {
+// black on a white box (draw.h) the width of a column, so a line written over another reads cleanly
+__attribute__((unused)) static void line(uint8_t x, uint8_t y, const char *s, uint24_t v) {
     uint8_t n = 1;
     for (uint24_t t = v; t >= 10; t /= 10) n++;
-    drawFill(x, y, PICO8_ADVANCE * (strlen(s) + n), PICO8_HEIGHT, 0x77);
+    uint8_t w = (uint8_t)(PICO8_ADVANCE * (strlen(s) + n));
+    if (w < 76) w = 76;
+    drawFill(x, y, w, PICO8_HEIGHT, 0x77);
     pico8UInt(v, 1, pico8Draw(s, x, y, 0x00), y, 0x00);
 }
 
@@ -282,6 +294,19 @@ int main(void) {
         uint24_t ts = CYCLES();
         setupCamera();
         t_setup += CYCLES() - ts;
+#ifdef BENCH_MOBS
+        {
+            // zombies on the ground ahead: distance and sideways offset in quarter cells
+            static const int8_t at[8][2] = {{12, 0}, {20, -6}, {32, 8}, {48, -12}, {16, 10}, {28, -10}, {40, 4}, {60, 14}};
+            const int24_t px = (int24_t)(player_x >> 8), pz = (int24_t)(player_z >> 8);
+            mob_count = BENCH_MOBS;
+            for (uint8_t i = 0; i < BENCH_MOBS; i++) {
+                mobs[i].x = px + ((at[i][0] * cam_sin + at[i][1] * cam_cos) >> 1);
+                mobs[i].z = pz + ((at[i][0] * cam_cos - at[i][1] * cam_sin) >> 1);
+                mobs[i].y = 0;
+            }
+        }
+#endif
         const uint24_t loads = prof_loads;
         uint24_t t0 = CYCLES();
         windowFollow();
@@ -383,6 +408,7 @@ int main(void) {
 
     setDrawBuffer(BUFFER_1);
     setScreenBuffer(BUFFER_1);
+#ifndef BENCH_SHOW
     line(3, 3,  "views ", BENCH_VIEWS);
 #ifdef BENCH_FRAME_SUM
     line(3, 67, "s ", frame_sum);
@@ -432,8 +458,16 @@ int main(void) {
     line(84, 59, "cull k ", (uint24_t)(prof_cull_cycles / 1000));
     line(84, 67, "prec k ", (uint24_t)(prof_proj_cycles / 1000));
     line(84, 75, "chunks ", prof_chunks);
+#ifdef BENCH_MOBS
+    {
+        extern uint24_t mob_pos_hit, mob_pos_miss;
+        line(3, 99, "p hit ", mob_pos_hit);
+        line(3, 107, "p miss ", mob_pos_miss);
+    }
+#else
     line(3, 99, "occluded ", prof_occluded);
     line(3, 107, "occ k ", (uint24_t)(prof_occ_cycles / 1000));
+#endif
 #ifndef BENCH_CACHE_CHECK
     line(84, 83, "rec/v ", prof_records / BENCH_VIEWS);
 #endif
@@ -444,6 +478,24 @@ int main(void) {
     line(84, 99, "deint k ", (uint24_t)(t_deint / 1000));
 #endif
     line(84, 83 + 8 * 3, "deint bad ", deint_bad);
+#if defined(BENCH_MOBS) && !defined(FILL_REFERENCE)
+    line(3, 75, "m vis ", prof_mob_vis);
+#ifdef MOB_CHECK
+    line(84, 43, "m bad ", prof_mob_bad);
+    line(84, 35, "m chk ", prof_mob_checked);
+    line(84, 27, "m pbad ", prof_mob_pbad);
+    line(84, 19, "m rbad ", prof_mob_rbad);
+#endif
+    line(3, 83, "m set k ", (uint24_t)(prof_mob_setup / 1000));
+    line(3, 91, "m key k ", (uint24_t)(prof_mob_key / 1000));
+    line(3, 114, "m drw k ", (uint24_t)((prof_mob_cycles - prof_mob_fill) / 1000));
+    line(84, 114, "m fil k ", (uint24_t)(prof_mob_fill / 1000));
+    line(84, 51, "m rect ", prof_mob_drawn);
+#endif
+#else
+    // -DBENCH_SHOW: the last view alone, for a look at it
+    (void)t_load, (void)t_proj, (void)t_fill, (void)t_draw, (void)nboxes, (void)t_setup, (void)t_deint, (void)full;
+#endif
     deInterlaceFullBuffer(BUFFER_1);
     while (!(kb_Data[6] & kb_Clear)) {
         kb_Scan();

@@ -141,7 +141,7 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [ ] add weather
 - [ ] Add animations for breaking blocks
 - [ ] Add game modes with inventory
-- [ ] Insert filler frames while turning
+- ~~[ ] Insert filler frames while turning~~ When I implemented this, turning actually made me dizzy and nauesous. To this day I have no clue why, so I deleted it.
 
 ## Changelog
 

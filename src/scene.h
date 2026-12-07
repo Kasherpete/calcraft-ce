@@ -19,7 +19,7 @@ extern uint24_t num_projected;
 // the bench: every box of the frame, for fillSceneRef
 // shortcut: room for 48 ground quads (patches, shadows, lamp light) past the cap, more are not logged
 // (several hundred possible). 56 no longer fit the bss
-#define PROJECTED_LOG (MAX_PROJECTED + 36)   // shear: 12 fewer for cyT_ and cyB_ (bss)
+#define PROJECTED_LOG (MAX_PROJECTED + 12)   // shear: 12 fewer for cyT_ and cyB_; mobs: 24 fewer (bss)
 extern projected_box_t projected_log[PROJECTED_LOG];
 extern uint24_t num_logged;
 #endif
@@ -40,5 +40,17 @@ void sceneInit(void);
 // (fillBegin, fillBoxes), without drawing. After setupCamera and windowFollow. Touches no frame
 // buffer (unless the span list fills up, fill.h), so main() runs it before waitForBufferScan
 void projectScene(uint24_t base);
+
+// mobs (scene.c, mob.S; CLAUDE.md, Mobs): x, z, y in 1/256 world units (y the feet, down positive:
+// the ground is 0). mob_count of them are drawn; nothing spawns or moves them yet
+#define MOB_MAX 8
+typedef struct {
+    int24_t x, z, y;
+} mob_t;
+extern mob_t mobs[MOB_MAX];
+extern uint8_t mob_count;
+extern uint24_t prof_mob_pbad, prof_mob_rbad;
+extern uint32_t prof_mob_cycles, prof_mob_setup, prof_mob_key, prof_mob_fill;
+extern uint24_t prof_mob_drawn, prof_mob_vis, prof_mob_bad, prof_mob_checked;
 
 #endif
