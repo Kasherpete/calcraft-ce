@@ -16,7 +16,13 @@
 // the rows the HUD draws into: deinterlaceFrame copies them while it is shown
 #define HUD_ROWS   28
 
+// the FPS text lies in logical columns 0 .. HUD_COLS - 1 (hud.c checks "f 100.0ms"); the filler copies that
+// rectangle unturned. A note is a box from column hud_note_x on, rows 0 .. NOTE_ROWS - 1
+#define HUD_COLS   44
+#define NOTE_ROWS  10
+
 extern uint8_t hud_shown;
+extern uint8_t hud_note_x;
 
 // the font and the cycle counter
 void hudInit(void);

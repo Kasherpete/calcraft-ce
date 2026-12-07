@@ -21,6 +21,7 @@
 #include "draw.h"
 #include "edit.h"
 #include "fill.h"
+#include "filler.h"
 #include "flashcode.h"
 #include "hud.h"
 #include "player.h"
@@ -76,6 +77,7 @@ static int play(void) {
     uint8_t save = 0;           // Save & Quit: the date, the position and the edit log are saved at exit
     uint8_t clear_last = 0;     // [clear] was down last frame (a held one pauses once)
     uint24_t autosave_time = 0; // playing time since the last autosave (or the start)
+    uint8_t autosaved;          // this frame: the merge used BUFFER_2, no filler
     const char *note = NULL;    // why the last autosave failed, shown for note_time
     uint24_t note_time = 0;
 
@@ -123,6 +125,7 @@ static int play(void) {
             start_time = now;
         }
 
+        autosaved = 0;
         if (title || paused) {
             const uint8_t choice = titleUpdate(dt);
             if (choice == TITLE_GC) {
@@ -193,6 +196,7 @@ static int play(void) {
                 if (autosave_time >= AUTOSAVE_TICKS && autosave_on && edit_count) {
                     playerSave();
                     note = worldAutosave();
+                    autosaved = 1;
                     note_time = NOTE_TICKS;
                     windowInit();       // windowFollow below loads it all again
                     hotbarRedraw();     // the merge used BUFFER_2
@@ -226,7 +230,7 @@ static int play(void) {
 
         // cull, project and rasterize before the wait (fill.h: unless the span list overflows)
         if (world) {
-            projectScene(draw_buffer_ctrl);
+            projectScene(fillerBase(!menu && !loading && !autosaved, dt, hud_shown, note && note_time));
         }
         if (menu) {
             titlePoll();
@@ -271,6 +275,7 @@ static int play(void) {
         uint24_t present_start = CYCLES();
         presentFrame();
         wait_cycles += CYCLES() - present_start;    // its wait for the pace is idle too
+        fillerShown(world && !menu && !loading);
         if (loading) {
             displayLoadingEnd();     // the first frame replaces the loading screen
             loading = 0;

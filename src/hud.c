@@ -14,6 +14,9 @@
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
 
 uint8_t hud_shown = 0;
+uint8_t hud_note_x = GFX_LCD_WIDTH;     // the last note's box (hudNote); none yet
+_Static_assert(3 + 9 * PICO8_ADVANCE <= HUD_COLS && 2 + PICO8_HEIGHT + 2 <= NOTE_ROWS,
+               "the HUD text and the note lie in the rectangles the filler keeps");
 
 #ifdef PROFILE
 uint24_t prof_sorts, prof_loads, prof_chunks, prof_records, prof_occluded;
@@ -49,6 +52,7 @@ void hudDraw(uint8_t fps, uint24_t voxels, uint24_t frame_cycles) {
 // s on a black box at the top right of the frame being drawn (rows within HUD_ROWS)
 void hudNote(const char *s) {
     const uint24_t w = pico8Width(s);
+    hud_note_x = GFX_LCD_WIDTH - 3 - w;
     drawFill(GFX_LCD_WIDTH - 3 - w, 2, w + 1, PICO8_HEIGHT + 2, 0x00);
     pico8Draw(s, GFX_LCD_WIDTH - 2 - w, 3, 0x77);
 }

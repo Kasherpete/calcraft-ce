@@ -8,6 +8,7 @@
 #include "colours.h"
 #include "engine.h"
 #include "fill.h"
+#include "filler.h"
 
 // Not per-box code: built for size (CLAUDE.md, "Memory"). Saves ~15 KB of RAM over -O3 inlining
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
@@ -171,6 +172,9 @@ void presentFrame(void) {
 
 
 void waitForBufferScan(void) {
+    if (filler_pending) {
+        fillerRun();        // the frame being drawn is still on screen
+    }
     if (lcd_IntStatus & LCD_INT_LNBU) {
         return;
     }
