@@ -35,13 +35,12 @@
 // per-view maxima show the hitch of a chunk crossing.
 #include <string.h>
 #include <keypadc.h>
-#include <fontlibc.h>
 
 #include "camera.h"
 #include "chunks.h"
 #include "colours.h"
 #include "display.h"
-#include "pico8_font.h"
+#include "draw.h"
 #include "fill.h"
 #include "flashcode.h"
 #include "hud.h"
@@ -184,10 +183,12 @@ static uint32_t rng = 12345;
 static uint24_t rnd24(void) { rng = rng * 1103515245u + 12345u; return (uint24_t)(rng >> 8); }
 #endif
 
+// black on a white box (draw.h)
 static void line(uint8_t x, uint8_t y, const char *s, uint24_t v) {
-    fontlib_SetCursorPosition(x, y);
-    fontlib_DrawString(s);
-    fontlib_DrawUInt(v, 1);
+    uint8_t n = 1;
+    for (uint24_t t = v; t >= 10; t /= 10) n++;
+    drawFill(x, y, PICO8_ADVANCE * (strlen(s) + n), PICO8_HEIGHT, 0x77);
+    pico8UInt(v, 1, pico8Draw(s, x, y, 0x00), y, 0x00);
 }
 
 #ifdef BENCH_FRAME_SUM
@@ -219,11 +220,6 @@ int main(void) {
     coloursInit();
     playerSpawn();
     hudInit();
-    // the harness still draws with fontlibc (the game has draw.h)
-    fontlib_SetFont(PICO8_FONT, 0);
-    fontlib_SetTransparency(true);
-    fontlib_SetWindowFullScreen();
-    fontlib_SetColors(0x00, 0xff);
     displayInit();
     cameraInit();
     sceneInit();
@@ -387,8 +383,6 @@ int main(void) {
 
     setDrawBuffer(BUFFER_1);
     setScreenBuffer(BUFFER_1);
-    fontlib_SetColors(0x00, 0x77);
-    fontlib_SetTransparency(false);
     line(3, 3,  "views ", BENCH_VIEWS);
 #ifdef BENCH_FRAME_SUM
     line(3, 67, "s ", frame_sum);
