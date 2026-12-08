@@ -42,7 +42,7 @@ void sceneInit(void);
 void projectScene(uint24_t base);
 
 // mobs (scene.c, mob.S; CLAUDE.md, Mobs): x, z, y in 1/256 world units (y the feet, down positive:
-// the ground is 0). mob_count of them are drawn and saved in the world file (world.h); mobSpawn (edit.h) adds and removes them, nothing moves them by itself; [del] hits and knocks them back (edit.c)
+// the ground is 0). mob_count of them are drawn and saved in the world file (world.h); mobSpawn (edit.h) adds and removes them, mobMove walks them; [del] hits and knocks them back (edit.c)
 #define MOB_MAX 8
 #define MOB_ZOMBIE  0
 #define MOB_CREEPER 1
@@ -52,10 +52,21 @@ typedef struct {
     uint8_t type;           // MOB_*
 } mob_t;
 extern mob_t mobs[MOB_MAX];
+// a mob's cell from its x or z (>> 8 is a ~250 cycle library call): globals only (player.h, CELL_OF)
+#define MOB_CELL(v) (*(const int16_t *)((const uint8_t *)&(v) + 1))
 extern uint8_t mob_count;
 // attacking (not in the world file): hits taken, and the one flashing while mob_flash_time (clock
 // ticks, counted down by editUpdate) is not 0
 extern uint8_t mob_hurt[MOB_MAX];
+// walking (mobMove, edit.c; not in the world file): a step of rem 1/256 units left along dir
+// (bit 1: z, bit 0: negative), ny the y it has once in the next cell; left: a chicken's steps to go
+typedef struct {
+    uint24_t rem, wait;
+    int24_t ny;
+    uint8_t dir, left;
+} mob_walk_t;
+extern mob_walk_t mob_walk[MOB_MAX];
+extern uint8_t mob_vis[MOB_MAX];        // on screen in the last frame (mobProject)
 extern uint8_t mob_flash;
 extern uint24_t mob_flash_time;
 uint8_t mobAt(int24_t x, int24_t y, int24_t z);     // the mob in that cell, MOB_MAX if none

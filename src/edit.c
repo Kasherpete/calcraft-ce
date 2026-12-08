@@ -481,6 +481,8 @@ static uint8_t torchSupport(int24_t x, int24_t y, int24_t z) {
 static const int8_t torch_at[5][3] = {{-1, 0, 0}, {1, 0, 0}, {0, 0, -1}, {0, 0, 1}, {0, -1, 0}};
 static const uint8_t torch_face[5] = {FACE_XP, FACE_XN, FACE_ZP, FACE_ZN, FACE_BOT};
 
+#define WALK_REST  (CLOCKS_PER_SEC / 4)   // a blocked monster tries again after this
+
 // a hit mob moves one cell away from the player, along the axis they are farther apart on, unless a
 // block or the edge of the world (a mob outside it would fail mobCheck) is in the way
 static void knockBack(uint8_t i) {
@@ -508,11 +510,20 @@ static void knockBack(uint8_t i) {
     }
     m->x = x;
     m->z = z;
+    mob_walk_t *w = &mob_walk[i];
+    if (w->rem) {           // hit mid-step: stop at the centre of the cell it was knocked into
+        m->x = (x & ~0xff) | 128;
+        m->z = (z & ~0xff) | 128;
+        w->rem = 0;
+    }
+    w->left = 0;
+    w->wait = WALK_REST * 2;
 }
 
 #define SPAWN_TICKS  (4 * CLOCKS_PER_SEC)   // playing time between attempts
 #define CHICKEN_ONE_IN  3       // attempts that go on to place one, by kind
-#define MONSTER_ONE_IN  5
+#define MONSTER_IN  2           // monsters: 2 in 7 (was 1 in 5: +43%)
+#define MONSTER_OF  7
 #define SPAWN_CAP    4          // of chickens, and of monsters: together MOB_MAX
 #define SPAWN_MIN    6          // cells from the player (x or z), at least
 #define SPAWN_MAX    12         // and at most, each way
@@ -555,7 +566,7 @@ void mobSpawn(uint24_t dt) {
         }
         type = rand() & 1 ? MOB_ZOMBIE : MOB_CREEPER;
     }
-    if (rand() % (day ? CHICKEN_ONE_IN : MONSTER_ONE_IN)) {
+    if (day ? rand() % CHICKEN_ONE_IN != 0 : rand() % MONSTER_OF >= MONSTER_IN) {
         return;
     }
     if (mob_count >= MOB_MAX) {     // a world file may hold more of one kind than the cap
@@ -600,7 +611,166 @@ void mobSpawn(uint24_t dt) {
     m->z = z * 256 + 128;
     m->y = y * 256;
     m->type = type;
+    mob_walk[mob_count] = (mob_walk_t){0};
     mob_hurt[mob_count++] = 0;
+}
+
+// ---- walking: one cell at a time along x or z, cell centre to cell centre. Cells are only looked
+// up when a step starts (~1 a second a mob); a frame is a few additions per moving mob ----
+#define WALK_DROP  3        // cells a mob steps down at most (a step up is 1)
+#define WALK_STARTS 2       // steps tried per frame at most: a lookup is up to ~10k cycles
+
+// look: the block is not known to be air yet (cellAt is a linear search of the chunk's records)
+static uint8_t walkFree(int24_t x, int24_t y, int24_t z, uint8_t look) {
+    if (look) {
+        const uint8_t b = cellAt(x, y, z);
+        if (b != EDIT_AIR && b != MAT_LAMP) {
+            return 0;
+        }
+    }
+    return mobAt(x, y, z) == MOB_MAX && !playerInCell(x, y, z);
+}
+
+// the y of the block a mob stepping into column (x, z) would stand on, or 1 if it cannot go there
+static int24_t walkTo(const mob_t *m, int24_t x, int24_t z) {
+    if ((uint24_t)x >= (uint24_t)world->size_x * CHUNK_SIZE ||
+        (uint24_t)z >= (uint24_t)world->size_z * CHUNK_SIZE) {
+        return 1;
+    }
+    int24_t y = m->y >> 8;              // the block it stands on now
+    uint8_t b = cellAt(x, y - 1, z);    // its feet cell, beside it
+    if (b == OUTSIDE || b == MAT_WATER) {
+        return 1;
+    }
+    const uint8_t up = b != EDIT_AIR && b != MAT_LAMP;
+    if (up) {
+        y--;                            // a step up onto it
+    } else {
+        for (uint8_t k = 0;; k++) {     // down to a block or the ground
+            if (k > WALK_DROP) {
+                return 1;
+            }
+            b = cellAt(x, y, z);
+            if (b == OUTSIDE || b == MAT_WATER) {
+                return 1;
+            }
+            if (b != EDIT_AIR && b != MAT_LAMP) {
+                break;
+            }
+            if (y == 0) {               // the ground plane
+                if (world->ground == WORLD_NO_GROUND || world->ground == MAT_WATER) {
+                    return 1;
+                }
+                break;
+            }
+            y++;
+        }
+    }
+    // the feet cell is known to be air unless it stepped up
+    if (!walkFree(x, y - 1, z, up) || (m->type != MOB_CHICKEN && !walkFree(x, y - 2, z, 1))) {
+        return 1;
+    }
+    return y;
+}
+
+static uint8_t walkStart(uint8_t i, uint8_t dir) {
+    const mob_t *m = &mobs[i];
+    int24_t x = MOB_CELL(m->x), z = MOB_CELL(m->z);
+    const int24_t d = dir & 1 ? -1 : 1;
+    if (dir & 2) {
+        z += d;
+    } else {
+        x += d;
+    }
+    const int24_t y = walkTo(m, x, z);
+    if (y > 0) {
+        return 0;
+    }
+    mob_walk_t *w = &mob_walk[i];
+    w->ny = y * 256;
+    w->dir = dir;
+    w->rem = 256;
+    return 1;
+}
+
+// shortcut: two mobs may step into one cell at once, and a block may be placed in the cell a mob is
+// stepping into (mobAt sees its old one); upgrade if it shows
+void mobMove(uint24_t dt) {
+    if (!mob_count || world == NULL) {
+        return;
+    }
+    const uint24_t h = dt >> 8;     // half a cell a second
+    const uint24_t slow = h + (h >> 1), fast = h + h + h;     // 0.75, 1.5 cells/s
+    uint8_t starts = WALK_STARTS;   // the rest wait for the next frame
+    mob_t *m = mobs;
+    mob_walk_t *w = mob_walk;
+    for (uint8_t i = 0; i < mob_count; i++, m++, w++) {
+        if (w->rem) {
+            uint24_t v = m->type == MOB_CHICKEN ? slow : fast;
+            if (v > w->rem) {
+                v = w->rem;
+            }
+            w->rem -= v;
+            int24_t *p = w->dir & 2 ? &m->z : &m->x;
+            const uint8_t cell = ((const uint8_t *)p)[1];   // a step is under 256: the low byte tells
+            *p += w->dir & 1 ? -(int24_t)v : (int24_t)v;
+            if (((const uint8_t *)p)[1] != cell) {
+                m->y = w->ny;           // into the next cell: up or down there
+            }
+            if (w->rem) {
+                continue;
+            }
+        }
+        if (m->type == MOB_CHICKEN) {
+            if (!w->left && w->wait > dt) {
+                w->wait -= dt;
+                continue;
+            }
+            if (!starts) {
+                continue;
+            }
+            starts--;
+            if (!w->left) {
+                w->wait = (uint24_t)(2 + rand() % 6) * CLOCKS_PER_SEC;    // the pause after this walk
+                w->dir = (uint8_t)(rand() & 3);
+                w->left = (uint8_t)(1 + rand() % 4);
+            }
+            w->left--;
+            if (!walkStart(i, w->dir)) {
+                w->left = 0;
+            }
+        } else if (mob_vis[i]) {        // only on screen: nothing creeps up from behind
+            if (w->wait > dt) {
+                w->wait -= dt;
+                continue;
+            }
+            w->wait = 0;
+            const int24_t dx = CELL_OF(player_x) - MOB_CELL(m->x), dz = CELL_OF(player_z) - MOB_CELL(m->z);
+            const int24_t ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
+            if (ax + az <= 1) {
+                continue;               // beside the player
+            }
+            const uint8_t xs = dx < 0, zs = (uint8_t)(2 + (dz < 0));
+            const uint8_t x_first = ax >= az;
+            if (!starts) {
+                continue;
+            }
+            starts--;
+            if (walkStart(i, x_first ? xs : zs)) {
+                continue;
+            }
+            if ((x_first ? dz : dx) != 0) {
+                if (!starts) {
+                    continue;
+                }
+                starts--;
+                if (walkStart(i, x_first ? zs : xs)) {
+                    continue;
+                }
+            }
+            w->wait = WALK_REST + (rand() & 0x1fff);    // staggered: blocked mobs do not retry together
+        }
+    }
 }
 
 static uint8_t breakBlock(void) {

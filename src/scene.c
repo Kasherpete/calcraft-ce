@@ -656,6 +656,7 @@ static uint8_t projectChunk(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n
 mob_t mobs[MOB_MAX];
 uint8_t mob_count;
 uint8_t mob_hurt[MOB_MAX];
+mob_walk_t mob_walk[MOB_MAX];
 uint8_t mob_flash;
 uint24_t mob_flash_time;
 uint24_t prof_mob_drawn, prof_mob_vis, prof_mob_bad, prof_mob_checked;
@@ -833,10 +834,11 @@ static void mobSetup(void) {
 // a mob takes up its feet cell and, unless a chicken, the one above
 uint8_t mobAt(int24_t x, int24_t y, int24_t z) {
     const mob_t *m = mobs;
+    const int24_t y8 = y * 256 + 1;
     for (uint8_t i = 0; i < mob_count; i++, m++) {
-        const int24_t feet = (m->y - 1) >> 8;
-        if (m->x >> 8 == x && m->z >> 8 == z) {
-            if (y == feet || (y == feet - 1 && m->type != MOB_CHICKEN)) {
+        if (MOB_CELL(m->x) == x && MOB_CELL(m->z) == z) {
+            const uint24_t d = (uint24_t)(m->y - y8);     // under 256: y is the feet cell
+            if (d < 256 || (d < 512 && m->type != MOB_CHICKEN)) {
                 return i;
             }
         }
@@ -857,6 +859,7 @@ void mobRemove(uint8_t i) {
     mob_count--;
     mobs[i] = mobs[mob_count];
     mob_hurt[i] = mob_hurt[mob_count];
+    mob_walk[i] = mob_walk[mob_count];
     mob_flash_time = 0;     // the flashing one may have moved
 }
 

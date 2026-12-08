@@ -192,6 +192,7 @@ static int play(void) {
                 editUpdate(dt);         // before projectScene: it may change chunks
                 day_time += dt / 2;
                 mobSpawn(dt);
+                mobMove(dt);
                 autosave_time += dt;
                 // only with edits: each save leaves the old file as garbage in the archive
                 if (autosave_time >= AUTOSAVE_TICKS && autosave_on && edit_count) {
