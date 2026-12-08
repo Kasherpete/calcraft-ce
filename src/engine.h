@@ -6,7 +6,7 @@
 
 #include "projection_tables.h"
 
-// logical screen (see CLAUDE.md: 160x120 logical pixels, the 3D viewport is all of it)
+// logical screen (160x120 logical pixels, the 3D viewport is all of it)
 #define VIEW_X0      0     // first viewport column (SCREEN_OFFSET)
 #define VIEW_X1      160   // one past the last viewport column
 #define VIEW_H       120   // viewport height

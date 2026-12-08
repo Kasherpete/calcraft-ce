@@ -414,6 +414,8 @@ uint8_t worldOpen(const char *appvar) {
     world = h;
     const world_mobs_t *b = mobBlock(data, records_end);
     mob_count = b ? b->count : 0;
+    memset(mob_hurt, 0, sizeof mob_hurt);
+    mob_flash_time = 0;
     if (b) {
         memcpy(mobs, b->mobs, sizeof mobs);
     }

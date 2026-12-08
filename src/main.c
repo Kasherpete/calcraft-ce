@@ -28,7 +28,7 @@
 #include "title.h"
 #include "world.h"
 
-// Not per-box code: built for size (CLAUDE.md, "Memory"). Saves ~15 KB of RAM over -O3 inlining
+// Not per-box code: built for size. Saves ~15 KB of RAM over -O3 inlining
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
 
 #define AUTOSAVE_TICKS  (5 * 60 * CLOCKS_PER_SEC)   // playing time between autosaves

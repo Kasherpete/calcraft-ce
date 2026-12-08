@@ -9,7 +9,7 @@
 #include "engine.h"
 #include "fill.h"
 
-// Not per-box code: built for size (CLAUDE.md, "Memory"). Saves ~15 KB of RAM over -O3 inlining
+// Not per-box code: built for size. Saves ~15 KB of RAM over -O3 inlining
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
 
 _Static_assert(SPAN_LIST == DBL_BUF1 && SPAN_LIST_END == DBL_BUF2, "fill.h span list is not DBL_BUF1");

@@ -12,6 +12,7 @@
 #include "engine.h"
 #include "player.h"
 #include "projection_tables.h"
+#include "scene.h"
 #include "world.h"
 
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
@@ -49,6 +50,7 @@ static uint8_t  keys_seen = 0;               // keys down at an editPoll since t
 static uint24_t aim = CROSSHAIR_CENTRE << 8;  // the crosshair's centre, in 1/256 LCD rows
 static uint24_t aim_held = 0;                 // clock ticks the aim keys have been held
 static uint24_t repeat_time = 0;
+static uint8_t  attacked = 0;                // this press hit a mob: no repeats
 static uint24_t denied_time = 0;
 static uint24_t idle_time = 0;
 uint8_t edit_active = 1;
@@ -363,6 +365,7 @@ typedef struct {
     int24_t cell[3];             // the cell hit (x, y, z)
     int24_t before[3];           // the empty cell the ray came from (shares a face with it)
     uint8_t ground;              // the cell hit is the ground (y >= 0), not a voxel
+    uint8_t mob;                 // the mob hit (then only before is also set), MOB_MAX if none
 } hit_t;
 
 static hit_t   target;          // what the crosshair points at, for the highlight
@@ -375,7 +378,8 @@ static uint8_t target_ok = 0;
 // parameter t is the distance forward, in 1/256 units: everything fits 24 bits (32-bit maths
 // was three times the code)
 #define T_ONE  256
-static uint8_t raycast(hit_t *h, uint8_t row) {
+static uint8_t raycast(hit_t *h, uint8_t row, uint8_t mobs_too) {
+    h->mob = MOB_MAX;
     const uint8_t angle = ((const uint8_t *)&player_yaw)[2];
     const int24_t d[3] = {sinOf(angle), (int24_t)row - CROSSHAIR_CENTRE,
                           sinOf((uint8_t)(angle + 64))};
@@ -419,6 +423,12 @@ static uint8_t raycast(hit_t *h, uint8_t row) {
         c[a] += step[a];
         tmax[a] += tdelta[a];
         memcpy(h->cell, c, sizeof c);
+        if (mobs_too) {
+            h->mob = mobAt(c[0], c[1], c[2]);
+            if (h->mob != MOB_MAX) {
+                return 1;
+            }
+        }
         const uint8_t m = cellAt(c[0], c[1], c[2]);
         if (m == OUTSIDE) {
             return 0;
@@ -471,7 +481,15 @@ static const uint8_t torch_face[5] = {FACE_XP, FACE_XN, FACE_ZP, FACE_ZN, FACE_B
 
 static uint8_t breakBlock(void) {
     hit_t h;
-    if (!raycast(&h, aimRow()) || h.ground) {
+    if (!raycast(&h, aimRow(), 1)) {
+        return 0;
+    }
+    if (h.mob != MOB_MAX) {
+        mobHit(h.mob);
+        attacked = 1;   // so holding the key does not go on to break the blocks behind
+        return 1;
+    }
+    if (h.ground) {
         return 0;
     }
     // the torches held by this cell, found before its break recomputes their faces
@@ -495,7 +513,7 @@ static uint8_t breakBlock(void) {
 
 static uint8_t placeBlock(void) {
     hit_t h;
-    if (!raycast(&h, aimRow())) {
+    if (!raycast(&h, aimRow(), 1) || h.mob != MOB_MAX) {
         return 0;
     }
     // water aimed at ground level goes into the ground: it takes the place of the surface there
@@ -589,7 +607,8 @@ void editUpdate(uint24_t dt) {
     if (pressed & (KEY_BREAK | KEY_PLACE)) {
         act = pressed;
         repeat_time = 0;
-    } else if (keys & (KEY_BREAK | KEY_PLACE)) {
+        attacked = 0;
+    } else if (!attacked && (keys & (KEY_BREAK | KEY_PLACE))) {
         repeat_time += dt;
         if (repeat_time >= REPEAT) {
             repeat_time -= REPEAT;
@@ -611,6 +630,9 @@ void editUpdate(uint24_t dt) {
             crosshairDenied(0);
         }
     }
+    if (mob_flash_time) {
+        mob_flash_time = mob_flash_time > dt ? mob_flash_time - dt : 0;
+    }
 
     // after the edits: the highlight shows the world as it is now. Cast only when something moved
     // (a few hundred cycles per cell of the ray)
@@ -626,7 +648,7 @@ void editUpdate(uint24_t dt) {
         STALE;
     } else if (memcmp(from, target_from, sizeof from) != 0) {
         memcpy(target_from, from, sizeof from);
-        target_ok = raycast(&target, aimRow());
+        target_ok = raycast(&target, aimRow(), 0);
     }
 }
 

@@ -72,7 +72,7 @@ Saving needs free RAM and storage. The game tells you if there isn't enough.
 | [mode] / [apps] | look up / down |
 | [2nd] | jump |
 | [math] | crouch |
-| [del] | break a block |
+| [del] | destroy / attack |
 | [x,t,θ,n] | place a block |
 | [graph] | select block in hotbar |
 | [clear] | pause menu |
@@ -144,6 +144,7 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [ ] Add game modes with inventory
 - [ ] https://github.com/ZERICO2005/ez80_optimizer
 - [ ] Look into zx0 compression for worlds
+- [ ] Optimize or rewrite hotbar
 
 ## Changelog
 

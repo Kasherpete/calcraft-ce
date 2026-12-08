@@ -1,5 +1,6 @@
 // The scene (scene.h): chunk culling and projection.
 #include <string.h>
+#include <time.h>
 #include "scene.h"
 #include "camera.h"
 #include "colours.h"
@@ -654,6 +655,9 @@ static uint8_t projectChunk(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n
 // MOB_CHECK compares each with the C it replaced (the *Ref functions)
 mob_t mobs[MOB_MAX];
 uint8_t mob_count;
+uint8_t mob_hurt[MOB_MAX];
+uint8_t mob_flash;
+uint24_t mob_flash_time;
 uint24_t prof_mob_drawn, prof_mob_vis, prof_mob_bad, prof_mob_checked;
 uint32_t prof_mob_cycles, prof_mob_setup, prof_mob_key, prof_mob_fill;
 
@@ -814,7 +818,41 @@ static void mobSetup(void) {
         mob_any = 1;
         PROF(prof_mob_vis++;)
     }
+    // after mobProject, which writes mat (a culled mob's is not read)
+    if (mob_flash_time) {
+        mob_f[mob_flash].mat |= MAT_HI;
+    }
 }
+
+#pragma clang attribute push (__attribute__((minsize)), apply_to = function)   // on key presses only
+
+// a mob takes up its feet cell and, unless a chicken, the one above
+uint8_t mobAt(int24_t x, int24_t y, int24_t z) {
+    const mob_t *m = mobs;
+    for (uint8_t i = 0; i < mob_count; i++, m++) {
+        const int24_t feet = (m->y - 1) >> 8;
+        if (m->x >> 8 == x && m->z >> 8 == z) {
+            if (y == feet || (y == feet - 1 && m->type != MOB_CHICKEN)) {
+                return i;
+            }
+        }
+    }
+    return MOB_MAX;
+}
+
+void mobHit(uint8_t i) {
+    if (++mob_hurt[i] < (mobs[i].type == MOB_CHICKEN ? 1 : 2)) {
+        mob_flash = i;
+        mob_flash_time = CLOCKS_PER_SEC / 4;
+        return;
+    }
+    mob_count--;
+    mobs[i] = mobs[mob_count];
+    mob_hurt[i] = mob_hurt[mob_count];
+    mob_flash_time = 0;     // the flashing one may have moved
+}
+
+#pragma clang attribute pop
 
 static uint8_t mobDraw(uint8_t i, uint8_t upper) {
     PROF(const uint24_t t0 = CYCLES();)
