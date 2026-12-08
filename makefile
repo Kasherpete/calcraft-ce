@@ -22,7 +22,7 @@ EXTRA_LDFLAGS = --no-warn-execstack
 
 # Objects do not depend on compiler flags, so switching between make and make debug would link
 # stale objects. obj/variant changes whenever the variant does, forcing a rebuild.
-VARIANT := $(or $(filter debug emu demo,$(MAKECMDGOALS)),release)
+VARIANT := $(or $(filter debug emu,$(MAKECMDGOALS)),release)
 ifeq ($(filter clean gfx version,$(MAKECMDGOALS)),)
 $(shell mkdir -p obj && (test "$$(cat obj/variant 2>/dev/null)" = "$(VARIANT)" || echo "$(VARIANT)" > obj/variant))
 DEPS = obj/variant
@@ -62,8 +62,3 @@ obj/src/flashcode.c.bc obj/src/flashcode.c.s: obj/relocs.h
 .PHONY: emu
 emu: CFLAGS += -DSOFT_CROSSHAIR
 emu: default
-
-# "make demo" (or "make emu demo"): a few mobs around the test world's spawn (main.c, DEMO_MOBS)
-.PHONY: demo
-demo: CFLAGS += -DDEMO_MOBS
-demo: default

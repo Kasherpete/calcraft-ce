@@ -41,6 +41,11 @@ File format (all little endian, src/world.h has the same as C structs):
     0   2  offset of its records from the start of the file
     2   1  record count (0 .. 255): voxels and runs
     3   1  run orientation: 0 none, 1 x (runs of +x / -x faces), 2 z (runs of +z / -z faces)
+  mob block (optional, only between the index and the first record), 85 bytes
+    0   4  magic "VXMB"
+    4   1  number of mobs (0 .. 8)
+    5  80  8 entries of 10 bytes, the unused ones zero: x, z, y (int24, 1/256 cells; y the feet,
+           down positive, the ground 0), type (0 zombie, 1 creeper, 2 chicken)
   records, 4 bytes each: a voxel or a run
     0   1  x + 8 z, x and z within the chunk (0 .. 7): world cell (8 cx + x, 8 cz + z)
     1   1  y cell (int8, -96 .. 95). y grows downward and the ground is at y = 0, so a floor
@@ -96,6 +101,8 @@ Y_MIN, Y_MAX = -96, 95
 HEADER_SIZE = 48
 VERSION = 3
 NO_GROUND = 255
+MOB_MAX = 8
+ZOMBIE, CREEPER, CHICKEN = range(3)
 FACE_RUN = 0x40                 # a voxel record: its exposed faces of the chunk orientation are in runs
 RUN = 0x80                      # a run record
 RUN_MAX = 8                     # cells per run (a chunk row)
@@ -112,6 +119,7 @@ class World:
         self.size_x, self.size_z, self.name = size_x, size_z, name
         self.ground = ground            # ground plane material, or None
         self.cells = {}                 # (x, y, z) -> material
+        self.mobs = []                  # (x, y, z, type) in cells, fractions allowed; y the feet
         self.spawn = (size_x * CHUNK // 2, size_z * CHUNK // 2, 0)
 
     def inside(self, x, z):
@@ -231,6 +239,16 @@ class World:
         body = bytearray()
         index = bytearray()
         offset = HEADER_SIZE + index_size
+        mobs = b""
+        if self.mobs:
+            assert len(self.mobs) <= MOB_MAX
+            mobs = b"VXMB" + bytes([len(self.mobs)])
+            for x, y, z, kind in self.mobs:
+                assert self.inside(int(x), int(z)) and Y_MIN <= y <= Y_MAX and kind <= CHICKEN
+                mobs += b"".join(round(v * 256).to_bytes(3, "little", signed=True) for v in (x, z, y))
+                mobs += bytes([kind])
+            mobs = mobs.ljust(5 + 10 * MOB_MAX, b"\0")
+            offset += len(mobs)
         for c, orient in zip(chunks, orients):
             index += struct.pack("<HBB", offset, len(c), orient)
             for v in c:
@@ -241,7 +259,7 @@ class World:
         after_crc = (name.ljust(16, b"\0") + struct.pack("<HBBBBB", 0, 0, 0, 0, 0, 0) +
                      struct.pack("<BBhhBB", self.size_x, self.size_z, sx, sz, syaw,
                                  NO_GROUND if self.ground is None else self.ground) +
-                     bytes(8) + index + body)
+                     bytes(8) + index + mobs + body)
         data = b"VXWD" + bytes([VERSION]) + struct.pack("<I", zlib.crc32(after_crc)) + after_crc
         assert len(data) == offset
         return data, chunks
@@ -333,6 +351,11 @@ def preset_test():
     # distant towers in the corners (level of detail, far plane)
     for x, z in ((2, 2), (45, 2), (2, 45), (45, 45)):
         w.box(x, x, -8, -1, z, z, BRICKS)
+
+    # mobs around the staircase, and a chicken in the middle of the house
+    w.mobs = [(4.5, 0, 10.5, ZOMBIE), (10.5, 0, 16.5, ZOMBIE), (6.5, 0, 16.5, CREEPER),
+              (12.5, 0, 12.5, CREEPER), (7.5, 0, 10.5, CHICKEN), (3.5, 0, 16.5, CHICKEN),
+              ((x0 + x1 + 1) / 2, 0, (z0 + z1 + 1) / 2, CHICKEN)]
 
     w.spawn = (24, 24, 0)
     return w

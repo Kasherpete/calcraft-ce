@@ -12,6 +12,7 @@
 #include "edit.h"
 #include "engine.h"
 #include "hud.h"
+#include "scene.h"
 #include "world.h"
 
 // Not per-box code: built for size (CLAUDE.md, "Memory"). Saves ~15 KB of RAM over -O3 inlining
@@ -70,6 +71,62 @@ uint32_t crc32(uint32_t crc, const void *data, size_t len) {
 }
 
 
+// ---- mobs ----
+
+typedef struct {
+    char    magic[4];           // MOB_MAGIC
+    uint8_t count;
+    mob_t   mobs[MOB_MAX];
+} world_mobs_t;
+#ifndef __INTELLISENSE__
+_Static_assert(sizeof(world_mobs_t) == 5 + 10 * MOB_MAX, "world_mobs_t must match utils/make_world.py");
+#endif
+
+// the mob block of a world file (world.h), NULL without one
+static const world_mobs_t *mobBlock(const uint8_t *data, uint24_t size) {
+    const world_header_t *h = (const world_header_t *)data;
+    const uint24_t at = sizeof(world_header_t) + (uint24_t)h->size_x * h->size_z * sizeof(world_chunk_t);
+    if (at + sizeof(world_mobs_t) > size || memcmp(data + at, MOB_MAGIC, 4) != 0) {
+        return NULL;
+    }
+    return (const world_mobs_t *)(data + at);
+}
+
+static void putMobs(world_mobs_t *b) {
+    memset(b, 0, sizeof *b);
+    memcpy(b->magic, MOB_MAGIC, 4);
+    b->count = mob_count;
+    memcpy(b->mobs, mobs, mob_count * sizeof(mob_t));
+}
+
+// every mob of a known type and inside the world
+static uint8_t mobCheck(const world_header_t *h, const world_mobs_t *b) {
+    if (b->count > MOB_MAX) {
+        return WORLD_BAD_DATA;
+    }
+    const mob_t *m = b->mobs;
+    for (uint8_t i = 0; i < b->count; i++, m++) {
+        // ifs, not a combined test: see the compiler bug in CLAUDE.md. Negative x, z wrap to large
+        if (m->type > MOB_CHICKEN) {
+            return WORLD_BAD_DATA;
+        }
+        if ((uint24_t)m->x >= (uint24_t)h->size_x * (CHUNK_SIZE * 256)) {
+            return WORLD_BAD_DATA;
+        }
+        if ((uint24_t)m->z >= (uint24_t)h->size_z * (CHUNK_SIZE * 256)) {
+            return WORLD_BAD_DATA;
+        }
+        if (m->y < WORLD_Y_MIN * 256) {
+            return WORLD_BAD_DATA;
+        }
+        if (m->y > WORLD_Y_MAX * 256) {
+            return WORLD_BAD_DATA;
+        }
+    }
+    return WORLD_OK;
+}
+
+
 // ---- opening ----
 
 // every chunk inside the file, after the index, and every record in range. The engine relies on it:
@@ -90,9 +147,17 @@ static uint8_t worldCheck(const uint8_t *data, uint24_t size, uint24_t *end) {
         return WORLD_BAD_DATA;
     }
     const world_chunk_t *c = (const world_chunk_t *)(data + sizeof(world_header_t));
-    *end = index_end;
+    uint24_t start = index_end;         // of the records
+    const world_mobs_t *b = mobBlock(data, size);
+    if (b) {
+        if (mobCheck(h, b) != WORLD_OK) {
+            return WORLD_BAD_DATA;
+        }
+        start += sizeof *b;
+    }
+    *end = start;
     for (uint24_t i = 0; i < chunks; i++, c++) {
-        if (c->offset < index_end) {
+        if (c->offset < start) {
             return WORLD_BAD_DATA;
         }
         const uint24_t chunk_end = (uint24_t)c->offset + c->count * sizeof(world_voxel_t);
@@ -285,7 +350,7 @@ uint8_t worldArchiveRoom(void) {
         return 1;
     }
     // an autosave archives the merged file: at most a record more per edit (mergedSize)
-    return ti_ArchiveHasRoom(world_largest + EDIT_MAX * sizeof(world_voxel_t));
+    return ti_ArchiveHasRoom(world_largest + sizeof(world_mobs_t) + EDIT_MAX * sizeof(world_voxel_t));
 }
 
 uint8_t worldFind(const char *appvar) {
@@ -347,6 +412,11 @@ uint8_t worldOpen(const char *appvar) {
     world_size = size;
     world_base = records_end;
     world = h;
+    const world_mobs_t *b = mobBlock(data, records_end);
+    mob_count = b ? b->count : 0;
+    if (b) {
+        memcpy(mobs, b->mobs, sizeof mobs);
+    }
     editLoad((const edit_t *)(data + base), edits_n);
     return WORLD_OK;
 }
@@ -427,9 +497,9 @@ static uint24_t saveNeeds(uint8_t archived) {
 }
 
 // The most the file can be after worldMerge with a log of edits entries: each adds at most one
-// record (runs are only taken out)
+// record (runs are only taken out), and the mob block may be new
 static uint24_t mergedSize(uint24_t edits) {
-    return world_base + edits * sizeof(world_voxel_t);
+    return world_base + sizeof(world_mobs_t) + edits * sizeof(world_voxel_t);
 }
 
 uint8_t worldCanSave(uint24_t *need, uint24_t *avail, uint24_t edits) {
@@ -539,6 +609,11 @@ uint8_t worldClose(uint8_t save) {
         }
         ti_Rewind(handle);  // ti_GetDataPtr points at the current offset
         uint8_t *data = ti_GetDataPtr(handle);
+        // in place; a file without a block got one from worldMerge if there are mobs
+        world_mobs_t *b = (world_mobs_t *)mobBlock(data, world_base);
+        if (b) {
+            putMobs(b);
+        }
         const uint24_t size = ti_GetSize(handle);
         world_header_t *h = (world_header_t *)data;
         stampHeader(h);
@@ -571,6 +646,10 @@ static uint24_t mergeBuild(void) {
     memcpy(out, world, sizeof(world_header_t));
     world_chunk_t *c = (world_chunk_t *)(out + sizeof(world_header_t));
     uint24_t size = sizeof(world_header_t) + (uint24_t)sx * sz * sizeof(world_chunk_t);
+    if (mob_count) {
+        putMobs((world_mobs_t *)(out + size));
+        size += sizeof(world_mobs_t);
+    }
     for (uint8_t cz = 0; cz < sz; cz++) {
         for (uint8_t cx = 0; cx < sx; cx++, c++) {
             uint8_t n, runs;
@@ -636,7 +715,12 @@ static void mergeBegin(void) {
 }
 
 uint8_t worldMerge(void) {
-    if (!handle || edit_count == 0 || strcmp(open_appvar, MERGE_TMP) == 0) {
+    if (!handle || strcmp(open_appvar, MERGE_TMP) == 0) {
+        return 0;
+    }
+    // without edits, only to add the mob block: worldClose writes into one the file has
+    // shortcut: if that fails (no RAM) the new mobs are dropped silently; report it once mobs spawn
+    if (edit_count == 0 && (mob_count == 0 || mobBlock((const uint8_t *)world, world_base))) {
         return 0;
     }
     mergeBegin();

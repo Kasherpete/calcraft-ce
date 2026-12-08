@@ -71,21 +71,6 @@ static int play(void) {
     }
     coloursInit();
     playerSpawn();              // the title screen first, from the spawn; [play] spawns again
-#ifdef DEMO_MOBS
-    {   // around the test world's spawn (24, 24), in the open field ahead, clear of its wall (x 21), pillar and tree
-        static const struct { uint8_t type; uint8_t x2, z2; } demo[] = {   // cells in halves
-            {MOB_ZOMBIE, 47, 57}, {MOB_CREEPER, 52, 56}, {MOB_CHICKEN, 49, 53}, {MOB_CHICKEN, 45, 54},
-            {MOB_ZOMBIE, 54, 63}, {MOB_CREEPER, 50, 63},
-        };
-        for (uint8_t i = 0; i < sizeof demo / sizeof demo[0]; i++) {
-            mobs[i].x = demo[i].x2 * 128;
-            mobs[i].z = demo[i].z2 * 128;
-            mobs[i].y = 0;
-            mobs[i].type = demo[i].type;
-        }
-        mob_count = sizeof demo / sizeof demo[0];
-    }
-#endif
     uint8_t title = 1;
     uint8_t paused = 0;         // the pause menu over the frozen world
     uint8_t save = 0;           // Save & Quit: the date, the position and the edit log are saved at exit

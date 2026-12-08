@@ -230,6 +230,7 @@ int main(void) {
         windowFree();
         return 0;
     }
+    mob_count = 0;          // the test world's own mobs: left out, so timings compare (BENCH_MOBS adds some)
     coloursInit();
     playerSpawn();
     hudInit();
