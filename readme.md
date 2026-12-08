@@ -143,13 +143,13 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Fix characters cut off in load world menu
 - ~~[ ] Insert filler frames while turning~~ When I implemented this, turning actually made me dizzy and nauesous. To this day I have no clue why, so I deleted it.
 - ~~[ ] https://github.com/ZERICO2005/ez80_optimizer~~
+- [x] Add game modes with inventory
+- [x] Add items
+- [x] Optimize or rewrite hotbar
 - [ ] Add mobs (chicken, creeper, zombie)
-- [ ] Add items
 - [ ] add weather
 - [ ] Add animations for breaking blocks
-- [ ] Add game modes with inventory
 - [ ] Look into zx0 compression for worlds
-- [ ] Optimize or rewrite hotbar
 - [ ] Make turning accelerate faster
 - [ ] Make day/night cycles shorter. No one (including me) has the attention span to deal with 10 minute cycles.
 - [ ] Possibly auto-resize world file's chunk size when user places block outside of current limit

@@ -77,7 +77,7 @@ void hudSaving(void) {
 
 uint8_t hotbar_on = 0;
 uint8_t hotbar_slot = 0;
-uint8_t hud_health = 20;
+uint8_t hud_health = HEALTH_MAX;
 uint8_t hud_hunger = 20;
 // the hotbar: grass, dirt, stone, cobblestone, oak log, oak planks, bricks, sand, lamp (colours.c,
 // blocks[]); then the other blocks

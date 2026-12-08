@@ -681,7 +681,7 @@ typedef struct {
     uint8_t rx, rz;         // chunk-local x, z as a record holds them
     int8_t  ry;             // the feet cell's record Y (cell + 1)
     uint8_t type;           // MOB_*
-    uint8_t pad;
+    uint8_t body;           // a creeper's material: white while its fuse flashes
 } mob_frame_t;
 _Static_assert(sizeof(mob_frame_t) == 16, "mob.S F_* offsets, shifts for indexing");
 mob_frame_t mob_f[MOB_MAX];        // mob.S reads these
@@ -756,9 +756,9 @@ static uint8_t mobRectsRef(const mob_frame_t *f, uint8_t upper, projected_box_t 
         if (upper) {
             BAND(MAT_COAL, u, Y(6), uh)                // eyes
             BAND(MAT_COAL, uh, Y(6), u)                // mouth
-            R(MAT_SAND, u, Y(6), Y(4))                // head
+            R(f->body, u, Y(6), Y(4))                // head
         } else {
-            R(MAT_SAND, u, Y(4), Y(0))                // body and legs
+            R(f->body, u, Y(4), Y(0))                // body and legs
         }
     } else if (!upper) {
         BAND(MAT_BRICKS, uh, Y(3), uh)                 // wattle
@@ -772,6 +772,18 @@ static uint8_t mobRectsRef(const mob_frame_t *f, uint8_t upper, projected_box_t 
     return k;
 }
 #endif
+
+// a fuse's flashes, in 1/32 s since it lit: white up to the first, then on and off, ever shorter
+static const uint8_t fuse_flip[] = {12, 22, 31, 39, 46, 52, 57, 62, 66, 70, 73, 76};
+
+static uint8_t fuseWhite(uint24_t fuse) {
+    const uint8_t t = (uint8_t)(fuse >> 10);
+    uint8_t white = 1;
+    for (uint8_t k = 0; k < sizeof fuse_flip && t >= fuse_flip[k]; k++) {
+        white ^= 1;
+    }
+    return white;
+}
 
 // per frame: each mob's chunk, culling, fog and its projection (mobProject)
 static uint8_t mob_any;          // some mob_in[] set: cleared next frame
@@ -807,6 +819,13 @@ static void mobSetup(void) {
             }
         }
 #endif
+        f->body = MAT_SAND;
+        if (mob_walk[i].fuse) {
+            if (fuseWhite(mob_walk[i].fuse)) {
+                f->body = MAT_SNOW;
+                f->mat |= LIGHT_MAX * MAT_LIGHT;    // lit up at night too
+            }
+        }
         if (!v) {
             continue;
         }

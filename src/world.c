@@ -453,6 +453,7 @@ uint8_t worldOpen(const char *appvar) {
     memset(mob_hurt, 0, sizeof mob_hurt);
     memset(mob_walk, 0, sizeof mob_walk);
     mob_flash_time = 0;
+    hud_health = HEALTH_MAX;
     if (b) {
         memcpy(mobs, b->mobs, sizeof mobs);
     }

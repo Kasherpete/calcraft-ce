@@ -58,6 +58,7 @@ uint8_t sky_light;
 uint8_t shadows_on = 1;
 static uint8_t built_shadows;       // shadows_on as materials[] were built
 uint24_t day_time;
+uint8_t screen_flash;
 uint24_t ground_colour3[2];
 uint24_t bg_dither3[2];
 uint8_t bg_rows[3] = {CENTRE_Y, 0, VIEW_H - CENTRE_Y};
@@ -163,6 +164,11 @@ void coloursUpdate(uint8_t menu) {
 }
 
 void coloursShow(uint8_t menu) {
+    if (screen_flash && !menu) {
+        screen_flash--;
+        memset(gfx_palette, 0xff, 32);
+        return;
+    }
     memcpy(gfx_palette, day_palettes[menu ? 0 : day_map[day_time >> 17]], 32);
 }
 

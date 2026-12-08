@@ -694,6 +694,25 @@ static uint8_t walkStart(uint8_t i, uint8_t dir) {
     return 1;
 }
 
+#define ZOMBIE_DAMAGE   4                       // half hearts
+#define CREEPER_DAMAGE  8
+#define HURT_COOL       CLOCKS_PER_SEC          // between zombie hits
+#define FUSE_TIME       (5 * CLOCKS_PER_SEC / 2)
+#define FUSE_LIGHT      2       // cells (x + z) from the player a creeper lights at
+#define FUSE_OUT        5       // farther than this it goes out
+
+// at 0 the player starts again at the world's spawn (playerSpawn), with full health
+static void hurtPlayer(uint8_t damage) {
+    if (hud_health > damage) {
+        hud_health -= damage;
+    } else {
+        hud_health = 0;
+        playerSpawn();
+        hud_health = HEALTH_MAX;
+    }
+    hotbarRedraw();
+}
+
 // shortcut: two mobs may step into one cell at once, and a block may be placed in the cell a mob is
 // stepping into (mobAt sees its old one); upgrade if it shows
 void mobMove(uint24_t dt) {
@@ -703,9 +722,38 @@ void mobMove(uint24_t dt) {
     const uint24_t h = dt >> 8;     // half a cell a second
     const uint24_t slow = h + (h >> 1), fast = h + h + h;     // 0.75, 1.5 cells/s
     uint8_t starts = WALK_STARTS;   // the rest wait for the next frame
+    static uint24_t hurt_cool;
+    hurt_cool = hurt_cool > dt ? hurt_cool - dt : 0;
+    // the eye in 1/256 units, as mobSetup
+    const int24_t eye = *(const int24_t *)((const uint8_t *)&player_y + 1);
     mob_t *m = mobs;
     mob_walk_t *w = mob_walk;
     for (uint8_t i = 0; i < mob_count; i++, m++, w++) {
+        if (m->type != MOB_CHICKEN) {
+            const int24_t dx = CELL_OF(player_x) - MOB_CELL(m->x), dz = CELL_OF(player_z) - MOB_CELL(m->z);
+            const int24_t away = (dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz);
+            const int24_t dy = m->y - eye - 384;    // 0: its feet level with a standing player's
+            const int24_t high = dy < 0 ? -dy : dy;
+            if (m->type == MOB_ZOMBIE) {
+                if (!hurt_cool && away <= 1 && high < 512) {
+                    hurt_cool = HURT_COOL;
+                    hurtPlayer(ZOMBIE_DAMAGE);
+                    break;          // the player may have respawned
+                }
+            } else if (!w->fuse) {
+                // shortcut: distance only, so it lights through walls; a line of sight if it shows
+                if (away <= FUSE_LIGHT && high < 512) {
+                    w->fuse = 1;
+                }
+            } else if (away > FUSE_OUT || high > FUSE_OUT * 256) {
+                w->fuse = 0;
+            } else if ((w->fuse += dt) >= FUSE_TIME) {
+                mobRemove(i);       // it breaks no blocks
+                screen_flash = 2;
+                hurtPlayer(CREEPER_DAMAGE);
+                break;
+            }
+        }
         if (w->rem) {
             uint24_t v = m->type == MOB_CHICKEN ? slow : fast;
             if (v > w->rem) {
@@ -740,7 +788,7 @@ void mobMove(uint24_t dt) {
             if (!walkStart(i, w->dir)) {
                 w->left = 0;
             }
-        } else if (mob_vis[i]) {        // only on screen: nothing creeps up from behind
+        } else if (mob_vis[i] && !w->fuse) {   // only on screen: nothing creeps up from behind
             if (w->wait > dt) {
                 w->wait -= dt;
                 continue;

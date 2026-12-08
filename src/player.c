@@ -9,6 +9,7 @@
 #include "collide.h"
 #include "edit.h"
 #include "engine.h"
+#include "hud.h"
 #include "world.h"
 
 int32_t  player_x = 0;
@@ -75,7 +76,7 @@ void playerSpawn(void) {
     int16_t x = 0, z = 0;
     int8_t feet = 0;
     uint8_t yaw = 0;
-    if (world && world->saved) {
+    if (world && world->saved && hud_health) {     // 0: died, so the world's spawn
         // where "Save & Quit" left the player: the middle of that cell, the feet at the bottom of
         // theirs (a player saved mid-jump falls), in the y range the collision keeps (CAM_Y_MIN)
         x = world->saved_x;

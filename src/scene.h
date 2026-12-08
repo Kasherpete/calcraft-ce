@@ -64,6 +64,7 @@ typedef struct {
     uint24_t rem, wait;
     int24_t ny;
     uint8_t dir, left;
+    uint24_t fuse;      // a creeper's: clock ticks since it lit, 0 if not (mobMove)
 } mob_walk_t;
 extern mob_walk_t mob_walk[MOB_MAX];
 extern uint8_t mob_vis[MOB_MAX];        // on screen in the last frame (mobProject)

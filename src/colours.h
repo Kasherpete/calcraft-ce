@@ -15,6 +15,7 @@ extern const uint8_t day_palettes[][32];
 extern uint24_t day_time;
 // copies a palette to the LCD: the time of day's, or daylight with a menu up (at night its text and
 // the selected button are too dark to read)
+extern uint8_t screen_flash;     // frames in game still to show all white (an explosion)
 void coloursShow(uint8_t menu);
 
 // the blocks in full light: {top, x side, z side, bottom} colour bytes per material

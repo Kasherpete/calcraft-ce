@@ -62,7 +62,9 @@ void inventoryAdd(uint8_t item);                 // one more of item
 // [prgm] in game: the inventory over the last frame, until [prgm] or [clear]. The game waits
 void inventoryOpen(void);
 extern uint8_t hotbar_slot;                         // the one selected (hotbarSelect)
-// health and hunger in half icons, 0 .. 20 (nothing changes them yet): hotbarRedraw after a change
+// health and hunger in half icons, 0 .. 20 (monsters take health, nothing takes hunger; neither is
+// saved): hotbarRedraw after a change
+#define HEALTH_MAX 20
 extern uint8_t hud_health, hud_hunger;
 void hotbarShow(uint8_t on);
 // the hearts and hunger over the world: into the frame being drawn, after deinterlaceFrame

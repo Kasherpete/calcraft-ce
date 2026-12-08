@@ -854,7 +854,7 @@ _mobProject:
 #define Z_BRICKS	8
 #define Z_SNOW	7
 #define Z_PLANKS	9
-#define Z_SAND	15
+#define F_BODY	15
 #define Z_COAL	0
 
 .macro RECT yt, yb, w, mat
@@ -888,6 +888,8 @@ _mobRects:
 	ld	(.Lfog), a
 	ld	a, (iy + F_TYPE)
 	ld	(.Lrty), a
+	ld	a, (iy + F_BODY)
+	ld	(.Lbody), a
 	; F_U is 16 u: every size is rounded from it (in 8.8, by reading bytes), so it changes a
 	; pixel at a time
 	ld	hl, (iy + F_U)
@@ -951,10 +953,10 @@ _mobRects:
 	jp	z, .Lcreeper_lower
 	BAND	.Lyr + 18, .Luh, .Lu, Z_COAL	; eyes
 	BAND	.Lyr + 18, .Lu, .Luh, Z_COAL	; mouth
-	RECT	.Lyr + 18, .Lyr + 12, .Lu, Z_SAND	; head
+	RECT	.Lyr + 18, .Lyr + 12, .Lu, (.Lbody)	; head
 	jp	.Lrects_done
 .Lcreeper_lower:
-	RECT	.Lyr + 12, .Lyr, .Lu, Z_SAND
+	RECT	.Lyr + 12, .Lyr, .Lu, (.Lbody)
 	jp	.Lrects_done
 .Lzombie:
 	ld	a, c
@@ -1095,6 +1097,7 @@ _mc_ccz:	.ds	1
 .Lmty:	.ds	1
 .Lrty:	.ds	1
 .Lfog:	.ds	1
+.Lbody:	.ds	1
 .Lmat:	.ds	1
 .Lk:	.ds	1
 .Lt:	.ds	4
