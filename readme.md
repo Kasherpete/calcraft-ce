@@ -15,9 +15,12 @@ A fast Minecraft-style voxel game for the **TI-84 Plus CE**!
 
 > [!IMPORTANT]
 > Make sure you have nothing in RAM! As hard as I try to optimize Calcraft, unfortunately it uses over 100kb of memory. If you try to load Calcraft anyways, it may run but you won't be able to save your progress until there's enough memory.
-
-If the calculator asks to garbage collect when the game starts, choose Yes: it makes room for
+>
+> If the calculator asks to garbage collect when the game starts, choose Yes: it makes room for
 autosave. If you're having trouble installing everything, there's a more detailed guide on [my website](https://kasher.dev/calcraft).
+
+> [!NOTE]
+> **AI usage disclosure:** A lot of the *newer* code included in this project was created with the assistance of AI. This being said, I still take the time to rigorously audit and review the code I didn't write myself to maintain a high level of quality.
 
 ## Features
 
