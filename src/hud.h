@@ -8,6 +8,8 @@
 #include <stdint.h>
 #include <sys/timers.h>
 
+#include "engine.h"
+
 // Timer 2 counts CPU cycles (48 MHz) and is left free-running (hudInit). Read the low 24 bits
 // directly: timer_Get() hangs with TIMER_CPU. A difference of two reads is right across the 24-bit
 // wrap as long as the interval is under 2^24 cycles (349 ms)
@@ -40,7 +42,25 @@ void hudSaving(void);
 // the slots are in rows fill.S leaves alone while hotbar_on; the hearts and hunger lie over the world). hotbarShow (each frame, before
 // projectScene) turns it on or off and draws it into both frames when it is new or changed
 #define HOTBAR_SLOTS  9
-extern const uint8_t hotbar_items[HOTBAR_SLOTS];   // the materials in the slots
+// The inventory: INV_SLOTS slots, the first HOTBAR_SLOTS of them the hotbar. A slot holds a block
+// (0 .. MAT_COUNT - 1), an item or INV_EMPTY. Every block is in exactly one slot and never runs out;
+// an item has a slot once its count is above 0. Moving swaps two slots, so nothing is ever lost
+#define INV_SLOTS    27
+#define ITEM_KINDS   3                  // item MAT_COUNT + MOB_*: what that mob drops
+#define ITEM_MAX     99                 // of one item
+#define INV_EMPTY    0xff
+typedef struct {
+    uint8_t slot[INV_SLOTS];
+    uint8_t count[ITEM_KINDS];
+} inventory_t;                          // as saved in the world file (world.c)
+extern inventory_t inventory;
+extern const inventory_t inventory_default;
+#define hotbar_items  (inventory.slot)
+uint8_t inventoryValid(const inventory_t *v);    // a file's: the rules above hold
+uint8_t inventoryChanged(void);                  // not the default
+void inventoryAdd(uint8_t item);                 // one more of item
+// [prgm] in game: the inventory over the last frame, until [prgm] or [clear]. The game waits
+void inventoryOpen(void);
 extern uint8_t hotbar_slot;                         // the one selected (hotbarSelect)
 // health and hunger in half icons, 0 .. 20 (nothing changes them yet): hotbarRedraw after a change
 extern uint8_t hud_health, hud_hunger;

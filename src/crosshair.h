@@ -25,7 +25,7 @@ void crosshairInit(void);
 void crosshairShow(uint8_t on);
 // its centre at LCD row row (CROSSHAIR_MIN .. CROSSHAIR_MAX; the game keeps it at CROSSHAIR_CENTRE: the view pitches instead), between the LCD columns 159 and 160
 void crosshairSetRow(uint8_t row);
-// the swatch: material m (0 .. MAT_COUNT - 1)
+// the swatch: material m, none if m >= MAT_COUNT (an item or an empty slot selected)
 void crosshairSetMaterial(uint8_t m);
 // the X instead of the plus (an edit refused), or the plus again
 void crosshairDenied(uint8_t on);

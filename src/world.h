@@ -32,6 +32,9 @@
 // their number (1 byte), then MOB_MAX mob_t (scene.h), the unused ones zero. A file without it has
 // none; older builds of the game skip over it. (Its first byte is no valid record or log entry.)
 #define MOB_MAGIC        "VXMB"
+// The inventory: an optional block (world_inv_t, world.c) after the mob block, or in its place: the
+// magic, then inventory_t (hud.h). A file without it has the default one; older builds skip it
+#define INV_MAGIC        "VXIV"
 #define WORLD_LIST_MAX   16        // worlds worldScan lists (the rest are left out)
 #define WORLD_VERSION    3
 #define WORLD_NAME_LEN   16        // name bytes, NUL terminated
@@ -149,7 +152,7 @@ uint8_t worldCanSave(uint24_t *need, uint24_t *avail, uint24_t edits);
 // or next to one, gets its records with the log applied and its exposed faces computed again
 // (without runs); the rest are copied. The new file replaces the AppVar (archived again by
 // worldArchivePending if it was) and the log is emptied, so worldClose(1) then saves no log.
-// Without a log it only runs to add the mob block to a file without one.
+// Without a log it only runs to add the mob or inventory block to a file without it.
 // 1 if merged; 0 (nothing changed, the log saved by worldClose as before) with nothing to merge, or
 // without the RAM or room for the new file. The chunk window is unusable after it
 uint8_t worldMerge(void);

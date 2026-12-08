@@ -51,6 +51,7 @@ static void drawSwatch(uint8_t *img) {
 // these differences mattered is not known (CEmu reads them all back as written).
 static uint8_t ctrl = 0;        // lcd_CrsrCtrl as last written: bit 0 on
 static uint8_t shown_denied = 0;    // the image holds the X
+static uint8_t swatch = 1;          // a block is selected
 static uint8_t row = CROSSHAIR_CENTRE;
 
 // The position written after the control: the PL111 appears to take cursor control changes only
@@ -77,7 +78,9 @@ static void drawImage(uint8_t denied) {
         fillRect(img, 15, 8, 2, 7, PX_INVERT);
         fillRect(img, 15, 17, 2, 7, PX_INVERT);
     }
-    drawSwatch(img);
+    if (swatch) {
+        drawSwatch(img);
+    }
     memcpy(lcd_CrsrImage, img, sizeof img);
 }
 
@@ -111,6 +114,15 @@ void crosshairSetRow(uint8_t r) {
 // the average of the two colours of material m's top, from the daylight palette (1555: red in bits
 // 14-10, green in 9-5 with its low bit in 15, blue in 4-0) as the cursor palette's 0x00BBGGRR
 void crosshairSetMaterial(uint8_t m) {
+    const uint8_t has = m < MAT_COUNT;
+    if (has != swatch) {
+        swatch = has;
+        drawImage(shown_denied);
+        writeCtrl();
+    }
+    if (!has) {
+        return;
+    }
     const uint8_t top = blocks[m][MAT_TOP];
     uint24_t r = 0, g = 0, b = 0;
     for (uint8_t i = 0; i < 2; i++) {
@@ -152,7 +164,13 @@ void crosshairInit(void) {}
 void crosshairEnd(void) {}
 void crosshairShow(uint8_t on) { shown = on; }
 void crosshairSetRow(uint8_t r) { row = r; }
-void crosshairSetMaterial(uint8_t m) { colour = blocks[m][MAT_TOP]; }
+static uint8_t swatch = 1;
+void crosshairSetMaterial(uint8_t m) {
+    swatch = m < MAT_COUNT;
+    if (swatch) {
+        colour = blocks[m][MAT_TOP];
+    }
+}
 void crosshairDenied(uint8_t on) { denied = on; }
 
 // logical pixel (x, y) relative to the centre, both LCD rows; rows off screen are skipped
@@ -184,7 +202,7 @@ void crosshairDraw(void) {
             }
         }
     }
-    for (int8_t y = 2; y < 7; y++) {
+    for (int8_t y = 2; swatch && y < 7; y++) {
         for (int8_t x = 2; x < 7; x++) {
             put(buf, x, y, (x == 2 || x == 6 || y == 2 || y == 6) ? 0x00 : colour, 0);
         }

@@ -46,6 +46,11 @@ File format (all little endian, src/world.h has the same as C structs):
     4   1  number of mobs (0 .. 8)
     5  80  8 entries of 10 bytes, the unused ones zero: x, z, y (int24, 1/256 cells; y the feet,
            down positive, the ground 0), type (0 zombie, 1 creeper, 2 chicken)
+  inventory block (optional, written by the game after the mob block or in its place), 34 bytes
+    0   4  magic "VXIV"
+    4  27  slots, the first 9 the hotbar: a block (0 .. 15), an item (16 rotten flesh, 17
+           gunpowder, 18 raw chicken) or 255 empty; every block once, an item once if its count > 0
+   31   3  item counts (0 .. 99)
   records, 4 bytes each: a voxel or a run
     0   1  x + 8 z, x and z within the chunk (0 .. 7): world cell (8 cx + x, 8 cz + z)
     1   1  y cell (int8, -96 .. 95). y grows downward and the ground is at y = 0, so a floor

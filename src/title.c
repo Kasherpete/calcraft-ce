@@ -271,7 +271,7 @@ static const char *const help_text[HELP_PAGES][HELP_LINES] = {
         "x,t,n          place",
         "graph          next block",
         "mode / apps    aim up / down",
-        "",
+        "prgm           inventory",
         "you cannot look up or down:",
         "move the crosshair instead.",
         "tap: next block, hold: glide.",

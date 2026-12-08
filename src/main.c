@@ -189,7 +189,11 @@ static int play(void) {
                 titlePause(worldCanSave(NULL, NULL, edit_count));
             } else {
                 playerUpdate(dt);
-                editUpdate(dt);         // before projectScene: it may change chunks
+                if (editUpdate(dt)) {   // before projectScene: it may change chunks
+                    crosshairShow(0);
+                    inventoryOpen();
+                    editResume();       // the selected slot may hold something else now
+                }
                 day_time += dt / 2;
                 mobSpawn(dt);
                 mobMove(dt);

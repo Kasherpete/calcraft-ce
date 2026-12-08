@@ -78,6 +78,7 @@ Saving needs free RAM and storage. The game tells you if there isn't enough.
 | [del] | destroy / attack |
 | [x,t,θ,n] | place a block |
 | [graph] | select block in hotbar |
+| [prgm] | inventory: arrows move, [2nd] / [enter] pick up and swap, [prgm] / [clear] close |
 | [clear] | pause menu |
 
 You can also check the controls in-game, under **Settings > How to Play**.

@@ -1,5 +1,6 @@
 // The HUD (hud.h).
 #include <string.h>
+#include <keypadc.h>
 
 #include "colours.h"
 #include "crosshair.h"
@@ -78,8 +79,18 @@ uint8_t hotbar_on = 0;
 uint8_t hotbar_slot = 0;
 uint8_t hud_health = 20;
 uint8_t hud_hunger = 20;
-// grass, dirt, stone, cobblestone, oak log, oak planks, bricks, sand, lamp (colours.c, blocks[])
-const uint8_t hotbar_items[HOTBAR_SLOTS] = {3, 2, 6, 5, 4, 9, 8, 15, MAT_LAMP};
+// the hotbar: grass, dirt, stone, cobblestone, oak log, oak planks, bricks, sand, lamp (colours.c,
+// blocks[]); then the other blocks
+#define E  INV_EMPTY
+const inventory_t inventory_default = {
+    {3, 2, 6, 5, 4, 9, 8, 15, MAT_LAMP,
+     0, 1, 7, 11, 12, 13, 14, E, E,
+     E, E, E, E, E, E, E, E, E},
+    {0}
+};
+#undef E
+inventory_t inventory;                  // worldOpen sets it
+_Static_assert(INV_SLOTS >= MAT_COUNT + ITEM_KINDS, "a new item always finds an empty slot");
 static uint8_t hotbar_dirty = 1;
 
 #define HB_SLOT    20                                       // slot pitch, LCD pixels
@@ -138,6 +149,28 @@ static const char food[8][10] = {
     ".KWKKKK..",
     "KWWK.....",
     ".KK......",
+};
+
+// the items (chicken is food[]): G grey, S dark grey, L leaf green
+static const char flesh[8][10] = {
+    "..KKK....",
+    ".KRRRKK..",
+    "KRDRLLRK.",
+    "KRRLLDRRK",
+    ".KDRRRLRK",
+    ".KRLDRRK.",
+    "..KRRKK..",
+    "...KK....",
+};
+static const char gunpowder[8][10] = {
+    ".........",
+    "...KK....",
+    "..KGSK...",
+    "..KSGGK..",
+    ".KGGSSGK.",
+    ".KSGGGSSK",
+    "KGGSSGGGK",
+    "KKKKKKKKK",
 };
 
 static uint8_t *hb_frame;
@@ -245,6 +278,55 @@ static void icon(uint24_t x, uint24_t y, uint8_t m) {
     }
 }
 
+// PICO-8 text in LCD pixels, each font pixel 1 x 2 (as the HUD's looks)
+static void text(uint24_t x, uint24_t y, const char *s, uint8_t c) {
+    for (; *s; s++, x += PICO8_ADVANCE) {
+        const uint8_t *g = pico8Glyph((uint8_t)*s);
+        for (uint8_t j = 0; j < PICO8_HEIGHT; j++) {
+            for (uint8_t i = 0; i < 3; i++) {
+                if (g[j] & (0x40 >> i)) {
+                    rect(x + i, y + 2 * j, 1, 2, c);
+                }
+            }
+        }
+    }
+}
+
+// the outline of the slot at (x, y) and what it holds
+static void slot(uint24_t x, uint24_t y, uint8_t item) {
+    outline(x, y, HB_SLOT + 2, HB_SLOT + 2, 5);
+    if (item < MAT_COUNT) {
+        icon(x + 3, y + 3, item);
+    }
+    if (item < MAT_COUNT || item == INV_EMPTY) {
+        return;
+    }
+    const uint8_t k = item - MAT_COUNT;     // in mob order
+    const char (*spr)[10] = k == 0 ? flesh : k == 1 ? gunpowder : food;
+    for (uint8_t j = 0; j < 8; j++) {
+        for (uint8_t i = 0; i < 9; i++) {
+            const char ch = spr[j][i];
+            if (ch != '.') {
+                rect(x + 2 + 2 * i, y + 3 + 2 * j, 2, 2,
+                     ch == 'K' ? 0 : ch == 'R' ? 8 : ch == 'W' ? 7 : ch == 'T' ? 9 :
+                     ch == 'D' ? 4 : ch == 'G' ? 6 : ch == 'S' ? 5 : 11);
+            }
+        }
+    }
+    const uint8_t n = inventory.count[k];
+    const char digits[3] = {n < 10 ? (char)('0' + n) : (char)('0' + n / 10),
+                            n < 10 ? '\0' : (char)('0' + n % 10), '\0'};
+    const uint24_t tx = x + (n < 10 ? 17 : 13);
+    text(tx + 1, y + 11, digits, 0);        // a shadow
+    text(tx, y + 10, digits, 7);
+}
+
+// a 2 px frame around the slot at (x, y)
+static void mark(uint24_t x, uint24_t y, uint8_t c) {
+    outline(x - 1, y - 1, HB_SLOT + 4, HB_SLOT + 4, c);
+    outline(x, y, HB_SLOT + 2, HB_SLOT + 2, c);
+}
+
 // into the frame being drawn, then copied to the one on screen. ~0.5M cycles: only on a change
 static void hotbarDraw(void) {
     hb_frame = (uint8_t *)draw_buffer_ctrl;
@@ -253,12 +335,9 @@ static void hotbarDraw(void) {
     }
     buildOverlay();
     for (uint8_t k = 0; k < HOTBAR_SLOTS; k++) {
-        outline(HB_X + k * HB_SLOT, HB_Y, HB_SLOT + 2, HB_SLOT + 2, 5);
-        icon(HB_X + k * HB_SLOT + 3, HB_Y + 3, hotbar_items[k]);
+        slot(HB_X + k * HB_SLOT, HB_Y, hotbar_items[k]);
     }
-    const uint24_t sx = HB_X + hotbar_slot * HB_SLOT;
-    outline(sx - 1, HB_Y - 1, HB_SLOT + 4, HB_SLOT + 4, 7);
-    outline(sx, HB_Y, HB_SLOT + 2, HB_SLOT + 2, 7);
+    mark(HB_X + hotbar_slot * HB_SLOT, HB_Y, 7);
     uint8_t *screen = (uint8_t *)screen_buffer_ctrl;
     for (uint24_t o = 2 * HOTBAR_Y0 * 160 + HOTBAR_XL; o < 2 * HOTBAR_Y1 * 160; o += 160) {
         memcpy(screen + o, hb_frame + o, HOTBAR_XR - HOTBAR_XL);
@@ -289,6 +368,168 @@ void hotbarRedraw(void) {
 void hotbarSelect(uint8_t slot) {
     hotbar_slot = slot;
     hotbar_dirty = 1;
+}
+
+// ---- the inventory ----
+
+uint8_t inventoryValid(const inventory_t *v) {
+    uint8_t seen[MAT_COUNT + ITEM_KINDS] = {0};
+    for (uint8_t i = 0; i < INV_SLOTS; i++) {
+        const uint8_t item = v->slot[i];
+        if (item == INV_EMPTY) {
+            continue;
+        }
+        if (item >= MAT_COUNT + ITEM_KINDS) {
+            return 0;
+        }
+        if (seen[item]++) {
+            return 0;
+        }
+    }
+    for (uint8_t i = 0; i < MAT_COUNT; i++) {
+        if (!seen[i]) {
+            return 0;
+        }
+    }
+    for (uint8_t k = 0; k < ITEM_KINDS; k++) {
+        if (v->count[k] > ITEM_MAX) {
+            return 0;
+        }
+        if (seen[MAT_COUNT + k] != (v->count[k] != 0)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+uint8_t inventoryChanged(void) {
+    return memcmp(&inventory, &inventory_default, sizeof inventory) != 0;
+}
+
+void inventoryAdd(uint8_t item) {
+    uint8_t *n = &inventory.count[item - MAT_COUNT];
+    if (*n == 0) {      // the first: the first empty slot (there is one: INV_SLOTS)
+        uint8_t i = 0;
+        while (inventory.slot[i] != INV_EMPTY) {
+            i++;
+        }
+        inventory.slot[i] = item;
+    }
+    if (*n < ITEM_MAX) {
+        (*n)++;
+    }
+    hotbar_dirty = 1;
+}
+
+// The panel, in LCD pixels: the name of what is under the cursor, two rows of storage, the hotbar.
+// Positions 0 .. INV_SLOTS - 1 left to right, top to bottom: slot (position + HOTBAR_SLOTS) % INV_SLOTS
+#define INV_X      62                   // even: whole bytes
+#define INV_W      196
+#define INV_Y      72
+#define INV_H      94
+#define INV_SLOT_X (INV_X + 7)
+_Static_assert(INV_Y + INV_H < HB_ICON_Y, "the panel stays above the hotbar");
+_Static_assert(INV_SLOT_X == HB_X && INV_X + INV_W >= INV_SLOT_X + HOTBAR_SLOTS * HB_SLOT + 7, "centred");
+
+static uint24_t slotY(uint8_t pos) {
+    const uint8_t row = pos / HOTBAR_SLOTS;
+    return INV_Y + 18 + row * HB_SLOT + (row == 2 ? 6 : 0);
+}
+
+static uint8_t slotAt(uint8_t pos) {
+    return (uint8_t)((pos + HOTBAR_SLOTS) % INV_SLOTS);
+}
+
+// cur: the cursor's position; from: the one picked up, INV_SLOTS if none
+static void inventoryDraw(uint8_t cur, uint8_t from) {
+    static const char *const names[MAT_COUNT + ITEM_KINDS] = {
+        "coal block", "obsidian", "dirt", "grass", "oak log", "cobblestone", "stone", "snow",
+        "bricks", "oak planks", "torch", "oak leaves", "water", "gravel", "mossy cobble", "sand",
+        "rotten flesh", "gunpowder", "raw chicken",
+    };
+    hotbarDraw();       // the one at the bottom keeps up (it sets hb_frame to the draw buffer)
+    for (uint24_t y = INV_Y; y < INV_Y + INV_H; y++) {
+        memset(hb_frame + y * 160 + INV_X / 2, 0x00, INV_W / 2);
+    }
+    outline(INV_X, INV_Y, INV_W, INV_H, 13);
+    const uint8_t item = inventory.slot[slotAt(cur)];
+    if (item != INV_EMPTY) {
+        text(160 - strlen(names[item]) * (PICO8_ADVANCE / 2), INV_Y + 5, names[item], 7);
+    }
+    for (uint8_t pos = 0; pos < INV_SLOTS; pos++) {
+        slot(INV_SLOT_X + pos % HOTBAR_SLOTS * HB_SLOT, slotY(pos), inventory.slot[slotAt(pos)]);
+    }
+    if (from != INV_SLOTS) {
+        mark(INV_SLOT_X + from % HOTBAR_SLOTS * HB_SLOT, slotY(from), 10);
+    }
+    mark(INV_SLOT_X + cur % HOTBAR_SLOTS * HB_SLOT, slotY(cur), 7);
+}
+
+// the arrows (kb_Data[7]: down 1, left 2, right 4, up 8), and:
+#define INV_CHOOSE  0x10
+#define INV_CLOSE   0x20
+static uint8_t inventoryKeys(void) {
+    uint8_t k = kb_Data[7] & (kb_Down | kb_Left | kb_Right | kb_Up);
+    if ((kb_Data[1] & kb_2nd) || (kb_Data[6] & kb_Enter)) {
+        k |= INV_CHOOSE;
+    }
+    if ((kb_Data[4] & kb_Prgm) || (kb_Data[6] & kb_Clear)) {
+        k |= INV_CLOSE;
+    }
+    return k;
+}
+
+void inventoryOpen(void) {
+    // both frames show the world as it was; each change is drawn into the back one and swapped
+    waitForBufferScan();
+    memcpy((void *)draw_buffer_ctrl, (const void *)screen_buffer_ctrl, BUFFER_2 - BUFFER_1);
+    uint8_t cur = 2 * HOTBAR_SLOTS + hotbar_slot, from = INV_SLOTS;
+    uint8_t last = inventoryKeys(), draw = 1;
+    for (;;) {
+        if (draw) {
+            draw = 0;
+            inventoryDraw(cur, from);
+            swapBuffer();
+            waitForBufferScan();
+        }
+        const uint8_t keys = inventoryKeys();
+        const uint8_t pressed = keys & ~last;
+        last = keys;
+        if (pressed & INV_CLOSE) {
+            break;
+        }
+        if (!pressed) {
+            continue;
+        }
+        draw = 1;
+        if (pressed & kb_Left) {
+            cur = cur % HOTBAR_SLOTS ? cur - 1 : cur + HOTBAR_SLOTS - 1;
+        }
+        if (pressed & kb_Right) {
+            cur = cur % HOTBAR_SLOTS == HOTBAR_SLOTS - 1 ? cur - (HOTBAR_SLOTS - 1) : cur + 1;
+        }
+        if (pressed & kb_Up) {
+            cur = (uint8_t)((cur + INV_SLOTS - HOTBAR_SLOTS) % INV_SLOTS);
+        }
+        if (pressed & kb_Down) {
+            cur = (uint8_t)((cur + HOTBAR_SLOTS) % INV_SLOTS);
+        }
+        if (pressed & INV_CHOOSE) {
+            if (from == INV_SLOTS) {
+                if (inventory.slot[slotAt(cur)] != INV_EMPTY) {
+                    from = cur;
+                }
+            } else {
+                const uint8_t a = slotAt(from), b = slotAt(cur), t = inventory.slot[a];
+                inventory.slot[a] = inventory.slot[b];
+                inventory.slot[b] = t;
+                from = INV_SLOTS;
+            }
+        }
+    }
+    while (kb_Data[6] & kb_Clear) {     // or the game would take it and pause
+    }
+    hotbarRedraw();
 }
 
 #pragma clang attribute pop

@@ -12,7 +12,8 @@
 //   [x,t,θ,n]  place a block of the selected material against the face the crosshair points at
 //   [mode]     crosshair up      [apps]   crosshair down   (there is no pitch: the crosshair moves;
 //              a tap jumps to the centre of the face one block above / below the one aimed at)
-//   [graph]    next material
+//   [graph]    next hotbar slot
+//   [prgm]     the inventory (hud.h)
 // After a break the crosshair moves to the middle of the voxel then under it; after a place, to
 // the middle of the new voxel's side face towards the player (by yaw). Up and down only.
 // Place and break act on the press and repeat while held. A refused edit (nothing in reach, in the
@@ -58,8 +59,9 @@ void editApplyChunk(chunk_t *ch);
 // crosshair is at the horizon
 void editResume(void);
 
-// in game, after playerUpdate and before projectScene: the keys, the crosshair, and the edits
-void editUpdate(uint24_t dt);
+// in game, after playerUpdate and before projectScene: the keys, the crosshair, and the edits.
+// Not 0 if [prgm] was pressed (the inventory is wanted)
+uint8_t editUpdate(uint24_t dt);
 // in game, a few times a frame (as titlePoll): a key tapped for less than a frame still counts
 void editPoll(void);
 // The highlight of the block the crosshair points at (while it shows): projectScene draws it in

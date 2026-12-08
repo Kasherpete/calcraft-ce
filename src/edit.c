@@ -31,10 +31,11 @@ uint24_t edit_count = 0;
 #define KEY_MATERIAL  kb_Graph
 #define KEY_AIM_DOWN  (kb_Apps >> 4)
 #define KEY_PLACE     (kb_GraphVar >> 4)
+#define KEY_INVENTORY (kb_Prgm >> 2)        // group 4: into a bit the others leave free
 
 static uint8_t editKeys(void) {
     return (kb_Data[1] & (KEY_BREAK | KEY_AIM_UP | KEY_MATERIAL)) |
-           ((kb_Data[3] & (kb_Apps | kb_GraphVar)) >> 4);
+           ((kb_Data[3] & (kb_Apps | kb_GraphVar)) >> 4) | ((kb_Data[4] & kb_Prgm) >> 2);
 }
 
 #define ONE           (1L << 16)
@@ -779,8 +780,11 @@ static uint8_t breakBlock(void) {
         return 0;
     }
     if (h.mob != MOB_MAX) {
+        const uint8_t type = mobs[h.mob].type;
         knockBack(h.mob);    // first: mobHit may remove it
-        mobHit(h.mob);
+        if (mobHit(h.mob)) {
+            inventoryAdd(MAT_COUNT + type);
+        }
         attacked = 1;   // so holding the key does not go on to break the blocks behind
         return 1;
     }
@@ -808,6 +812,9 @@ static uint8_t breakBlock(void) {
 
 static uint8_t placeBlock(void) {
     hit_t h;
+    if (material >= MAT_COUNT) {        // an item or an empty slot
+        return 0;
+    }
     if (!raycast(&h, aimRow(), 1) || h.mob != MOB_MAX) {
         return 0;
     }
@@ -851,7 +858,7 @@ void editPoll(void) {
     keys_seen |= editKeys();
 }
 
-void editUpdate(uint24_t dt) {
+uint8_t editUpdate(uint24_t dt) {
     const uint8_t keys = editKeys();
     const uint8_t down = keys | keys_seen;      // down now, or at an editPoll since the last frame
     const uint8_t pressed = down & ~keys_last;
@@ -945,6 +952,7 @@ void editUpdate(uint24_t dt) {
         memcpy(target_from, from, sizeof from);
         target_ok = raycast(&target, aimRow(), 0);
     }
+    return pressed & KEY_INVENTORY;
 }
 
 #pragma clang attribute pop

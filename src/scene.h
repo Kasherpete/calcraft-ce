@@ -19,7 +19,7 @@ extern uint24_t num_projected;
 // the bench: every box of the frame, for fillSceneRef
 // shortcut: room for 48 ground quads (patches, shadows, lamp light) past the cap, more are not logged
 // (several hundred possible). 56 no longer fit the bss
-#define PROJECTED_LOG (MAX_PROJECTED + 12)   // shear: 12 fewer for cyT_ and cyB_; mobs: 24 fewer (bss)
+#define PROJECTED_LOG (MAX_PROJECTED + 8)   // shear: 12 fewer for cyT_ and cyB_; mobs: 24 fewer; inventory: 4 (bss)
 extern projected_box_t projected_log[PROJECTED_LOG];
 extern uint24_t num_logged;
 #endif
@@ -70,7 +70,7 @@ extern uint8_t mob_vis[MOB_MAX];        // on screen in the last frame (mobProje
 extern uint8_t mob_flash;
 extern uint24_t mob_flash_time;
 uint8_t mobAt(int24_t x, int24_t y, int24_t z);     // the mob in that cell, MOB_MAX if none
-void mobHit(uint8_t i);                             // may remove it: the last mob takes its index
+uint8_t mobHit(uint8_t i);                          // 1: it died (removed: the last mob takes its index)
 void mobRemove(uint8_t i);                          // the same, at once
 extern uint24_t prof_mob_pbad, prof_mob_rbad;
 extern uint32_t prof_mob_cycles, prof_mob_setup, prof_mob_key, prof_mob_fill;

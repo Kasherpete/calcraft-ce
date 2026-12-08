@@ -846,13 +846,14 @@ uint8_t mobAt(int24_t x, int24_t y, int24_t z) {
     return MOB_MAX;
 }
 
-void mobHit(uint8_t i) {
+uint8_t mobHit(uint8_t i) {
     if (++mob_hurt[i] < (mobs[i].type == MOB_CHICKEN ? 1 : 2)) {
         mob_flash = i;
         mob_flash_time = CLOCKS_PER_SEC / 4;
-        return;
+        return 0;
     }
     mobRemove(i);
+    return 1;
 }
 
 void mobRemove(uint8_t i) {

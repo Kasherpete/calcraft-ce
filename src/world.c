@@ -127,6 +127,35 @@ static uint8_t mobCheck(const world_header_t *h, const world_mobs_t *b) {
 }
 
 
+// ---- the inventory ----
+
+typedef struct {
+    char        magic[4];       // INV_MAGIC
+    inventory_t inv;
+} world_inv_t;
+#ifndef __INTELLISENSE__
+_Static_assert(sizeof(world_inv_t) == 34, "world_inv_t must match utils/make_world.py");
+#endif
+
+// the inventory block of a world file (world.h), NULL without one
+static const world_inv_t *invBlock(const uint8_t *data, uint24_t size) {
+    const world_header_t *h = (const world_header_t *)data;
+    uint24_t at = sizeof(world_header_t) + (uint24_t)h->size_x * h->size_z * sizeof(world_chunk_t);
+    if (mobBlock(data, size)) {
+        at += sizeof(world_mobs_t);
+    }
+    if (at + sizeof(world_inv_t) > size || memcmp(data + at, INV_MAGIC, 4) != 0) {
+        return NULL;
+    }
+    return (const world_inv_t *)(data + at);
+}
+
+static void putInv(world_inv_t *b) {
+    memcpy(b->magic, INV_MAGIC, 4);
+    b->inv = inventory;
+}
+
+
 // ---- opening ----
 
 // every chunk inside the file, after the index, and every record in range. The engine relies on it:
@@ -154,6 +183,13 @@ static uint8_t worldCheck(const uint8_t *data, uint24_t size, uint24_t *end) {
             return WORLD_BAD_DATA;
         }
         start += sizeof *b;
+    }
+    const world_inv_t *ib = invBlock(data, size);
+    if (ib) {
+        if (!inventoryValid(&ib->inv)) {
+            return WORLD_BAD_DATA;
+        }
+        start += sizeof *ib;
     }
     *end = start;
     for (uint24_t i = 0; i < chunks; i++, c++) {
@@ -350,7 +386,7 @@ uint8_t worldArchiveRoom(void) {
         return 1;
     }
     // an autosave archives the merged file: at most a record more per edit (mergedSize)
-    return ti_ArchiveHasRoom(world_largest + sizeof(world_mobs_t) + EDIT_MAX * sizeof(world_voxel_t));
+    return ti_ArchiveHasRoom(world_largest + sizeof(world_mobs_t) + sizeof(world_inv_t) + EDIT_MAX * sizeof(world_voxel_t));
 }
 
 uint8_t worldFind(const char *appvar) {
@@ -420,6 +456,8 @@ uint8_t worldOpen(const char *appvar) {
     if (b) {
         memcpy(mobs, b->mobs, sizeof mobs);
     }
+    const world_inv_t *ib = invBlock(data, records_end);
+    inventory = ib ? ib->inv : inventory_default;
     editLoad((const edit_t *)(data + base), edits_n);
     return WORLD_OK;
 }
@@ -500,15 +538,31 @@ static uint24_t saveNeeds(uint8_t archived) {
 }
 
 // The most the file can be after worldMerge with a log of edits entries: each adds at most one
-// record (runs are only taken out), and the mob block may be new
+// record (runs are only taken out), and the mob and inventory blocks may be new
 static uint24_t mergedSize(uint24_t edits) {
-    return world_base + sizeof(world_mobs_t) + edits * sizeof(world_voxel_t);
+    return world_base + sizeof(world_mobs_t) + sizeof(world_inv_t) + edits * sizeof(world_voxel_t);
+}
+
+// whether the open world lacks a block it needs: only worldMerge can add one
+static uint8_t blockMissing(void) {
+    const uint8_t *data = (const uint8_t *)world;
+    if (mob_count) {
+        if (!mobBlock(data, world_base)) {
+            return 1;
+        }
+    }
+    if (inventoryChanged()) {
+        if (!invBlock(data, world_base)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 uint8_t worldCanSave(uint24_t *need, uint24_t *avail, uint24_t edits) {
     uint24_t n = 0, size = 0;
     if (handle) {
-        if (edits) {
+        if (edits || blockMissing()) {
             size = mergedSize(edits);       // worldMerge: the new file in RAM
             n = size + WORLD_RAM_MARGIN;
         } else {
@@ -617,11 +671,15 @@ uint8_t worldClose(uint8_t save) {
         if (b) {
             putMobs(b);
         }
+        world_inv_t *ib = (world_inv_t *)invBlock(data, world_base);
+        if (ib) {
+            putInv(ib);
+        }
         const uint24_t size = ti_GetSize(handle);
         world_header_t *h = (world_header_t *)data;
         stampHeader(h);
         h->crc = crc32(0, data + CRC_START, size - CRC_START);
-        saved = ok;
+        saved = ok && (ib || !inventoryChanged());     // no block: worldMerge had no room
         if (archived) {
             ti_SetArchiveStatus(true, handle);
         }
@@ -652,6 +710,10 @@ static uint24_t mergeBuild(void) {
     if (mob_count) {
         putMobs((world_mobs_t *)(out + size));
         size += sizeof(world_mobs_t);
+    }
+    if (inventoryChanged()) {
+        putInv((world_inv_t *)(out + size));
+        size += sizeof(world_inv_t);
     }
     for (uint8_t cz = 0; cz < sz; cz++) {
         for (uint8_t cx = 0; cx < sx; cx++, c++) {
@@ -721,9 +783,10 @@ uint8_t worldMerge(void) {
     if (!handle || strcmp(open_appvar, MERGE_TMP) == 0) {
         return 0;
     }
-    // without edits, only to add the mob block: worldClose writes into one the file has
-    // shortcut: if that fails (no RAM) the mobs are dropped silently: they spawn again
-    if (edit_count == 0 && (mob_count == 0 || mobBlock((const uint8_t *)world, world_base))) {
+    // without edits, only to add a block: worldClose writes into those the file has
+    // shortcut: if that fails (no RAM) the mobs are dropped silently: they spawn again. A lost
+    // inventory makes worldClose report that it did not save
+    if (edit_count == 0 && !blockMissing()) {
         return 0;
     }
     mergeBegin();
