@@ -666,11 +666,11 @@ extern uint8_t gridDist[256];
 #define Z_SKIN   11     // leaves: green (mob.S has the same)
 #define Z_SHIRT  12     // water: blue
 #define Z_PANTS  1      // obsidian: dark blue (also the zombie's eyes)
-#define MAT_COAL    0   // creeper face
+#define MAT_COAL    0   // creeper face: drawn with its x side, solid black
 #define MAT_SNOW    7   // chicken
 #define MAT_BRICKS  8   // chicken wattle
 #define MAT_PLANKS  9   // chicken legs
-#define MAT_MOSSY   14  // creeper
+#define MAT_SAND    15  // creeper
 
 // per mob per frame, written by mobProject (mob.S: F_* offsets). 16 bytes, so indexing is shifts
 typedef struct {
@@ -726,7 +726,11 @@ static uint8_t mobProjectRef(const mob_t *m, mob_frame_t *f) {
     return 1;
 }
 static uint8_t mobRectRef(projected_box_t *p, uint8_t mat, int24_t sx, int24_t hw, int24_t t, int24_t b) {
-    return torchRect(p, mat, sx - hw, hw ? sx + hw : sx + 1, t, b > t ? b : t + 1);
+    const uint8_t k = torchRect(p, mat, sx - hw, hw ? sx + hw : sx + 1, t, b > t ? b : t + 1);
+    if (k && !(mat & (MAT_COUNT - 1))) {
+        p->faces = FACE_XP;
+    }
+    return k;
 }
 // the same geometry as mobRects: Y(k) is k u above the feet, a band is uh = u / 2 tall; f->u is 16 u,
 // and every size is rounded from it (so a mob grows a pixel at a time, not 8 rows at once)
@@ -751,9 +755,9 @@ static uint8_t mobRectsRef(const mob_frame_t *f, uint8_t upper, projected_box_t 
         if (upper) {
             BAND(MAT_COAL, u, Y(6), uh)                // eyes
             BAND(MAT_COAL, uh, Y(6), u)                // mouth
-            R(MAT_MOSSY, u, Y(6), Y(4))                // head
+            R(MAT_SAND, u, Y(6), Y(4))                // head
         } else {
-            R(MAT_MOSSY, u, Y(4), Y(0))                // body and legs
+            R(MAT_SAND, u, Y(4), Y(0))                // body and legs
         }
     } else if (!upper) {
         BAND(MAT_BRICKS, uh, Y(3), uh)                 // wattle
@@ -846,6 +850,10 @@ void mobHit(uint8_t i) {
         mob_flash_time = CLOCKS_PER_SEC / 4;
         return;
     }
+    mobRemove(i);
+}
+
+void mobRemove(uint8_t i) {
     mob_count--;
     mobs[i] = mobs[mob_count];
     mob_hurt[i] = mob_hurt[mob_count];

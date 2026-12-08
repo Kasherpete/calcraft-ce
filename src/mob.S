@@ -854,7 +854,7 @@ _mobProject:
 #define Z_BRICKS	8
 #define Z_SNOW	7
 #define Z_PLANKS	9
-#define Z_MOSSY	14
+#define Z_SAND	15
 #define Z_COAL	0
 
 .macro RECT yt, yb, w, mat
@@ -951,10 +951,10 @@ _mobRects:
 	jp	z, .Lcreeper_lower
 	BAND	.Lyr + 18, .Luh, .Lu, Z_COAL	; eyes
 	BAND	.Lyr + 18, .Lu, .Luh, Z_COAL	; mouth
-	RECT	.Lyr + 18, .Lyr + 12, .Lu, Z_MOSSY	; head
+	RECT	.Lyr + 18, .Lyr + 12, .Lu, Z_SAND	; head
 	jp	.Lrects_done
 .Lcreeper_lower:
-	RECT	.Lyr + 12, .Lyr, .Lu, Z_MOSSY
+	RECT	.Lyr + 12, .Lyr, .Lu, Z_SAND
 	jp	.Lrects_done
 .Lzombie:
 	ld	a, c
@@ -1047,9 +1047,13 @@ _mobRects:
 	sbc	hl, de
 	ret	p			; l >= r
 	ld	(iy + PB_KIND), BOX_RECT
-	ld	(iy + PB_FACES), FACE_TOP
 	ld	a, (.Lmat)
 	ld	(iy + PB_MAT), a
+	and	a, 15
+	ld	a, FACE_TOP
+	jr	nz, 9f
+	ld	a, FACE_XP		; coal (the creeper face): its x side is solid black
+9:	ld	(iy + PB_FACES), a
 	ld	hl, (.Lrl)
 	ld	(iy + PB_V), hl
 	ld	hl, (.Lrr)

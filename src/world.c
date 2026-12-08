@@ -721,7 +721,7 @@ uint8_t worldMerge(void) {
         return 0;
     }
     // without edits, only to add the mob block: worldClose writes into one the file has
-    // shortcut: if that fails (no RAM) the new mobs are dropped silently; report it once mobs spawn
+    // shortcut: if that fails (no RAM) the mobs are dropped silently: they spawn again
     if (edit_count == 0 && (mob_count == 0 || mobBlock((const uint8_t *)world, world_base))) {
         return 0;
     }

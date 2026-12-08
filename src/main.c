@@ -6,10 +6,12 @@
 // A frame: move the player, set up the camera, load chunks that came into view, project and
 // rasterize the scene (before the wait: none of it touches a frame buffer, so it overlaps the LCD
 // showing the last frame), wait for the back buffer, draw the spans, de-interlace and swap.
+#include <stdlib.h>
 #include <fileioc.h>
 #include <intce.h>
 #include <keypadc.h>
 #include <time.h>
+#include <sys/rtc.h>
 #include <sys/timers.h>
 #include <ti/vars.h>
 
@@ -69,6 +71,7 @@ static int play(void) {
     if (fast != FAST_OK) {
         titleFastNotice(fast);
     }
+    srand(rtc_Time());          // mob spawns
     coloursInit();
     playerSpawn();              // the title screen first, from the spawn; [play] spawns again
     uint8_t title = 1;
@@ -188,6 +191,7 @@ static int play(void) {
                 playerUpdate(dt);
                 editUpdate(dt);         // before projectScene: it may change chunks
                 day_time += dt / 2;
+                mobSpawn(dt);
                 autosave_time += dt;
                 // only with edits: each save leaves the old file as garbage in the archive
                 if (autosave_time >= AUTOSAVE_TICKS && autosave_on && edit_count) {

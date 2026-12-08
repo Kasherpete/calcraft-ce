@@ -71,6 +71,9 @@ uint8_t editTargetRecord(const chunk_t *ch);
 // whether ground level cell (x, z) is water: a water block there, or a ground plane of water
 uint8_t editWaterAt(int24_t x, int24_t z);
 const int24_t *editTargetGround(uint8_t *mat);
+// in game, every frame: now and then removes mobs left behind and adds one near the player,
+// a chicken in full daylight, a zombie or creeper in the dark
+void mobSpawn(uint24_t dt);
 // the crosshair is wanted: aimed, an edit tried or the material changed in the last
 // crosshair_hide seconds (a setting, title.c; 0: it never hides)
 extern uint8_t crosshair_hide;

@@ -20,7 +20,7 @@ A fast Minecraft-style voxel game for the **TI-84 Plus CE**!
 autosave. If you're having trouble installing everything, there's a more detailed guide on [my website](https://kasher.dev/calcraft).
 
 > [!NOTE]
-> **AI usage disclosure:** A lot of the *newer* code included in this project was created with the assistance of AI. This being said, I still take the time to rigorously audit and review the code I didn't write myself to maintain a high level of quality.
+> **AI usage disclosure:** A lot of the *newer* code included in this project was created with the assistance of AI. This being said, I still take the time to rigorously audit and review any code I didn't write myself.
 
 ## Features
 

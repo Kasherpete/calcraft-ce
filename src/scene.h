@@ -42,7 +42,7 @@ void sceneInit(void);
 void projectScene(uint24_t base);
 
 // mobs (scene.c, mob.S; CLAUDE.md, Mobs): x, z, y in 1/256 world units (y the feet, down positive:
-// the ground is 0). mob_count of them are drawn and saved in the world file (world.h); nothing spawns them or moves them by itself; [del] hits and knocks them back (edit.c)
+// the ground is 0). mob_count of them are drawn and saved in the world file (world.h); mobSpawn (edit.h) adds and removes them, nothing moves them by itself; [del] hits and knocks them back (edit.c)
 #define MOB_MAX 8
 #define MOB_ZOMBIE  0
 #define MOB_CREEPER 1
@@ -60,6 +60,7 @@ extern uint8_t mob_flash;
 extern uint24_t mob_flash_time;
 uint8_t mobAt(int24_t x, int24_t y, int24_t z);     // the mob in that cell, MOB_MAX if none
 void mobHit(uint8_t i);                             // may remove it: the last mob takes its index
+void mobRemove(uint8_t i);                          // the same, at once
 extern uint24_t prof_mob_pbad, prof_mob_rbad;
 extern uint32_t prof_mob_cycles, prof_mob_setup, prof_mob_key, prof_mob_fill;
 extern uint24_t prof_mob_drawn, prof_mob_vis, prof_mob_bad, prof_mob_checked;

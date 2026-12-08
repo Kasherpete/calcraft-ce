@@ -1,5 +1,6 @@
 // Placing and breaking blocks, and the edit log (edit.h). Runs on key presses and chunk loads,
 // not per box: plain C, built for size.
+#include <stdlib.h>
 #include <string.h>
 #include <keypadc.h>
 #include <time.h>
@@ -8,6 +9,7 @@
 #include "hud.h"
 #include "light.h"
 #include "collide.h"
+#include "colours.h"
 #include "crosshair.h"
 #include "engine.h"
 #include "player.h"
@@ -506,6 +508,99 @@ static void knockBack(uint8_t i) {
     }
     m->x = x;
     m->z = z;
+}
+
+#define SPAWN_TICKS  (4 * CLOCKS_PER_SEC)   // playing time between attempts
+#define CHICKEN_ONE_IN  3       // attempts that go on to place one, by kind
+#define MONSTER_ONE_IN  5
+#define SPAWN_CAP    4          // of chickens, and of monsters: together MOB_MAX
+#define SPAWN_MIN    6          // cells from the player (x or z), at least
+#define SPAWN_MAX    12         // and at most, each way
+#define DESPAWN      32         // farther than this a mob is gone
+#define BURN         8          // monsters farther than this vanish in full daylight
+_Static_assert(2 * SPAWN_CAP <= MOB_MAX, "mobs[] holds both kinds");
+
+void mobSpawn(uint24_t dt) {
+    static uint24_t wait;
+    wait += dt;
+    if (wait < SPAWN_TICKS || world == NULL) {
+        return;
+    }
+    wait = 0;
+    const int24_t px = CELL_OF(player_x), pz = CELL_OF(player_z);
+    const uint8_t day = sky_light >= LIGHT_MAX;
+    uint8_t chickens = 0, monsters = 0;
+    for (uint8_t i = mob_count; i--;) {         // downwards: mobRemove moves the last one to i
+        const int24_t dx = (mobs[i].x >> 8) - px, dz = (mobs[i].z >> 8) - pz;
+        const int24_t ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
+        const int24_t far = ax > az ? ax : az;
+        const uint8_t chicken = mobs[i].type == MOB_CHICKEN;
+        if (far > DESPAWN || (day && !chicken && far > BURN)) {
+            mobRemove(i);
+        } else if (chicken) {
+            chickens++;
+        } else {
+            monsters++;
+        }
+    }
+    // chickens in full daylight, monsters in the dark, nothing at dusk and dawn
+    uint8_t type = MOB_CHICKEN;
+    if (day) {
+        if (chickens >= SPAWN_CAP) {
+            return;
+        }
+    } else {
+        if (sky_light > 1 || monsters >= SPAWN_CAP) {
+            return;
+        }
+        type = rand() & 1 ? MOB_ZOMBIE : MOB_CREEPER;
+    }
+    if (rand() % (day ? CHICKEN_ONE_IN : MONSTER_ONE_IN)) {
+        return;
+    }
+    if (mob_count >= MOB_MAX) {     // a world file may hold more of one kind than the cap
+        return;
+    }
+    const int24_t dx = rand() % (2 * SPAWN_MAX + 1) - SPAWN_MAX;
+    const int24_t dz = rand() % (2 * SPAWN_MAX + 1) - SPAWN_MAX;
+    if (dx > -SPAWN_MIN && dx < SPAWN_MIN && dz > -SPAWN_MIN && dz < SPAWN_MIN) {
+        return;                     // too close: the next attempt
+    }
+    const int24_t x = px + dx, z = pz + dz;
+    if ((uint24_t)x >= (uint24_t)world->size_x * CHUNK_SIZE ||
+        (uint24_t)z >= (uint24_t)world->size_z * CHUNK_SIZE) {
+        return;
+    }
+    // down from a little above the player to the first block, or the ground (y 0)
+    int24_t y = CELL_OF(player_y) - 4;
+    uint8_t under = EDIT_AIR;
+    for (; y <= 0; y++) {
+        under = cellAt(x, y, z);
+        if (under != EDIT_AIR && under != MAT_LAMP) {
+            break;
+        }
+    }
+    if (y > 0) {                    // no block: the ground plane, if the world has one
+        if (world->ground == WORLD_NO_GROUND) {
+            return;
+        }
+        y = 0;
+    }
+    if (under == OUTSIDE || under == MAT_WATER || (y == 0 && editWaterAt(x, z))) {
+        return;
+    }
+    if (cellAt(x, y - 1, z) != EDIT_AIR || mobAt(x, y - 1, z) != MOB_MAX) {
+        return;
+    }
+    if (type != MOB_CHICKEN && (cellAt(x, y - 2, z) != EDIT_AIR || mobAt(x, y - 2, z) != MOB_MAX)) {
+        return;
+    }
+    mob_t *m = &mobs[mob_count];
+    m->x = x * 256 + 128;
+    m->z = z * 256 + 128;
+    m->y = y * 256;
+    m->type = type;
+    mob_hurt[mob_count++] = 0;
 }
 
 static uint8_t breakBlock(void) {
