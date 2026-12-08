@@ -42,7 +42,7 @@ void sceneInit(void);
 void projectScene(uint24_t base);
 
 // mobs (scene.c, mob.S; CLAUDE.md, Mobs): x, z, y in 1/256 world units (y the feet, down positive:
-// the ground is 0). mob_count of them are drawn and saved in the world file (world.h); nothing spawns or moves them yet; [del] hits them (edit.c)
+// the ground is 0). mob_count of them are drawn and saved in the world file (world.h); nothing spawns them or moves them by itself; [del] hits and knocks them back (edit.c)
 #define MOB_MAX 8
 #define MOB_ZOMBIE  0
 #define MOB_CREEPER 1

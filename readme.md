@@ -148,6 +148,8 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 
 ## Changelog
 
+**v1.6.2** - Added hotbar (no items, inventory, or health variables yet), added ability to look up/down using Y-shear (YAY), removed dependency on graphx to reduce memory usage, MANY size optimizations including trimming fonts, added mobs. no AI yet but you can hit them.
+
 **v1.6.1** - Added torches
 
 **v1.6.0** - Moved self-modifying assembly into cursor RAM where reads are 25% faster, moved most of projectRecord, fillScene, and sortRecords into flash cache (hardware revision M+) where reads are up to 50% faster, updated ground plane optimization techniques, updated garbage collection handler, dynamically resize MAX_PROJECTED for certain graphics-intensive scenes

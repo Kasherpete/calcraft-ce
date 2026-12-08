@@ -479,12 +479,42 @@ static uint8_t torchSupport(int24_t x, int24_t y, int24_t z) {
 static const int8_t torch_at[5][3] = {{-1, 0, 0}, {1, 0, 0}, {0, 0, -1}, {0, 0, 1}, {0, -1, 0}};
 static const uint8_t torch_face[5] = {FACE_XP, FACE_XN, FACE_ZP, FACE_ZN, FACE_BOT};
 
+// a hit mob moves one cell away from the player, along the axis they are farther apart on, unless a
+// block or the edge of the world (a mob outside it would fail mobCheck) is in the way
+static void knockBack(uint8_t i) {
+    mob_t *m = &mobs[i];
+    // 1/256 units: bytes 1 .. 3 of the 16.16 values, as mobSetup
+    const int24_t dx = m->x - *(const int24_t *)((const uint8_t *)&player_x + 1);
+    const int24_t dz = m->z - *(const int24_t *)((const uint8_t *)&player_z + 1);
+    int24_t x = m->x, z = m->z;
+    if ((dx < 0 ? -dx : dx) > (dz < 0 ? -dz : dz)) {
+        x += dx < 0 ? -256 : 256;
+    } else {
+        z += dz < 0 ? -256 : 256;
+    }
+    const int24_t cx = x >> 8, cz = z >> 8, feet = (m->y - 1) >> 8;
+    if ((uint24_t)cx >= (uint24_t)world->size_x * CHUNK_SIZE ||
+        (uint24_t)cz >= (uint24_t)world->size_z * CHUNK_SIZE) {
+        return;
+    }
+    // the feet cell and, unless a chicken, the one above (a torch is not solid)
+    for (int24_t y = feet - (m->type != MOB_CHICKEN); y <= feet; y++) {
+        const uint8_t b = cellAt(cx, y, cz);
+        if (b != EDIT_AIR && b != MAT_LAMP) {
+            return;
+        }
+    }
+    m->x = x;
+    m->z = z;
+}
+
 static uint8_t breakBlock(void) {
     hit_t h;
     if (!raycast(&h, aimRow(), 1)) {
         return 0;
     }
     if (h.mob != MOB_MAX) {
+        knockBack(h.mob);    // first: mobHit may remove it
         mobHit(h.mob);
         attacked = 1;   // so holding the key does not go on to break the blocks behind
         return 1;
