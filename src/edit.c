@@ -41,10 +41,9 @@ static uint8_t editKeys(void) {
 #define ONE           (1L << 16)
 #define REPEAT        (CLOCKS_PER_SEC / 4)    // place / break again while held
 #define DENIED_TIME   (CLOCKS_PER_SEC / 3)    // the X after a refused edit
-#define AIM_DELAY     (CLOCKS_PER_SEC / 4)    // a tap pitches the view one logical row, then held
-                                              // it moves at 256 LCD rows a second (dt in 1/256
-                                              // rows: dt is 1/32768 s): the full range in 0.7 s
-#define AIM_TAP       (2 << 10)                // 1/256 LCD rows
+#define AIM_RAMP      (CLOCKS_PER_SEC / 4)    // pitch speeds up from 0 to 192 LCD rows a second in this
+                                              // long, and to twice that in as long again
+#define AIM_SNAP      (12 << 8)               // let go this near level (~11 deg, as yaw), it eases onto it
 #define NOT_FOUND     0xff
 
 static uint8_t  material = 0;
@@ -914,7 +913,7 @@ uint8_t editUpdate(uint24_t dt) {
     keys_seen = 0;
     keys_last = keys;
 
-    // the pitch (cam_shear): a tap moves it one logical row, holding it moves it steadily
+    // the pitch (cam_shear)
     const uint8_t aim_keys = down & (KEY_AIM_UP | KEY_AIM_DOWN);
     // any editing key held or tapped keeps the crosshair up
     if (down & (KEY_AIM_UP | KEY_AIM_DOWN | KEY_MATERIAL | KEY_BREAK | KEY_PLACE)) {
@@ -926,16 +925,12 @@ uint8_t editUpdate(uint24_t dt) {
     }
 
     if (aim_keys == KEY_AIM_UP || aim_keys == KEY_AIM_DOWN) {
-        uint24_t move = 0;
         if (pressed & aim_keys) {
             aim_held = 0;
-            move = AIM_TAP;
-        } else {
-            aim_held += dt;
-            if (aim_held > AIM_DELAY) {
-                move = dt << 1;
-            }
         }
+        aim_held += dt;
+        const uint24_t t = aim_held < 2 * AIM_RAMP ? aim_held : 2 * AIM_RAMP;
+        const uint24_t move = (dt * (t >> 6) * 3) >> 8; // 1.5 dt (1/256 rows) at AIM_RAMP
         if (aim_keys == KEY_AIM_UP) {
             aim = aim > ((uint24_t)AIM_MIN << 8) + move ? aim - move : (uint24_t)AIM_MIN << 8;
         } else {
@@ -944,8 +939,16 @@ uint8_t editUpdate(uint24_t dt) {
                 aim = (uint24_t)AIM_MAX << 8;
             }
         }
-        cam_shear = (int8_t)((CROSSHAIR_CENTRE + 1 - (int24_t)(aim >> 8)) >> 1);
+    } else if (!aim_keys &&
+               aim - (((uint24_t)CROSSHAIR_CENTRE << 8) - AIM_SNAP) <= 2 * AIM_SNAP) {
+        const uint24_t level = (uint24_t)CROSSHAIR_CENTRE << 8, step = dt << 1;
+        if (aim < level) {
+            aim = level - aim > step ? aim + step : level;
+        } else {
+            aim = aim - level > step ? aim - step : level;
+        }
     }
+    cam_shear = (int8_t)((CROSSHAIR_CENTRE + 1 - (int24_t)(aim >> 8)) >> 1);
 
     if (pressed & KEY_MATERIAL) {
         hotbarSelect(hotbar_slot == HOTBAR_SLOTS - 1 ? 0 : hotbar_slot + 1);

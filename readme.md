@@ -150,12 +150,14 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [ ] add weather
 - [ ] Add animations for breaking blocks
 - [ ] Look into zx0 compression for worlds
-- [ ] Make turning accelerate faster
+- [x] Make turning accelerate faster
 - [x] Make day/night cycles shorter. No one (including me) has the attention span to deal with 10 minute cycles.
 - [ ] Possibly auto-resize world file's chunk size when user places block outside of current limit
 - [x] add red to screen when hit
 
 ## Changelog
+
+**v1.7.0** - Added creeper, zombie, and chicken. They all move and attack the player, and drop an item when killed. Inventory and hotbar drawing is much more optimized, adjusted turn sensitivity for pitch and yaw, made day/night cycle shorter.
 
 **v1.6.2** - Added hotbar (no items, inventory, or health variables yet), added ability to look up/down using Y-shear (YAY), removed dependency on graphx to reduce memory usage, MANY size optimizations including trimming fonts, added mobs. no AI yet but you can hit them.
 

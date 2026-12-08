@@ -33,7 +33,8 @@ static uint8_t player_wading = 0;   // on water at ground level: the eye lower, 
 #define WALK_SPEED   (9 * 128)        // units/s (4.5; at most ~5.6, see the assert below), in 1/256 units (forwards/backwards and strafing)
 #define WALK_ACCEL   (32 * 256)       // units/s^2: full speed (and a full stop) in 1/8 s
 #define TURN_SPEED   (112 * 256)      // steps/s (112 = 158 deg/s), in 1/256 steps
-#define TURN_ACCEL   (768L * 256)     // steps/s^2: full speed in 1/8 s
+#define TURN_ACCEL   (768L * 256)     // steps/s^2: TURN_SPEED in 1/8 s
+#define TURN_MAX     (2 * TURN_SPEED) // held on, it keeps speeding up (128 steps/s^2): this after another 7/8 s
 #define SNAP_RANGE   (8L << 16)       // after a turn, ease into the nearest N/E/S/W if within 8 steps (11 deg). 0 disables
 #define SNAP_START   (16 * 256)       // ... once the turn has slowed below 16 steps/s
 #define SNAP_GAIN    10               // snap speed = 10 * remaining angle per second (time constant 0.1 s)
@@ -57,7 +58,7 @@ _Static_assert(CROUCH_SPEED == 12L << 7, "crouch step = 12 dt");
 _Static_assert(GRAVITY == 3L << 11, "gravity step = 3 dt / 16");
 _Static_assert(TURN_ACCEL == 6L << 15, "turn step = 6 dt");
 _Static_assert((int32_t)WALK_SPEED * MAX_DT / 128 * 181 < 1L << 23 && SUB == 128, "walking maths fits 24 bits");
-_Static_assert((int32_t)MAX_DT * TURN_SPEED < 0x7fffffff / 2, "per-frame turn step overflows");
+_Static_assert((int32_t)MAX_DT * TURN_MAX < 0x7fffffff / 2, "per-frame turn step overflows");
 _Static_assert(STEP_MAX < ONE, "a collision step enters at most one new cell per axis");
 _Static_assert(BODY_RADIUS < ONE / 2 && STAND_HEIGHT + HEAD_ROOM < 2 * ONE, "collideBody: at most 2 x 3 x 2 cells");
 
@@ -309,8 +310,19 @@ static void updateMotion(uint8_t keys, uint24_t dt) {
     }
     if (keys & (MOVE_TURN_LEFT | MOVE_TURN_RIGHT)) {
         snapping = 0;
-        turn_vel = approach(turn_vel, (keys & MOVE_TURN_LEFT) ? -TURN_SPEED : TURN_SPEED, turn_step);
+        if (keys & MOVE_TURN_LEFT) {
+            turn_vel = approach(turn_vel, -TURN_MAX, turn_vel > -TURN_SPEED ? turn_step : (int24_t)dt);
+        } else {
+            turn_vel = approach(turn_vel, TURN_MAX, turn_vel < TURN_SPEED ? turn_step : (int24_t)dt);
+        }
     } else {
+        // released: drop the extra speed at once, so a fast turn coasts no farther than a slow one
+        if (turn_vel > TURN_SPEED) {
+            turn_vel = TURN_SPEED;
+        }
+        if (turn_vel < -TURN_SPEED) {
+            turn_vel = -TURN_SPEED;
+        }
         // signed distance to the nearest multiple of 64 steps, in 1/65536 steps
         const int32_t off = (int32_t)((player_yaw + (32L << 16)) & ((64L << 16) - 1)) - (32L << 16);
         if (!snapping && off != 0 && off <= SNAP_RANGE && off >= -SNAP_RANGE &&

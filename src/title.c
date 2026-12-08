@@ -49,7 +49,7 @@
 
 // PICO-8 text: lowercase shows as its capitals (pico8_font.h)
 #define EDITION_TEXT  "ti84+ edition"
-#define VERSION_TEXT  "v1.6.2"
+#define VERSION_TEXT  "v1.7.0"
 #define SITE_TEXT     "kasher.dev"
 
 // The splash: PICO-8 text rising 3 px per 8 to the right (about 20 degrees), centred here
@@ -270,13 +270,13 @@ static const char *const help_text[HELP_PAGES][HELP_LINES] = {
         "del            break",
         "x,t,n          place",
         "graph          next block",
-        "mode / apps    aim up / down",
+        "mode / apps    look up / down",
         "prgm           inventory",
-        "you cannot look up or down:",
-        "move the crosshair instead.",
-        "tap: next block, hold: glide.",
+        "",
         "the square beside it is the",
         "block you will place.",
+        "",
+        "",
     }, {
         "reach is 5 blocks.",
         "an x on the crosshair means",

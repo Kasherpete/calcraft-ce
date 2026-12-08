@@ -10,8 +10,7 @@
 // Keys (in game; editKeys gathers them from kb_Data[1] and [3] into one byte):
 //   [del]      break the block under the crosshair
 //   [x,t,θ,n]  place a block of the selected material against the face the crosshair points at
-//   [mode]     crosshair up      [apps]   crosshair down   (there is no pitch: the crosshair moves;
-//              a tap jumps to the centre of the face one block above / below the one aimed at)
+//   [mode]     look up           [apps]   look down        (speeds up while held)
 //   [graph]    next hotbar slot
 //   [prgm]     the inventory (hud.h)
 // After a break the crosshair moves to the middle of the voxel then under it; after a place, to
