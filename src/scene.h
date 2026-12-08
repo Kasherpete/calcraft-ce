@@ -42,10 +42,14 @@ void sceneInit(void);
 void projectScene(uint24_t base);
 
 // mobs (scene.c, mob.S; CLAUDE.md, Mobs): x, z, y in 1/256 world units (y the feet, down positive:
-// the ground is 0). mob_count of them are drawn; nothing spawns or moves them yet
+// the ground is 0). mob_count of them are drawn; nothing spawns or moves them yet; type is MOB_*
 #define MOB_MAX 8
+#define MOB_ZOMBIE  0
+#define MOB_CREEPER 1
+#define MOB_CHICKEN 2       // one cell tall: only its feet cell is drawn and sorted
 typedef struct {
     int24_t x, z, y;
+    uint8_t type;           // MOB_*
 } mob_t;
 extern mob_t mobs[MOB_MAX];
 extern uint8_t mob_count;

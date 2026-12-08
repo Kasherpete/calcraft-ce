@@ -42,6 +42,7 @@
 // against a linear scan), m chk (events checked). -DMOB_KEY_TWICE does the key pass twice: the
 // difference in "tot k" is what one pass costs (CEmu charges deferred LCD DMA to the next code
 // running from RAM, so the counters split costs only roughly; the total is exact).
+// -DBENCH_MOB_TYPES makes them zombies, creepers and chickens in turn.
 // -DBENCH_SHOW shows the last view without the results.
 #include <string.h>
 #include <keypadc.h>
@@ -304,6 +305,9 @@ int main(void) {
                 mobs[i].x = px + ((at[i][0] * cam_sin + at[i][1] * cam_cos) >> 1);
                 mobs[i].z = pz + ((at[i][0] * cam_cos - at[i][1] * cam_sin) >> 1);
                 mobs[i].y = 0;
+#ifdef BENCH_MOB_TYPES
+                mobs[i].type = i % 3;      // zombie, creeper, chicken in turn
+#endif
             }
         }
 #endif

@@ -24,6 +24,8 @@
 #define FR_RX	11
 #define FR_RZ	12
 #define FR_RY	13
+#define FR_TYPE	14
+#define MOB_CHICKEN	2
 #define FR_SIZE	16
 
 	.assume	ADL = 1
@@ -73,6 +75,9 @@ _mobEvents:
 	ld	a, (iy + FR_RY)
 	ld	(.Ly), a
 	call	.Lhalf			; the feet cell
+	ld	a, (iy + FR_TYPE)
+	cp	a, MOB_CHICKEN
+	jr	z, .Lev_next		; one cell tall: nothing in the cell above
 	ld	hl, .Lid
 	inc	(hl)
 	ld	hl, .Ly
@@ -487,6 +492,7 @@ _mob_ev_key:	.ds	48
 #define M_X	0
 #define M_Z	3
 #define M_Y	6
+#define M_T	9
 #define F_SX	0
 #define F_U	3
 #define F_SY	6
@@ -495,6 +501,7 @@ _mob_ev_key:	.ds	48
 #define F_RX	11
 #define F_RZ	12
 #define F_RY	13
+#define F_TYPE	14
 #define WIN_CELLS	56		/* WINDOW * CHUNK_SIZE (chunks.h) */
 #define Z_SKIN	11
 #define Z_SHIRT	12
@@ -584,6 +591,8 @@ _mobProject:
 	ld	a, (.Lt + 1)
 	inc	a
 	ld	(.Lry), a
+	ld	a, (iy + M_T)
+	ld	(.Lmty), a
 	; ---- camera space, 1/128 units ----
 	ld	hl, (iy + M_X)
 	ld	de, (_mc_ex)
@@ -636,10 +645,16 @@ _mobProject:
 	call	.Llog			; under the far plane: inside logTable
 	ld	(.Llz), hl
 	; ---- u, then the centre column, culled by the arms width ----
-	ld	hl, (_mc_lu)		; logTable[32]: 1/4 unit
+	ld	hl, (_mc_lu)		; logTable[512]: 4 units = 16 u (u = 1/4 unit), so u has 4 fractional bits
 	ld	de, (.Llz)
 	call	.Lexp
-	ld	(.Lu), hl
+	ld	(.Lu16), hl
+	add	hl, hl
+	add	hl, hl
+	add	hl, hl
+	add	hl, hl
+	call	.Lr8
+	ld	(.Lu), hl		; u in whole pixels, for the culling below
 	ld	hl, (.Lbx)
 	ld	de, (.Llz)
 	call	.Lproj
@@ -677,8 +692,8 @@ _mobProject:
 	ld	(iy + F_SY), hl
 	ld	hl, (.Lsx)
 	ld	(iy + F_SX), hl
-	ld	hl, (.Lu)
-	ld	(iy + F_U), hl
+	ld	hl, (.Lu16)
+	ld	(iy + F_U), hl		; 16 u
 	ld	a, (.Lfog)
 	ld	(iy + F_MAT), a
 	ld	a, (.Lw)
@@ -689,6 +704,8 @@ _mobProject:
 	ld	(iy + F_RZ), a
 	ld	a, (.Lry)
 	ld	(iy + F_RY), a
+	ld	a, (.Lmty)
+	ld	(iy + F_TYPE), a
 	ld	a, 1
 	pop	ix
 	ret
@@ -788,6 +805,14 @@ _mobProject:
 	ld	hl, (hl)
 	ret
 
+; hl = (hl + 128) >> 8: an 8.8 value rounded, 0 <= hl < 2^23. Clobbers de
+.Lr8:
+	ld	de, 0x80
+	add	hl, de
+	ld	(.Lacc), hl
+	ld	hl, (.Lacc + 1)		; .Lacc + 3 is never written: always 0
+	ret
+
 ; hl = logTable of hl (0 .. 65535; past 0F00h by halving, as ground.S). Clobbers af, bc, de
 .Llog:
 	ld	de, 0
@@ -814,13 +839,41 @@ _mobProject:
 	ret
 
 ; ---------------------------------------------------------------------------------------------
-; mobRects: the rectangles of one half of a zombie, nearest first, into out (BOX_RECT, clipped to
+; mobRects: the rectangles of one half of a mob, nearest first, into out (BOX_RECT, clipped to
 ; the viewport as torchRect; empty ones left out). Returns how many.
 ;
 ;   uint8_t mobRects(const mob_frame_t *f, uint8_t upper, projected_box_t *out)
 ;
-; Heights from the feet in u (1/4 unit): legs 0-3, torso 3-6, arms 5-6 (twice as wide), head 6-8.
-; Upper half: arms, head, torso 4-6. Lower: torso 3-4, legs.
+; Heights from the feet in u (1/4 unit), a band is uh = u / 2 tall. A face band is drawn before the
+; rectangle it lies on (front to back: the first one covers).
+; Zombie, upper: eyes (6.5-7), arms 5-6 (twice as wide), head 6-8, torso 4-6. Lower: torso 3-4, legs.
+; Creeper, upper: eyes (5-5.5), mouth (4.5-5, half as wide), head 4-6. Lower: body and legs 0-4.
+; Chicken, lower only: wattle, head 2-3 (half as wide), body 1-2, legs 0-1.
+; mc_* tables: .Lyr + 3 k = the row k u above the feet (k 0 .. 8)
+
+#define Z_BRICKS	8
+#define Z_SNOW	7
+#define Z_PLANKS	9
+#define Z_MOSSY	14
+#define Z_COAL	0
+
+.macro RECT yt, yb, w, mat
+	ld	hl, (\yt)
+	ld	de, (\yb)
+	ld	bc, (\w)
+	ld	a, \mat
+	call	.Lrect
+.endm
+
+; a band: hl = the top of its parent, de = the offset down, bc = half width, a = material
+.macro BAND top, off, w, mat
+	ld	hl, (\top)
+	ld	de, (\off)
+	ld	bc, (\w)
+	ld	a, \mat
+	call	.Lband
+.endm
+
 	.section	.text._mobRects,"ax",@progbits
 	.global	_mobRects
 	.type	_mobRects,@function
@@ -833,69 +886,101 @@ _mobRects:
 	ld	(.Lsx), hl
 	ld	a, (iy + F_MAT)
 	ld	(.Lfog), a
+	ld	a, (iy + F_TYPE)
+	ld	(.Lrty), a
+	; F_U is 16 u: every size is rounded from it (in 8.8, by reading bytes), so it changes a
+	; pixel at a time
 	ld	hl, (iy + F_U)
-	ld	(.Lu), hl
 	add	hl, hl
+	add	hl, hl
+	add	hl, hl			; 128 u
+	push	hl
+	call	.Lr8
+	ld	(.Luh), hl		; u / 2
+	pop	hl
+	add	hl, hl			; 256 u
+	ld	(.Lu256), hl
+	push	hl
+	call	.Lr8
+	ld	(.Lu), hl
+	pop	hl
+	add	hl, hl
+	call	.Lr8
 	ld	(.Lu2), hl
-	ld	de, (.Lu)
-	add	hl, de
-	ex	de, hl			; de = 3u
 	ld	hl, (iy + F_SY)
-	ld	(.Ly0), hl
+	ld	(.Lsy), hl
+	ld	iy, .Lyr
+	ld	hl, 0x80		; 256 k u + 1/2
+	ld	b, 9
+.Lyloop:
+	ld	(.Lacc), hl
+	push	hl
+	ld	hl, (.Lacc + 1)		; k u rounded (.Lacc + 3 is always 0)
+	ex	de, hl
+	ld	hl, (.Lsy)
 	or	a, a
 	sbc	hl, de
-	ld	(.Ly1), hl		; y0 - 3u
-	ld	bc, (.Lu)
-	or	a, a
-	sbc	hl, bc
-	ld	(.Ly2), hl		; y0 - 4u
-	or	a, a
-	sbc	hl, bc
-	ld	(.Ly3), hl		; y0 - 5u
-	or	a, a
-	sbc	hl, bc
-	ld	(.Ly4), hl		; y0 - 6u
-	ld	bc, (.Lu2)
-	or	a, a
-	sbc	hl, bc
-	ld	(.Ly5), hl		; y0 - 8u
+	ld	(iy + 0), hl		; the row k u above the feet
+	lea	iy, iy + 3
+	pop	hl
+	ld	de, (.Lu256)
+	add	hl, de
+	djnz	.Lyloop
 	ld	iy, (ix + 12)
 	xor	a, a
 	ld	(.Lk), a
-	ld	a, (ix + 9)
+	ld	a, (ix + 9)		; upper
+	ld	c, a
+	ld	a, (.Lrty)
 	or	a, a
-	jr	z, .Llower
-	ld	hl, (.Ly4)
-	ld	de, (.Ly3)
-	ld	bc, (.Lu2)
-	ld	a, Z_SKIN
-	call	.Lrect			; arms
-	ld	hl, (.Ly5)
-	ld	de, (.Ly4)
-	ld	bc, (.Lu)
-	ld	a, Z_SKIN
-	call	.Lrect			; head
-	ld	hl, (.Ly4)
-	ld	de, (.Ly2)
-	ld	bc, (.Lu)
-	ld	a, Z_SHIRT
-	call	.Lrect			; torso, upper part
-	jr	.Lrects_done
+	jp	z, .Lzombie
+	dec	a
+	jp	z, .Lcreeper
+	; chicken
+	ld	a, c
+	or	a, a
+	jp	nz, .Lrects_done
+	BAND	.Lyr + 9, .Luh, .Luh, Z_BRICKS
+	RECT	.Lyr + 9, .Lyr + 6, .Luh, Z_SNOW	; head
+	RECT	.Lyr + 6, .Lyr + 3, .Lu, Z_SNOW	; body
+	RECT	.Lyr + 3, .Lyr, .Luh, Z_PLANKS	; legs
+	jp	.Lrects_done
+.Lcreeper:
+	ld	a, c
+	or	a, a
+	jp	z, .Lcreeper_lower
+	BAND	.Lyr + 18, .Luh, .Lu, Z_COAL	; eyes
+	BAND	.Lyr + 18, .Lu, .Luh, Z_COAL	; mouth
+	RECT	.Lyr + 18, .Lyr + 12, .Lu, Z_MOSSY	; head
+	jp	.Lrects_done
+.Lcreeper_lower:
+	RECT	.Lyr + 12, .Lyr, .Lu, Z_MOSSY
+	jp	.Lrects_done
+.Lzombie:
+	ld	a, c
+	or	a, a
+	jp	z, .Llower
+	BAND	.Lyr + 24, .Lu, .Lu, Z_PANTS	; eyes
+	RECT	.Lyr + 18, .Lyr + 15, .Lu2, Z_SKIN	; arms
+	RECT	.Lyr + 24, .Lyr + 18, .Lu, Z_SKIN	; head
+	RECT	.Lyr + 18, .Lyr + 12, .Lu, Z_SHIRT	; torso, upper part
+	jp	.Lrects_done
 .Llower:
-	ld	hl, (.Ly2)
-	ld	de, (.Ly1)
-	ld	bc, (.Lu)
-	ld	a, Z_SHIRT
-	call	.Lrect			; torso, lower part
-	ld	hl, (.Ly1)
-	ld	de, (.Ly0)
-	ld	bc, (.Lu)
-	ld	a, Z_PANTS
-	call	.Lrect			; legs
+	RECT	.Lyr + 12, .Lyr + 9, .Lu, Z_SHIRT	; torso, lower part
+	RECT	.Lyr + 9, .Lyr, .Lu, Z_PANTS	; legs
 .Lrects_done:
 	ld	a, (.Lk)
 	pop	ix
 	ret
+
+.Lband:
+	add	hl, de			; t
+	push	hl
+	ld	de, (.Luh)
+	add	hl, de			; b = t + uh
+	ex	de, hl
+	pop	hl
+	jp	.Lrect
 
 ; a BOX_RECT of [sx - w, sx + w) x [t, b) (at least 1 x 1 before clipping) at iy, of material a
 ; plus the fog addend: hl = t, de = b, bc = w. Advances iy and counts it if anything is left
@@ -1003,6 +1088,8 @@ _mc_ccz:	.ds	1
 .Lrx:	.ds	1
 .Lrz:	.ds	1
 .Lry:	.ds	1
+.Lmty:	.ds	1
+.Lrty:	.ds	1
 .Lfog:	.ds	1
 .Lmat:	.ds	1
 .Lk:	.ds	1
@@ -1015,14 +1102,14 @@ _mc_ccz:	.ds	1
 .Lbx:	.ds	3
 .Llz:	.ds	3
 .Lu:	.ds	3
+.Lu16:	.ds	3
+.Lu256:	.ds	3
+.Lacc:	.ds	4
+.Lsy:	.ds	3
 .Lu2:	.ds	3
 .Lsx:	.ds	3
-.Ly0:	.ds	3
-.Ly1:	.ds	3
-.Ly2:	.ds	3
-.Ly3:	.ds	3
-.Ly4:	.ds	3
-.Ly5:	.ds	3
+.Lyr:	.ds	27			; the rows 0 .. 8 u above the feet
+.Luh:	.ds	3
 .Lrl:	.ds	3
 .Lrr:	.ds	3
 .Lrt:	.ds	3

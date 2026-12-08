@@ -141,6 +141,12 @@ static uint8_t fillLogged(uint8_t n) {
 __attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, const int8_t (*rec)[5], uint8_t n, uint8_t runs,
                                                      uint8_t y_in) {
     for (;;) {
+        // torches, mobs and ground quads add to num_projected without checking the cap: past it
+        // room would wrap to 249 (or 0, which project.S counts down from 255) and projectRecords
+        // would write past projected[PROJECT_BATCH]
+        if (num_projected >= max_projected) {
+            return 0;
+        }
         PROF(const uint24_t tp = CYCLES();)
         uint8_t room = PROJECT_BATCH;
         if (max_projected - num_projected < PROJECT_BATCH) {
@@ -188,8 +194,17 @@ static union {
 
 // projectRecords with no runs takes every record for a voxel (runs are normally left out by n:
 // they come last in a plain sort). For the highlighted block's chunk, sorted with its runs among the
-// voxels, they are hidden for the moment instead: exposed byte 0, "no face can show"
+// voxels, they are hidden for the moment instead: exposed byte 0, "no face can show".
+// The restore is called unconditionally and does nothing unless they were hidden: ez80-clang
+// 22.1.8 compiled `if (hide) hideRuns(ch, 0)` as `bit / or a,a / sbc hl,hl / call z`, the zero
+// argument clobbering the flag, so it always restored, writing groundRects's tables (which share
+// run_exposed) into the exposed bytes (bugreports/call-z-flag-clobber.md)
 static void hideRuns(chunk_t *ch, uint8_t hide) {
+    static uint8_t hidden;
+    if (!hide && !hidden) {
+        return;
+    }
+    hidden = hide;
     for (uint8_t i = 0; i < ch->n; i++) {
         int8_t *e = &ch->rec[i][4];
         if (hide) {
@@ -646,7 +661,12 @@ extern uint8_t gridDist[256];
 
 #define Z_SKIN   11     // leaves: green (mob.S has the same)
 #define Z_SHIRT  12     // water: blue
-#define Z_PANTS  1      // obsidian: dark blue
+#define Z_PANTS  1      // obsidian: dark blue (also the zombie's eyes)
+#define MAT_COAL    0   // creeper face
+#define MAT_SNOW    7   // chicken
+#define MAT_BRICKS  8   // chicken wattle
+#define MAT_PLANKS  9   // chicken legs
+#define MAT_MOSSY   14  // creeper
 
 // per mob per frame, written by mobProject (mob.S: F_* offsets). 16 bytes, so indexing is shifts
 typedef struct {
@@ -655,7 +675,8 @@ typedef struct {
     uint8_t w;              // window position
     uint8_t rx, rz;         // chunk-local x, z as a record holds them
     int8_t  ry;             // the feet cell's record Y (cell + 1)
-    uint8_t pad[2];
+    uint8_t type;           // MOB_*
+    uint8_t pad;
 } mob_frame_t;
 _Static_assert(sizeof(mob_frame_t) == 16, "mob.S F_* offsets, shifts for indexing");
 mob_frame_t mob_f[MOB_MAX];        // mob.S reads these
@@ -686,35 +707,59 @@ static uint8_t mobProjectRef(const mob_t *m, mob_frame_t *f) {
     const int24_t bx = hi16c(dx * c - dz * s), bz = hi16c(dx * s + dz * c);
     if (bz < NEAR_PLANE || bz >= cam_far) return 0;
     const int24_t lzv = logOf(bz);
-    const int24_t u = torchProject(32, lzv);
+    const int24_t u16 = torchProject(512, lzv), u = (u16 + 8) >> 4;
     const int24_t sx = CENTRE_X + torchProject(bx, lzv);
     if (sx + u + u < VIEW_X0 || sx - u - u >= VIEW_X1) return 0;
     f->sy = cam_horizon + torchProject(m->y - mc_ey, lzv + 3 * TABLE_LOG_STEPS);
     f->sx = sx;
-    f->u = u;
+    f->u = u16;
     f->mat = adz >= radTab[RAD_FOG + gi] ? MAT_FOGGED : 0;
     f->w = (uint8_t)((lz >> 3) * WINDOW + (lx >> 3));
     f->rx = cx & 7;
     f->rz = cz & 7;
     f->ry = (int8_t)(hi16c(m->y - 1) + 1);
+    f->type = m->type;
     return 1;
 }
 static uint8_t mobRectRef(projected_box_t *p, uint8_t mat, int24_t sx, int24_t hw, int24_t t, int24_t b) {
     return torchRect(p, mat, sx - hw, hw ? sx + hw : sx + 1, t, b > t ? b : t + 1);
 }
+// the same geometry as mobRects: Y(k) is k u above the feet, a band is uh = u / 2 tall; f->u is 16 u,
+// and every size is rounded from it (so a mob grows a pixel at a time, not 8 rows at once)
 static uint8_t mobRectsRef(const mob_frame_t *f, uint8_t upper, projected_box_t *p) {
-    const int24_t sx = f->sx, u = f->u, u2 = u + u, u4 = u2 + u2;
-    const int24_t y0 = f->sy, y1 = y0 - u2 - u, y2 = y0 - u4, y3 = y2 - u, y4 = y1 - u2 - u, y5 = y2 - u4;
+    const int24_t sx = f->sx, u16 = f->u, u = (u16 + 8) >> 4, u2 = (u16 + 4) >> 3, uh = (u16 + 16) >> 5, y0 = f->sy;
     const uint8_t m = f->mat;
     uint8_t k = 0;
-    if (upper) {
-        if (mobRectRef(p, Z_SKIN + m, sx, u2, y4, y3)) { p++; k++; }
-        if (mobRectRef(p, Z_SKIN + m, sx, u, y5, y4)) { p++; k++; }
-        if (mobRectRef(p, Z_SHIRT + m, sx, u, y4, y2)) { k++; }
-    } else {
-        if (mobRectRef(p, Z_SHIRT + m, sx, u, y2, y1)) { p++; k++; }
-        if (mobRectRef(p, Z_PANTS + m, sx, u, y1, y0)) { k++; }
+#define Y(n) (y0 - (((n) * u16 + 8) >> 4))
+#define R(mat, w, t, b) if (mobRectRef(p, (mat) + m, sx, (w), (t), (b))) { p++; k++; }
+#define BAND(mat, w, top, off) R(mat, w, (top) + (off), (top) + (off) + uh)
+    if (f->type == MOB_ZOMBIE) {
+        if (upper) {
+            BAND(Z_PANTS, u, Y(8), u)                  // eyes
+            R(Z_SKIN, u2, Y(6), Y(5))               // arms
+            R(Z_SKIN, u, Y(8), Y(6))                   // head
+            R(Z_SHIRT, u, Y(6), Y(4))                  // torso, upper part
+        } else {
+            R(Z_SHIRT, u, Y(4), Y(3))
+            R(Z_PANTS, u, Y(3), Y(0))
+        }
+    } else if (f->type == MOB_CREEPER) {
+        if (upper) {
+            BAND(MAT_COAL, u, Y(6), uh)                // eyes
+            BAND(MAT_COAL, uh, Y(6), u)                // mouth
+            R(MAT_MOSSY, u, Y(6), Y(4))                // head
+        } else {
+            R(MAT_MOSSY, u, Y(4), Y(0))                // body and legs
+        }
+    } else if (!upper) {
+        BAND(MAT_BRICKS, uh, Y(3), uh)                 // wattle
+        R(MAT_SNOW, uh, Y(3), Y(2))                    // head
+        R(MAT_SNOW, u, Y(2), Y(1))                     // body
+        R(MAT_PLANKS, uh, Y(1), Y(0))                  // legs
     }
+#undef BAND
+#undef R
+#undef Y
     return k;
 }
 #endif
@@ -737,7 +782,7 @@ static void mobSetup(void) {
     mc_wz0 = (uint8_t)((win_cz - WINDOW_HALF) * CHUNK_SIZE);
     mc_ccx = (uint8_t)cam_cell_x;
     mc_ccz = (uint8_t)cam_cell_z;
-    mc_lu = logTable[32];
+    mc_lu = logTable[512];      // 16 u: the mob's size keeps 4 fractional bits
     const mob_t *m = mobs;
     mob_frame_t *f = mob_f;
     for (uint8_t i = 0; i < mob_count; i++, m++, f++) {
@@ -748,7 +793,7 @@ static void mobSetup(void) {
             mob_frame_t r;
             const uint8_t rv = mobProjectRef(m, &r);
             if (rv != v || (v && (r.sx != f->sx || r.u != f->u || r.sy != f->sy || r.mat != f->mat || r.w != f->w ||
-                                   r.rx != f->rx || r.rz != f->rz || r.ry != f->ry))) {
+                                   r.rx != f->rx || r.rz != f->rz || r.ry != f->ry || r.type != f->type))) {
                 prof_mob_pbad++;
             }
         }
@@ -777,7 +822,7 @@ static uint8_t mobDraw(uint8_t i, uint8_t upper) {
     const uint8_t k = mobRects(&mob_f[i], upper, out);
 #ifdef MOB_CHECK
     {
-        static projected_box_t ref[3];
+        static projected_box_t ref[4];
         const uint8_t rk = mobRectsRef(&mob_f[i], upper, ref);
         if (rk != k) {
             prof_mob_rbad++;
@@ -1020,9 +1065,7 @@ void projectScene(uint24_t base) {
             const uint8_t more = mob_in[w] ? projectChunkMobs(ch, rec, n, hide ? 0 : runs, y_in, w)
                                            : projectChunk(ch, rec, n, hide ? 0 : runs, y_in);
             r[3] -= MAT_HI;
-            if (hide) {
-                hideRuns(ch, 0);
-            }
+            hideRuns(ch, 0);            // no-op unless hidden (see hideRuns: not under an if)
             if (!more) {
                 goto done;
             }

@@ -137,11 +137,13 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Add torch instead of lamp
 - [x] Trim PICO-8 capital letters
 - [x] Fix characters cut off in load world menu
+- ~~[ ] Insert filler frames while turning~~ When I implemented this, turning actually made me dizzy and nauesous. To this day I have no clue why, so I deleted it.
 - [ ] Add entities and items
 - [ ] add weather
 - [ ] Add animations for breaking blocks
 - [ ] Add game modes with inventory
-- ~~[ ] Insert filler frames while turning~~ When I implemented this, turning actually made me dizzy and nauesous. To this day I have no clue why, so I deleted it.
+- [ ] https://github.com/ZERICO2005/ez80_optimizer
+- [ ] Look into zx0 compression for worlds
 
 ## Changelog
 
