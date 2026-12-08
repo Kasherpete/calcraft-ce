@@ -58,7 +58,7 @@ uint8_t sky_light;
 uint8_t shadows_on = 1;
 static uint8_t built_shadows;       // shadows_on as materials[] were built
 uint24_t day_time;
-uint8_t screen_flash;
+uint8_t screen_flash, hurt_flash;
 uint24_t ground_colour3[2];
 uint24_t bg_dither3[2];
 uint8_t bg_rows[3] = {CENTRE_Y, 0, VIEW_H - CENTRE_Y};
@@ -169,7 +169,15 @@ void coloursShow(uint8_t menu) {
         memset(gfx_palette, 0xff, 32);
         return;
     }
-    memcpy(gfx_palette, day_palettes[menu ? 0 : day_map[day_time >> 17]], 32);
+    const uint8_t *day = day_palettes[menu ? 0 : day_map[day_time >> 17]];
+    memcpy(gfx_palette, day, 32);
+    if (hurt_flash && !menu) {
+        hurt_flash--;
+        // 1555: every channel halved, then half of full red added
+        for (uint8_t i = 0; i < 16; i++) {
+            gfx_palette[i] = (uint16_t)((((const uint16_t *)day)[i] >> 1 & 0x3def) | 0x4000);
+        }
+    }
 }
 
 void coloursInit(void) {

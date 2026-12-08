@@ -11,11 +11,12 @@ extern const uint8_t day_palettes[][32];
 #define palette (day_palettes[0])
 
 // the time of day, 2^24 per day (so wrapping is free), 0 the start of full daylight. Advances by
-// half the frame time while playing: a day is 17 minutes
+// the frame time while playing: a day is 8.5 minutes
 extern uint24_t day_time;
 // copies a palette to the LCD: the time of day's, or daylight with a menu up (at night its text and
 // the selected button are too dark to read)
 extern uint8_t screen_flash;     // frames in game still to show all white (an explosion)
+extern uint8_t hurt_flash;       // then frames to show tinted red (the player was hit)
 void coloursShow(uint8_t menu);
 
 // the blocks in full light: {top, x side, z side, bottom} colour bytes per material

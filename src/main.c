@@ -194,7 +194,7 @@ static int play(void) {
                     inventoryOpen();
                     editResume();       // the selected slot may hold something else now
                 }
-                day_time += dt / 2;
+                day_time += dt;
                 mobSpawn(dt);
                 mobMove(dt);
                 autosave_time += dt;

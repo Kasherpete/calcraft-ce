@@ -63,7 +63,7 @@ void inventoryAdd(uint8_t item);                 // one more of item
 void inventoryOpen(void);
 extern uint8_t hotbar_slot;                         // the one selected (hotbarSelect)
 // health and hunger in half icons, 0 .. 20 (monsters take health, nothing takes hunger; neither is
-// saved): hotbarRedraw after a change
+// saved): hotbarOverlay picks up a change
 #define HEALTH_MAX 20
 extern uint8_t hud_health, hud_hunger;
 void hotbarShow(uint8_t on);

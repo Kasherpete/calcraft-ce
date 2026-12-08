@@ -34,7 +34,7 @@ The render distance is also set to 24 by default, and it's typically able to hol
 
 ### Day/night cycle
 
-Day lasts about 9 minutes, and night lasts roughly 5. The sky's color pallete is also dynamically adjusted along with each block's shading, so you can see the transition between dusk/night/dawn.
+Day lasts about 4.5 minutes, and night lasts roughly 2.5. The sky's color pallete is also dynamically adjusted along with each block's shading, so you can see the transition between dusk/night/dawn.
 
 ![](docs/5xafdasdf.png)
 
@@ -146,13 +146,14 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Add game modes with inventory
 - [x] Add items
 - [x] Optimize or rewrite hotbar
-- [ ] Add mobs (chicken, creeper, zombie)
+- [x] Add mobs (chicken, creeper, zombie)
 - [ ] add weather
 - [ ] Add animations for breaking blocks
 - [ ] Look into zx0 compression for worlds
 - [ ] Make turning accelerate faster
-- [ ] Make day/night cycles shorter. No one (including me) has the attention span to deal with 10 minute cycles.
+- [x] Make day/night cycles shorter. No one (including me) has the attention span to deal with 10 minute cycles.
 - [ ] Possibly auto-resize world file's chunk size when user places block outside of current limit
+- [x] add red to screen when hit
 
 ## Changelog
 

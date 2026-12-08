@@ -696,10 +696,11 @@ static uint8_t walkStart(uint8_t i, uint8_t dir) {
 
 #define ZOMBIE_DAMAGE   4                       // half hearts
 #define CREEPER_DAMAGE  8
+#define HURT_FRAMES     4                       // of red screen
 #define HURT_COOL       CLOCKS_PER_SEC          // between zombie hits
 #define FUSE_TIME       (5 * CLOCKS_PER_SEC / 2)
-#define FUSE_LIGHT      2       // cells (x + z) from the player a creeper lights at
-#define FUSE_OUT        5       // farther than this it goes out
+#define FUSE_LIGHT      4       // cells (x + z) from the player a creeper lights at
+#define FUSE_OUT        6       // farther than this it goes out
 
 // at 0 the player starts again at the world's spawn (playerSpawn), with full health
 static void hurtPlayer(uint8_t damage) {
@@ -710,7 +711,7 @@ static void hurtPlayer(uint8_t damage) {
         playerSpawn();
         hud_health = HEALTH_MAX;
     }
-    hotbarRedraw();
+    hurt_flash = HURT_FRAMES;
 }
 
 // shortcut: two mobs may step into one cell at once, and a block may be placed in the cell a mob is
@@ -735,7 +736,7 @@ void mobMove(uint24_t dt) {
             const int24_t dy = m->y - eye - 384;    // 0: its feet level with a standing player's
             const int24_t high = dy < 0 ? -dy : dy;
             if (m->type == MOB_ZOMBIE) {
-                if (!hurt_cool && away <= 1 && high < 512) {
+                if (!hurt_cool && away <= 2 && high < 512) {
                     hurt_cool = HURT_COOL;
                     hurtPlayer(ZOMBIE_DAMAGE);
                     break;          // the player may have respawned

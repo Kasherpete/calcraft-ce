@@ -73,7 +73,7 @@ void hudSaving(void) {
 // In LCD pixels (4bpp: 160 bytes a row, two pixels a byte). The slots are drawn into both frames
 // only when they change: fill.S never writes over them while hotbar_on. The hearts and hunger lie
 // over the world, so they are copied into every frame (hotbarOverlay) from a list of opaque runs
-// and part-transparent bytes (overlayDraw, deinterlace.S) built with the slots
+// and part-transparent bytes (overlayDraw, deinterlace.S), rebuilt when their values change
 
 uint8_t hotbar_on = 0;
 uint8_t hotbar_slot = 0;
@@ -110,7 +110,7 @@ _Static_assert(CROSSHAIR_MAX + 12 < HB_ICON_Y, "the crosshair and its swatch sta
 // the overlay list (overlayDraw): ~1.2 KB for this layout (the same for any value: only colours
 // change). buildOverlay stops short rather than overrun it
 #define OVERLAY_MAX  1280
-static uint8_t overlay[OVERLAY_MAX];   // bss: hotbarDraw builds it before hotbarOverlay first reads it
+static uint8_t overlay[OVERLAY_MAX];   // bss: hotbarOverlay builds it
 
 // 0 outside, 1 top, 2 x side, 3 z side
 static const char cube[16][17] = {
@@ -204,44 +204,49 @@ static void outline(uint24_t x, uint24_t y, uint24_t w, uint24_t h, uint8_t c) {
     rect(x + w - 1, y + 1, 1, h - 2, c);
 }
 
-// the colour of pixel i (0 .. 80) of row j of the 10 icons of a value in half icons (0 .. 20),
-// 0xff: none. Icons are 9 wide every 8: a later one is drawn over the last column of the one before
-static uint8_t meterPixel(const char (*spr)[10], uint8_t value, uint8_t j, uint24_t i) {
-    uint8_t k = (uint8_t)(i / HB_ICON_W), x = (uint8_t)(i % HB_ICON_W);
-    if (k == 10 || spr[j][x] == '.') {
-        if (x != 0 || k == 0 || spr[j][8] == '.') {
-            return 0xff;
+// the opaque pixels of the 10 icons of a value in half icons (0 .. 20), from row spr of the sprite
+// into px, a byte a pixel. Icons are 9 wide every 8: a later one covers the last column before it
+static void meterRow(uint8_t *px, const char *spr, uint8_t value) {
+    for (uint8_t k = 0; k < 10; k++, px += HB_ICON_W) {
+        // the columns in colour: all of a full icon, the left of a half one
+        const uint8_t lit = value >= 2 * k + 2 ? 9 : value == 2 * k + 1 ? 5 : 0;
+        for (uint8_t x = 0; x < 9; x++) {
+            const char ch = spr[x];
+            if (ch != '.') {
+                px[x] = ch == 'K' ? 0 : x >= lit ? 5 : ch == 'R' ? 8 : ch == 'W' ? 7 : ch == 'T' ? 9 : 4;
+            }
         }
-        k--;
-        x = 8;
     }
-    const char ch = spr[j][x];
-    // full, or the left half of a half one
-    const uint8_t full = value >= 2 * k + 2 || (value == 2 * k + 1 && x < 5);
-    return ch == 'K' ? 0 : !full ? 5 : ch == 'R' ? 8 : ch == 'W' ? 7 : ch == 'T' ? 9 : 4;
 }
 
 // the overlay list for the hearts and the hunger (see overlayDraw), from the first byte of LCD
-// row HB_ICON_Y. Opaque bytes go in runs; a byte with one transparent pixel is masked
+// row HB_ICON_Y. Opaque bytes go in runs; a byte with one transparent pixel is masked. All 8 rows
+// take ~28 ms, so after a change of value one is rebuilt per call, in place: only colours differ, so
+// the list stays whole meanwhile. The first call builds all of it
 static void buildOverlay(void) {
-    static uint8_t built_health = 0xff, built_hunger;     // slow (~90 ms): only when they change
-    if (hud_health == built_health && hud_hunger == built_hunger) {
+    static uint8_t built_health = 0xff, built_hunger, j, *o;
+    static uint24_t skip;
+    uint8_t rows = 1;
+    if (hud_health != built_health || hud_hunger != built_hunger) {
+        if (built_health == 0xff) {
+            rows = 8;
+        }
+        built_health = hud_health;
+        built_hunger = hud_hunger;
+        j = 0;
+        o = overlay;
+        skip = 0;
+    } else if (j == 8) {
         return;
     }
-    built_health = hud_health;
-    built_hunger = hud_hunger;
-    uint8_t *o = overlay;
-    uint24_t skip = 0;
-    for (uint8_t j = 0; j < 8; j++) {
+    for (; j < 8 && rows != 0; j++, rows--) {
         uint8_t *run = NULL;        // the length byte of the run being added to
-        for (uint8_t b = 0; b < 160; b++) {
-            uint8_t px[2];
-            for (uint8_t h = 0; h < 2; h++) {
-                const uint24_t x = 2 * b + h;
-                px[h] = x >= HB_X && x < HB_X + 10 * HB_ICON_W + 1 ? meterPixel(heart, hud_health, j, x - HB_X)
-                      : x >= HB_FOOD_X && x < HB_FOOD_X + 10 * HB_ICON_W + 1 ? meterPixel(food, hud_hunger, j, x - HB_FOOD_X)
-                      : 0xff;
-            }
+        static uint8_t line[320];   // the LCD row's pixels, 0xff: none
+        memset(line, 0xff, sizeof line);
+        meterRow(line + HB_X, heart[j], hud_health);
+        meterRow(line + HB_FOOD_X, food[j], hud_hunger);
+        const uint8_t *px = line;
+        for (uint8_t b = 0; b < 160; b++, px += 2) {
             if (px[0] == 0xff && px[1] == 0xff) {
                 run = NULL;
                 skip++;
@@ -250,6 +255,7 @@ static void buildOverlay(void) {
             // shortcut: skip only holds a byte, so a gap of 256 or more ends the list early (this
             // layout has at most ~70); a full list ends early too: icons missing, nothing overrun
             if (skip > 255 || o > overlay + OVERLAY_MAX - 7) {     // room for an entry and the end
+                j = 8;          // no more rows
                 goto end;
             }
             if (px[0] != 0xff && px[1] != 0xff) {
@@ -273,8 +279,10 @@ static void buildOverlay(void) {
         }
     }
 end:
-    *o++ = 0;
-    *o = 0x80;
+    if (j == 8) {           // else the rows still to rebuild follow
+        o[0] = 0;
+        o[1] = 0x80;
+    }
 }
 
 // a block of material m: its top, x side and z side bytes, checkerboarded as fill.S draws them. x
@@ -361,7 +369,6 @@ static void hotbarDraw(void) {
     for (uint24_t y = 2 * HOTBAR_Y0; y < 2 * HOTBAR_Y1; y++) {
         memset(hb_frame + y * 160 + HOTBAR_XL, 0x00, HOTBAR_XR - HOTBAR_XL);
     }
-    buildOverlay();
     for (uint8_t k = 0; k < HOTBAR_SLOTS; k++) {
         slot(HB_X + k * HB_SLOT, HB_Y, hotbar_items[k]);
     }
@@ -385,6 +392,7 @@ void hotbarShow(uint8_t on) {
 
 void hotbarOverlay(void) {
     if (hotbar_on) {
+        buildOverlay();         // returns at once unless health or hunger changed
         overlayDraw((uint8_t *)draw_buffer_ctrl + HB_ICON_Y * 160, overlay);
     }
 }
