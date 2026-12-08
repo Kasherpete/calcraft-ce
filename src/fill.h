@@ -14,9 +14,9 @@
 #define SPAN_LIST       0xD52C00
 #define SPAN_LIST_END   0xD5C200
 #define SPAN_SIZE       6
-// spans of at least LONG_MIN pixels are drawn with push (3.3 cycles per pixel instead of 10.4,
-// but about 200 more per span): 9-byte records (see fill.S, "Spans")
-#define LONG_MIN        28
+// spans of at least LONG_MIN pixels are drawn with push (fewer cycles per pixel, more per span):
+// 9-byte records (see fill.S, "Spans"). Measured, not derived: CLAUDE.md, "LONG_MIN"
+#define LONG_MIN        52
 
 // fill.S runs its hottest loops (the cursor block) from flash (flashcode.c) or, if that does not
 // work, from the LCD cursor image RAM (opcode fetches there are faster than from RAM): images 1 to 3,
