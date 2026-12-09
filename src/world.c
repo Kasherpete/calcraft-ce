@@ -156,6 +156,7 @@ static const world_inv_t *invBlock(const uint8_t *data, uint24_t size) {
 
 static void putInv(world_inv_t *b) {
     memcpy(b->magic, INV_MAGIC, 4);
+    inventoryStamp();
     b->inv = inventory;
 }
 
@@ -457,8 +458,6 @@ uint8_t worldOpen(const char *appvar) {
     memset(mob_hurt, 0, sizeof mob_hurt);
     memset(mob_walk, 0, sizeof mob_walk);
     mob_flash_time = 0;
-    hud_health = HEALTH_MAX;
-    hud_hunger = 20;
     if (b) {
         memcpy(mobs, b->mobs, sizeof mobs);
     }
@@ -474,6 +473,7 @@ uint8_t worldOpen(const char *appvar) {
             inventory = inventory_default;
         }
     }
+    inventoryUnstamp();
     editLoad((const edit_t *)(data + base), edits_n);
     return WORLD_OK;
 }

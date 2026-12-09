@@ -71,6 +71,8 @@ extern inventory_t inventory;
 extern const inventory_t inventory_default;
 #define hotbar_items  (inventory.slot)
 uint8_t inventoryValid(const inventory_t *v);    // a file's: the rules above hold
+void inventoryStamp(void);                       // health and hunger into inventory.achieved
+void inventoryUnstamp(void);                     // and back out (worldOpen)
 uint8_t inventoryChanged(void);                  // not the default
 void inventoryAdd(uint8_t item);                 // one more of item
 // [prgm] in game: the inventory over the last frame, until [prgm] or [clear]. The game waits.

@@ -55,7 +55,7 @@ File format (all little endian, src/world.h has the same as C structs):
    34   5  item counts (0 .. 99)
    39   1  smelts the furnace's last fuel still gives (0 .. 7)
    40   3  the furnace last opened: cell x, z (low bytes), y (int8; 127 none)
-   43   4  achievement bits
+   43   4  achievement bits (15 used); bytes 45, 46: health and hunger below full (0: full)
     (older builds wrote "VXIV", 34 bytes: 27 slots and 3 counts, which the game still reads, and
     "VXI2", which it ignores)
   records, 4 bytes each: a voxel or a run

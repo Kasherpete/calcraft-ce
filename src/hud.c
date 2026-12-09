@@ -543,7 +543,21 @@ uint8_t inventoryValid(const inventory_t *v) {
     return 1;
 }
 
+// Health and hunger ride in the achievement bytes 2 and 3 (bits 16+ are unused) as how far each is
+// below full, so a file without them (0) loads full. Stamped before every save and comparison.
+void inventoryStamp(void) {
+    inventory.achieved[2] = HEALTH_MAX - hud_health;
+    inventory.achieved[3] = 20 - hud_hunger;
+}
+
+void inventoryUnstamp(void) {
+    const uint8_t hl = inventory.achieved[2], hn = inventory.achieved[3];
+    hud_health = hl < HEALTH_MAX ? HEALTH_MAX - hl : HEALTH_MAX;     // never 0 (dead): full
+    hud_hunger = hn <= 20 ? 20 - hn : 20;
+}
+
 uint8_t inventoryChanged(void) {
+    inventoryStamp();
     return memcmp(&inventory, &inventory_default, sizeof inventory) != 0;
 }
 
