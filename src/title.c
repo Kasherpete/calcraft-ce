@@ -1046,7 +1046,7 @@ static void drawAchievements(void) {
         putStr(p, ": ");
         const uint24_t x = ACH_X + pico8Width(text);
         pico8Boxed(text, ACH_X, y, achieved(a) ? TEXT_COLOUR : HEADER_COLOUR);
-        pico8Boxed(ach_how[a], x, y, HEADER_COLOUR);
+        pico8Boxed(ach_how[a], x, y, achieved(a) ? TEXT_COLOUR : HEADER_COLOUR);
     }
 }
 

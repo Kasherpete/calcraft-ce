@@ -56,13 +56,12 @@ uint24_t hud_note_time = 0;
 
 const char *const ach_name[ACH_COUNT] = {
     "monster hunter", "defused", "fresh meat", "hot food", "charcoal burner", "glassmaker",
-    "demolition", "builder", "miner", "light it up", "well fed", "fuse lit", "still standing",
-    "sunrise", "explorer",
+    "demolition", "light it up", "well fed", "fuse lit", "still standing", "explorer",
 };
 const char *const ach_how[ACH_COUNT] = {
     "kill a zombie", "kill a creeper", "kill a chicken", "cook a chicken", "smelt a log",
-    "smelt sand", "find gunpowder", "place a block", "break a block", "place a torch",
-    "eat cooked chicken", "light tnt", "live through a blast", "live through a night",
+    "smelt sand", "find gunpowder", "place a torch",
+    "eat cooked chicken", "light tnt", "live through a blast",
     "go 128 blocks from spawn",
 };
 
@@ -721,7 +720,7 @@ void hudUpdate(uint24_t dt) {
     // the day starting again (day_time wraps; not a world opened at another time)
     static uint24_t last_time;
     if (day_time < 0x100000 && last_time >= 0xf00000) {
-        achieve(ACH_NIGHT);
+        // achieve(ACH_NIGHT);
     }
     last_time = day_time;
     const int24_t dx = CELL_OF(player_x) - world->spawn_x, dz = CELL_OF(player_z) - world->spawn_z;

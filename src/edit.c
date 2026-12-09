@@ -897,7 +897,6 @@ static uint8_t breakBlock(uint8_t dig) {
         return 0;
     }
     particleCrumbs(h.cell[0], h.cell[1], h.cell[2], broken);
-    achieve(ACH_BREAK);
     for (uint8_t i = 0; i < 5; i++) {
         if (held & (1 << i)) {
             editSet(h.cell[0] + torch_at[i][0], h.cell[1] + torch_at[i][1], h.cell[2] + torch_at[i][2], EDIT_AIR);
@@ -1047,7 +1046,6 @@ static uint8_t placeBlock(void) {
     if (!editSet(b[0], b[1], b[2], material)) {
         return 0;
     }
-    achieve(material == MAT_LAMP ? ACH_TORCH : ACH_PLACE);
     return 1;
 }
 

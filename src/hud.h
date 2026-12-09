@@ -114,15 +114,12 @@ extern uint24_t hud_note_time;
 #define ACH_CHARCOAL  4
 #define ACH_GLASS     5
 #define ACH_TNT       6
-#define ACH_PLACE     7
-#define ACH_BREAK     8
 #define ACH_TORCH     9
 #define ACH_EAT       10
 #define ACH_FUSE      11
 #define ACH_BLAST     12
-#define ACH_NIGHT     13
 #define ACH_EXPLORE   14
-#define ACH_COUNT     15
+#define ACH_COUNT     12
 #define ACH_EXPLORE_DIST 128                // cells (x + z) from the spawn
 extern const char *const ach_name[ACH_COUNT], *const ach_how[ACH_COUNT];
 // the first time: the bit and a note ("achievement: " and its name)
