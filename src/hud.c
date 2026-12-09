@@ -7,6 +7,7 @@
 #include "crosshair.h"
 #include "display.h"
 #include "draw.h"
+#include "edit.h"
 #include "engine.h"
 #include "fill.h"
 #include "hud.h"
@@ -697,6 +698,7 @@ void furnaceAt(int24_t x, int24_t y, int24_t z) {
 }
 
 #define FOOD_COOKED   6                         // half drumsticks a cooked chicken gives
+#define FOOD_RAW      1                         // raw chicken: half a drumstick
 #define HUNGER_TICKS  (30 * CLOCKS_PER_SEC)     // a half drumstick lost: a full bar lasts 10 min
 #define REGEN_HUNGER  18                        // at least this hungry (9 drumsticks) ...
 #define REGEN_TICKS   (4 * CLOCKS_PER_SEC)      // ... a half heart back this often
@@ -706,9 +708,10 @@ uint8_t hudEat(uint8_t s) {
     if (hud_hunger >= 20) {
         return 0;
     }
+    const uint8_t food = inventory.slot[s] == ITEM_CHICKEN ? FOOD_RAW : FOOD_COOKED;
     itemTake(s);
     achieve(ACH_EAT);
-    hud_hunger = hud_hunger + FOOD_COOKED > 20 ? 20 : hud_hunger + FOOD_COOKED;
+    hud_hunger = hud_hunger + food > 20 ? 20 : hud_hunger + food;
     hotbar_dirty = 1;
     return 1;
 }
@@ -731,7 +734,12 @@ void hudUpdate(uint24_t dt) {
             hud_hunger--;
         }
     }
-    if (hud_hunger < REGEN_HUNGER || hud_health >= HEALTH_MAX) {
+    if (!hud_hunger) {          // starving: a half heart every REGEN_TICKS (the regen's clock)
+        if ((regen_time += dt) >= REGEN_TICKS) {
+            regen_time = 0;
+            hurtPlayer(1);
+        }
+    } else if (hud_hunger < REGEN_HUNGER || hud_health >= HEALTH_MAX) {
         regen_time = 0;
     } else if ((regen_time += dt) >= REGEN_TICKS) {
         regen_time = 0;

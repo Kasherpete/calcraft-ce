@@ -1087,7 +1087,7 @@ uint8_t mobAt(int24_t x, int24_t y, int24_t z) {
 }
 
 uint8_t mobHit(uint8_t i) {
-    if (++mob_hurt[i] < (mobs[i].type == MOB_CHICKEN ? 1 : 2)) {
+    if (++mob_hurt[i] < (mobs[i].type == MOB_CHICKEN ? 2 : 3)) {
         mob_flash = i;
         mob_flash_time = CLOCKS_PER_SEC / 4;
         return 0;

@@ -66,6 +66,7 @@ void editResume(void);
 uint8_t editUpdate(uint24_t dt);
 // in game, after mobMove: lit TNT flashes, then explodes
 void tntUpdate(uint24_t dt);
+uint8_t hurtPlayer(uint8_t damage);    // half hearts; 0: it was fatal (respawned)
 // in game, a few times a frame (as titlePoll): a key tapped for less than a frame still counts
 void editPoll(void);
 // The highlight of the block the crosshair points at (while it shows): projectScene draws it in

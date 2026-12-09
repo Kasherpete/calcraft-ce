@@ -729,7 +729,7 @@ static uint8_t walkStart(uint8_t i, uint8_t dir) {
 #define ZOMBIE_DAMAGE   4                       // half hearts
 #define CREEPER_DAMAGE  8
 #define TNT_DAMAGE      10
-#define CREEPER_R2      4       // blocks within 2 cells of a creeper break
+#define CREEPER_R2      12      // blocks within sqrt(12) = 3.5 cells of a creeper break
 static void explode(int24_t x, int24_t y, int24_t z, uint8_t r2, uint8_t damage);
 #define HURT_FRAMES     4                       // of red screen
 #define HURT_COOL       CLOCKS_PER_SEC          // between zombie hits
@@ -738,7 +738,7 @@ static void explode(int24_t x, int24_t y, int24_t z, uint8_t r2, uint8_t damage)
 #define FUSE_OUT        6       // farther than this it goes out
 
 // at 0 the player starts again at the world's spawn (playerSpawn), with full health: returns 0
-static uint8_t hurtPlayer(uint8_t damage) {
+uint8_t hurtPlayer(uint8_t damage) {
     hurt_flash = HURT_FRAMES;
     if (hud_health > damage) {
         hud_health -= damage;
@@ -911,7 +911,7 @@ static uint8_t breakBlock(uint8_t dig) {
 #define TNT_MAX      8
 #define TNT_FUSE     (3 * CLOCKS_PER_SEC)
 #define TNT_CHAIN    (CLOCKS_PER_SEC / 2)       // TNT lit by an explosion
-#define TNT_R2       6                          // blocks within sqrt(r2) cells break
+#define TNT_R2       25                         // blocks within sqrt(r2) = 5 cells break
 #define MAT_SNOW     7
 typedef struct {
     int24_t  x, y, z;
@@ -941,12 +941,12 @@ static void tntLight(int24_t x, int24_t y, int24_t z, uint24_t fuse) {
     }
 }
 
-// Blocks within sqrt(r2) (at most 2) cells of (x, y, z) break (not the ground), TNT there lights,
+// Blocks within sqrt(r2) (at most 5) cells of (x, y, z) break (not the ground), TNT there lights,
 // mobs there die (their drops into the inventory); the player near it is hurt
 static void explode(int24_t x, int24_t y, int24_t z, uint8_t r2, uint8_t damage) {
-    for (int8_t dy = -2; dy <= 2; dy++) {
-        for (int8_t dz = -2; dz <= 2; dz++) {
-            for (int8_t dx = -2; dx <= 2; dx++) {
+    for (int8_t dy = -5; dy <= 5; dy++) {
+        for (int8_t dz = -5; dz <= 5; dz++) {
+            for (int8_t dx = -5; dx <= 5; dx++) {
                 if (dx * dx + dy * dy + dz * dz > r2) {
                     continue;
                 }
@@ -972,7 +972,7 @@ static void explode(int24_t x, int24_t y, int24_t z, uint8_t r2, uint8_t damage)
     particleCrumbs(x, y, z, 6);         // stone
     screen_flash = 2;
     const int24_t px = CELL_OF(player_x) - x, py = CELL_OF(player_y) - y, pz = CELL_OF(player_z) - z;
-    if ((px < 0 ? -px : px) + (pz < 0 ? -pz : pz) <= 4 && py >= -3 && py <= 3) {
+    if ((px < 0 ? -px : px) + (pz < 0 ? -pz : pz) <= 7 && py >= -5 && py <= 5) {
         if (hurtPlayer(damage)) {
             achieve(ACH_BLAST);
         }
@@ -1019,7 +1019,7 @@ static uint8_t placeBlock(void) {
         achieve(ACH_FUSE);
         return 1;
     }
-    if (material == ITEM_COOKED) {
+    if (material == ITEM_COOKED || material == ITEM_CHICKEN) {
         if (!hudEat(hotbar_slot)) {
             return 0;
         }
