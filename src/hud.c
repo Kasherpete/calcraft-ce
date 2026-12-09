@@ -303,6 +303,20 @@ static void meterRow(uint8_t *px, const char *spr, uint8_t value) {
     }
 }
 
+// the same for the hunger, which drains from the left: the icons fill from the right, a half one
+// keeps its right side
+static void foodRow(uint8_t *px, const char *spr, uint8_t value) {
+    for (uint8_t k = 9; k != 255; k--, px += HB_ICON_W) {
+        const uint8_t lit = value >= 2 * k + 2 ? 0 : value == 2 * k + 1 ? 4 : 9;
+        for (uint8_t x = 0; x < 9; x++) {
+            const char ch = spr[x];
+            if (ch != '.') {
+                px[x] = ch == 'K' ? 0 : x < lit ? 5 : spriteColour(ch);
+            }
+        }
+    }
+}
+
 // the overlay list for the hearts and the hunger (see overlayDraw), from the first byte of LCD
 // row HB_ICON_Y. Opaque bytes go in runs; a byte with one transparent pixel is masked. All 8 rows
 // take ~28 ms, so after a change of value one is rebuilt per call, in place: only colours differ, so
@@ -328,7 +342,7 @@ static void buildOverlay(void) {
         static uint8_t line[320];   // the LCD row's pixels, 0xff: none
         memset(line, 0xff, sizeof line);
         meterRow(line + HB_X, heart[j], hud_health);
-        meterRow(line + HB_FOOD_X, food[j], hud_hunger);
+        foodRow(line + HB_FOOD_X, food[j], hud_hunger);
         const uint8_t *px = line;
         for (uint8_t b = 0; b < 160; b++, px += 2) {
             if (px[0] == 0xff && px[1] == 0xff) {

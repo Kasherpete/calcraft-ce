@@ -173,7 +173,8 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Raw chicken does 1/2 hunger
 - [x] Player can die from hunger
 - [x] Redo achievements
-- [ ] Reverse hunger bar orientation
+- [x] Reverse hunger bar orientation
+- [ ] Save health and hunger in worlds file
 
 
 ## Changelog
