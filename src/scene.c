@@ -790,6 +790,23 @@ static void particleDraw(void) {
 // shortcut: affine, not perspective; on a face this small it does not show. None on a LOD
 // rectangle, nor when a run draws the front (make_world.py leaves furnaces out of runs)
 
+// the vertical edges of corners 0 .. 3 of a BOX_AXIS or BOX_GEN box: {x, top, bottom}
+static void boxEdges(const projected_box_t *box, int24_t e[4][3]) {
+    for (uint8_t i = 0; i < 4; i++) {
+        if (box->kind == BOX_GEN) {
+            e[i][0] = box->v[i];
+            e[i][1] = box->v[4 + i];
+            e[i][2] = box->v[8 + i];
+        } else {                    // near left, near right, far left, far right
+            const int24_t *a = &box->v[i & 2 ? 4 : 0];
+            int24_t *c = e[cam_axis_corner[i]];
+            c[0] = a[i & 1];
+            c[1] = a[2];
+            c[2] = a[3];
+        }
+    }
+}
+
 // a in eighths towards b
 __attribute__((noinline)) static int24_t mix8(int24_t a, int24_t b, uint8_t k) {
     return a + (((b - a) * k) >> 3);
@@ -824,21 +841,8 @@ static uint8_t furnaceDraw(const chunk_t *ch, const int8_t (*r)[5], uint8_t runs
     f &= (uint8_t)-f;                   // the lowest: the front
     uint8_t k = 1;
     if ((f & box->faces) && (box->kind == BOX_AXIS || box->kind == BOX_GEN)) {
-        // the vertical edges of corners 0 .. 3: {x, top, bottom}
         int24_t e[4][3];
-        for (uint8_t i = 0; i < 4; i++) {
-            if (box->kind == BOX_GEN) {
-                e[i][0] = box->v[i];
-                e[i][1] = box->v[4 + i];
-                e[i][2] = box->v[8 + i];
-            } else {                    // near left, near right, far left, far right
-                const int24_t *a = &box->v[i & 2 ? 4 : 0];
-                int24_t *c = e[cam_axis_corner[i]];
-                c[0] = a[i & 1];
-                c[1] = a[2];
-                c[2] = a[3];
-            }
-        }
+        boxEdges(box, e);
         // the front's corners (FACE_* corner pairs, engine.h), left one first on screen
         static const uint8_t pair[9] = {0, 0x13, 0x02, 0, 0x23, 0, 0, 0, 0x01};
         const int24_t *a = e[pair[f] >> 4], *b = e[pair[f] & 15];
@@ -861,9 +865,99 @@ static uint8_t furnaceDraw(const chunk_t *ch, const int8_t (*r)[5], uint8_t runs
     return fillLogged(k);
 }
 
-// projectRange over a chunk's records, with its torches and furnaces drawn where they sort
+// ---- TNT (MAT_TNT): a white band (3/8 to 5/8 of the height) round every visible side and a dark
+// square (3/8 to 5/8 each way) on the top, from the box's own projected corners, as the furnace's
+// squares. Each is a quad drawn as the TOP face of a BOX_GEN box (the face table only takes its 4
+// vertices, clockwise on screen: slots 2, 3, 1, 0), in the top colour of snow (white) or obsidian
+// (dark). Before the box in projected[], so the box does not cover them. No lamp light or shade of
+// its own: the material keeps the box's light, fog and highlight bits. A TNT that flashes is a
+// snow record then (edit.c tntUpdate), so it is a plain white box for the moment.
+// shortcut: affine, not perspective; at most TNT_DETAIL_MAX a frame (the nearest: chunks and records
+// go near to far), the rest plain boxes; none on a LOD rectangle, nor where a run draws the sides
+#ifndef TNT_DETAIL_MAX
+#define TNT_DETAIL_MAX 6
+#endif
+static uint8_t tnt_left;
+
+// the quad left x a[0], right x b[0], rows mix8 of 3/8 and 5/8 between top and bottom of each edge
+__attribute__((noinline)) static void tntBand(projected_box_t *p, uint8_t mat, const int24_t *a, const int24_t *b) {
+    p->kind = BOX_GEN;
+    p->faces = FACE_TOP;
+    p->mat = mat;
+    p->v[0] = p->v[2] = a[0];               // slots: 0 bottom left, 1 bottom right, 2 top left, 3 top right
+    p->v[1] = p->v[3] = b[0];
+    p->v[4] = mix8(a[1], a[2], 5);
+    p->v[5] = mix8(b[1], b[2], 5);
+    p->v[6] = mix8(a[1], a[2], 3);
+    p->v[7] = mix8(b[1], b[2], 3);
+}
+
+// the square about the middle of the top face, 1/4 of its width: the centre (mean of the 4 corners)
+// plus or minus an eighth of a diagonal. Exact for a parallelogram
+__attribute__((noinline)) static void tntFuse(projected_box_t *p, uint8_t mat, int24_t e[4][3]) {
+    p->kind = BOX_GEN;
+    p->faces = FACE_TOP;
+    p->mat = mat;
+    for (uint8_t j = 0; j < 2; j++) {       // x, then the top y
+        const int24_t c = (e[0][j + 0] + e[1][j + 0] + e[2][j + 0] + e[3][j + 0]) >> 2;
+        const int24_t q = (e[3][j] - e[0][j]) >> 3, r = (e[1][j] - e[2][j]) >> 3;
+        int24_t *v = &p->v[4 * j];
+        v[0] = c - q;
+        v[1] = c + r;
+        v[2] = c - r;
+        v[3] = c + q;
+    }
+}
+
+// The TNT record r of chunk ch: into projected[] and filled. 0 when the frame is done
+static uint8_t tntDraw(const chunk_t *ch, const int8_t (*r)[5], uint8_t runs, uint8_t y_in) {
+    if (num_projected >= max_projected) {
+        return 0;
+    }
+    projected_box_t *box = projected;
+    if (!projectRecords(r, 1, box, 1, cam_bias_x + ch->ox, cam_bias_z + ch->oz, runs, y_in)) {
+        return 1;
+    }
+    uint8_t k = 1;
+    if (box->kind == BOX_AXIS || box->kind == BOX_GEN) {
+        uint8_t sides = box->faces & (FACE_XP | FACE_XN | FACE_ZP | FACE_ZN);
+        const uint8_t top = box->faces & FACE_TOP;
+        k = (uint8_t)(top ? 2 : 1);
+        for (uint8_t s = sides; s; s &= (uint8_t)(s - 1)) {
+            k++;
+        }
+        int24_t e[4][3];
+        boxEdges(box, e);
+        projected[k - 1] = *box;
+        const uint8_t base = (uint8_t)(box->mat & ~(MAT_COUNT - 1));
+        projected_box_t *p = projected;
+        // the corner pairs of the sides (FACE_* corner pairs, engine.h), as furnaceDraw
+        static const uint8_t pair[9] = {0, 0x13, 0x02, 0, 0x23, 0, 0, 0, 0x01};
+        for (uint8_t f = 1; sides; f <<= 1) {
+            if (!(sides & f)) {
+                continue;
+            }
+            sides &= (uint8_t)~f;
+            const int24_t *a = e[pair[f] >> 4], *b = e[pair[f] & 15];
+            if (a[0] > b[0]) {
+                const int24_t *t = a;
+                a = b;
+                b = t;
+            }
+            tntBand(p++, (uint8_t)(base | MAT_SNOW), a, b);
+        }
+        if (top) {
+            tntFuse(p, (uint8_t)(base | MAT_OBSIDIAN), e);
+        }
+        tnt_left--;
+    }
+    num_projected += k;
+    return fillLogged(k);
+}
+
+// projectRange over a chunk's records, with its torches, furnaces and TNT drawn where they sort
 static uint8_t projectChunk(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n, uint8_t runs, uint8_t y_in) {
-    if (!(ch->light & (CHUNK_LAMPS | CHUNK_FURNACE))) {
+    if (!(ch->light & (CHUNK_LAMPS | CHUNK_FURNACE | CHUNK_TNT))) {
         return projectRange(ch->ox, ch->oz, rec, n, runs, y_in);
     }
     uint8_t start = 0;
@@ -871,14 +965,14 @@ static uint8_t projectChunk(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n
         const int8_t *r = rec[i];
         const uint8_t m = (uint8_t)r[3] & (MAT_COUNT - 1);
         // y cell 0 (Y 1): a lamp in the ground's surface stays a block
-        if ((m != MAT_LAMP && m != MAT_FURNACE) || ((uint8_t)r[4] & FACE_RUN_REC) || r[1] == 1) {
+        if ((m != MAT_LAMP && m != MAT_FURNACE && (m != MAT_TNT || !tnt_left)) || ((uint8_t)r[4] & FACE_RUN_REC) || r[1] == 1) {
             continue;
         }
         if (i > start && !projectRange(ch->ox, ch->oz, rec + start, (uint8_t)(i - start), runs, y_in)) {
             return 0;
         }
         start = (uint8_t)(i + 1);
-        if (!(m == MAT_LAMP ? torchDraw(ch, r) : furnaceDraw(ch, &rec[i], runs, y_in))) {
+        if (!(m == MAT_LAMP ? torchDraw(ch, r) : m == MAT_TNT ? tntDraw(ch, &rec[i], runs, y_in) : furnaceDraw(ch, &rec[i], runs, y_in))) {
             return 0;
         }
     }
@@ -1289,6 +1383,7 @@ void projectScene(uint24_t base) {
     fillBegin(base);
     num_projected = 0;
     torch_ready = 0;
+    tnt_left = TNT_DETAIL_MAX;
     PROF(const uint24_t tm = CYCLES();)
     mobSetup();
     PROF(prof_mob_setup += CYCLES() - tm;)

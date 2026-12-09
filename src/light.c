@@ -38,13 +38,18 @@ static uint8_t isLamp(const int8_t *r) {
 }
 
 void lightScan(chunk_t *ch) {
-    ch->light &= CHUNK_LIT | CHUNK_SHADED;
+    ch->light &= CHUNK_LIT | CHUNK_SHADED | CHUNK_TNT;
     for (uint8_t i = 0; i < ch->n; i++) {
         const int8_t *r = ch->rec[i];
         if (isLamp(r)) {
             ch->light |= CHUNK_LAMPS;
-        } else if (!((uint8_t)r[4] & FACE_RUN_REC) && ((uint8_t)r[3] & (MAT_COUNT - 1)) == MAT_FURNACE) {
-            ch->light |= CHUNK_FURNACE;
+        } else if (!((uint8_t)r[4] & FACE_RUN_REC)) {
+            const uint8_t m = (uint8_t)r[3] & (MAT_COUNT - 1);
+            if (m == MAT_FURNACE) {
+                ch->light |= CHUNK_FURNACE;
+            } else if (m == MAT_TNT) {
+                ch->light |= CHUNK_TNT;
+            }
         }
     }
 }
@@ -60,7 +65,7 @@ static void shadeChunk(chunk_t *ch, uint8_t lit) {
     static int8_t top[CHUNK_SIZE * CHUNK_SIZE];     // per column, the least record Y (the highest)
     // nothing above anything, and no light bits to clear
     if (!lit && !(ch->light & (CHUNK_LIT | CHUNK_SHADED)) && (!ch->n || (ch->ymin == ch->ymax && ch->ymin >= 0))) {
-        ch->light &= CHUNK_LAMPS | CHUNK_FURNACE;
+        ch->light &= CHUNK_LAMPS | CHUNK_FURNACE | CHUNK_TNT;
         return;
     }
     memset(top, 127, sizeof top);
@@ -112,7 +117,7 @@ static void shadeChunk(chunk_t *ch, uint8_t lit) {
             }
         }
     }
-    ch->light &= CHUNK_LAMPS | CHUNK_FURNACE;
+    ch->light &= CHUNK_LAMPS | CHUNK_FURNACE | CHUNK_TNT;
     if (shaded) {
         ch->light |= CHUNK_SHADED;
     }
@@ -388,7 +393,7 @@ static void lightChunk(uint8_t w) {
         shadeChunk(ch, lit);    // no runs lost: only top faces are shaded
         return;
     }
-    ch->light &= CHUNK_LAMPS | CHUNK_FURNACE;
+    ch->light &= CHUNK_LAMPS | CHUNK_FURNACE | CHUNK_TNT;
     if (lit) {
         ch->light |= CHUNK_LIT;
         // shortcut: no runs until reloaded (a run has no light); split runs by light if too slow

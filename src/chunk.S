@@ -10,7 +10,7 @@
 ; copyVoxels turns n file records {x + 8 z, y, material, faces} (world.h) into records {x, Y = y + 1,
 ; z, material, faces}, and stores the least and greatest Y in yrange[0] and [1] (127 and -128 for
 ; n = 0). Returns CHUNK_LAMPS (bit 0) if a voxel (not a run) is a lamp (MAT_LAMP) and CHUNK_FURNACE
-; (bit 3) if one is a furnace (MAT_FURNACE): light.c then needs no scan.
+; (bit 3) if one is a furnace (MAT_FURNACE), CHUNK_TNT (bit 4) for TNT (MAT_TNT): light.c then needs no scan.
 ;
 ; The occupancy grid (chunks.c, OCC) holds one byte per cell of a chunk and a border of one around
 ; it, 0 or 1: OCC_ROW bytes per row of x, OCC_LAYER per layer of z rows. occ_layer[L] is the
@@ -124,6 +124,8 @@ _copyVoxels:
 	jr	z, .Lcopy_lamp
 	cp	a, MAT_FURNACE
 	jr	z, .Lcopy_furnace
+	or	a, a			; MAT_TNT
+	jr	z, .Lcopy_tnt
 .Lcopy_faces:
 	ld	a, (iy + 3)		; exposed faces
 	ld	(de), a
@@ -151,6 +153,11 @@ _copyVoxels:
 	bit	7, (iy + 3)
 	jr	nz, .Lcopy_faces
 	set	3, l			; CHUNK_FURNACE
+	jr	.Lcopy_faces
+.Lcopy_tnt:				; TNT, unless a run of one cell
+	bit	7, (iy + 3)
+	jr	nz, .Lcopy_faces
+	set	4, l			; CHUNK_TNT
 	jr	.Lcopy_faces
 
 

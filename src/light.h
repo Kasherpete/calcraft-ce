@@ -19,6 +19,7 @@
 #define CHUNK_LIT        2      // has lit voxels
 #define CHUNK_SHADED     4      // has shadows
 #define CHUNK_FURNACE    8      // has furnace voxels (scene.c draws their fronts)
+#define CHUNK_TNT        16     // has TNT voxels (scene.c draws their band and fuse); sticky: a lit one is snow while it flashes
 
 #define SHADE_FULL       1      // by day, the light levels that mean "shadowed": a full step darker,
 #define SHADE_HALF       2      // half a step (near a lamp)

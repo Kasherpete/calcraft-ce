@@ -177,7 +177,7 @@ class World:
             lines = {}              # (fixed coordinate, y, material) -> positions along the run axis
             for (x, y, z), mat in cells.items():
                 # y = 0: never a rectangle (project.S). A lamp is a torch, not faces
-                if y != 0 and mat not in (LAMP, FURNACE) and self.faces(x, y, z) & bit:
+                if y != 0 and mat not in (LAMP, FURNACE, TNT) and self.faces(x, y, z) & bit:
                     key, pos = ((x, y, mat), z) if orient == 1 else ((z, y, mat), x)
                     lines.setdefault(key, []).append(pos)
             for (fixed, y, mat), ps in lines.items():
