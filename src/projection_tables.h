@@ -30,8 +30,15 @@ int24_t sinOf(uint8_t a);
 // entries is a byte offset into expTable. [0] makes a = 0 project to 0
 extern const int24_t logTable[LOG_TABLE_LEN];
 // round(TABLE_FOCAL_LENGTH * 2^(d / 128)), d = index + EXP_TABLE_MIN. Covers every d that
-// survives the culling in project.S (proved by the asserts in gen_tables.py): no range check needed
+// survives the culling in project.S (proved by the asserts in gen_tables.py): no range check needed.
+// Built by expInit (cameraInit) in bss, which costs no user RAM; the reference bench build, whose
+// bss is full, keeps it in rodata
+#ifdef FILL_REFERENCE
 extern const int24_t expTable[EXP_TABLE_LEN];
+#else
+extern int24_t expTable[EXP_TABLE_LEN];
+#endif
+void expInit(void);
 // round(2^24 / dx) for dx = 2 .. 2 SCREEN_COORD_MAX: edge slopes without a division (fill.S)
 extern const uint24_t recipTable[RECIP_TABLE_LEN];
 #endif

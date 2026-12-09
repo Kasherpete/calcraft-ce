@@ -204,6 +204,19 @@ static void outline(uint24_t x, uint24_t y, uint24_t w, uint24_t h, uint8_t c) {
     rect(x + w - 1, y + 1, 1, h - 2, c);
 }
 
+// a sprite letter's palette colour: K black, R brick red, W white, T tan, D brown, G, S greys, else
+// (L) entry 11
+static uint8_t spriteColour(char ch) {
+    static const char letters[] = "KRWTDGS";
+    static const uint8_t colours[] = {0, 8, 7, 9, 4, 6, 5};
+    for (uint8_t i = 0; i < sizeof colours; i++) {
+        if (letters[i] == ch) {
+            return colours[i];
+        }
+    }
+    return 11;
+}
+
 // the opaque pixels of the 10 icons of a value in half icons (0 .. 20), from row spr of the sprite
 // into px, a byte a pixel. Icons are 9 wide every 8: a later one covers the last column before it
 static void meterRow(uint8_t *px, const char *spr, uint8_t value) {
@@ -213,7 +226,7 @@ static void meterRow(uint8_t *px, const char *spr, uint8_t value) {
         for (uint8_t x = 0; x < 9; x++) {
             const char ch = spr[x];
             if (ch != '.') {
-                px[x] = ch == 'K' ? 0 : x >= lit ? 5 : ch == 'R' ? 8 : ch == 'W' ? 7 : ch == 'T' ? 9 : 4;
+                px[x] = ch == 'K' ? 0 : x >= lit ? 5 : spriteColour(ch);
             }
         }
     }
@@ -343,8 +356,8 @@ static void slot(uint24_t x, uint24_t y, uint8_t item) {
         for (uint8_t i = 0; i < 9; i++) {
             const char ch = spr[j][i];
             if (ch != '.') {
-                p[i] = p[i + 160] = ch == 'K' ? 0x00 : ch == 'R' ? 0x88 : ch == 'W' ? 0x77 :
-                    ch == 'T' ? 0x99 : ch == 'D' ? 0x44 : ch == 'G' ? 0x66 : ch == 'S' ? 0x55 : 0xbb;
+                const uint8_t c = spriteColour(ch);
+                p[i] = p[i + 160] = (uint8_t)(c << 4 | c);
             }
         }
     }

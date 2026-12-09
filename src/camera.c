@@ -53,6 +53,7 @@ static const uint8_t axis_corners[4][4] = {
 // consecutive pages. n >= 2 GRID_RANGE: a box projectRecords culls, so no faces (ifs: see the
 // compiler bug in CLAUDE.md)
 void cameraInit(void) {
+    expInit();      // before anything projects
     // shortcut: project.S steps from face_x to face_y and face_z with inc h, so the three pages must
     // not cross a 64 KB boundary (they are 256-aligned, not 1024: up to 1 KB less bss padding). The
     // link fixes it, so any run of a build shows it: stop here rather than draw wrong faces

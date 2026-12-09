@@ -83,24 +83,10 @@ void waitForBufferScan(void);
 // shows the frame just drawn and makes the other one the draw buffer
 void swapBuffer(void);
 
-// Frame pacing: every frame stays on screen for the same number of LCD refreshes (pace), and moves
-// the player and camera by exactly the time between its appearance and the last frame's. Before,
-// frames stayed 3 or 4 refreshes in turn while dt came from clock() at the start of the frame (a
-// frame before it appeared): each step was up to 20 ms off its display time, which shows most
-// while turning. The pace goes up after two late frames within 4, and down after PACE_DROP
-// (display.c) frames in a row that had a refresh to spare. Measured in displayInit. pace_on = 0
-// (settings: Steady FPS) is the old way: each frame shown as soon as it is drawn, dt from the timer
-// at its start.
-extern uint8_t pace_on;
-extern uint8_t pace;
-
-// at the start of a frame: the time it moves by (clock ticks, at most max_dt: a stall is dropped)
+// at the start of a frame: the time it moves by (clock ticks, at most max_dt: a stall is dropped).
+// Frame pacing (each frame held the same number of refreshes) was tried and removed: it made
+// turning worse
 uint24_t paceDt(uint24_t max_dt);
-
-// instead of swapBuffer: shows the frame just drawn at refresh pace after the last one (waits
-// until just after the one before it), or at the next refresh if it is late. Without pacing,
-// swapBuffer
-void presentFrame(void);
 
 void setDrawBuffer(uint24_t buffer);
 void setScreenBuffer(uint24_t buffer);

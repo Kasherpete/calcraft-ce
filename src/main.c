@@ -278,9 +278,7 @@ static int play(void) {
             deinterlaceFrame(hud_shown || noted ? HUD_ROWS : 0);
             hotbarOverlay();
         }
-        uint24_t present_start = CYCLES();
-        presentFrame();
-        wait_cycles += CYCLES() - present_start;    // its wait for the pace is idle too
+        swapBuffer();
         if (loading) {
             displayLoadingEnd();     // the first frame replaces the loading screen
             loading = 0;

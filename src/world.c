@@ -780,6 +780,44 @@ static void mergeBegin(void) {
     chunkMergeBegin();
 }
 
+enum { WRITE_RAM, WRITE_PENDING, WRITE_ARCHIVE };
+
+// the merged file (MERGE_OUT, size bytes) to MERGE_TMP, which then replaces the world's AppVar: left
+// in RAM, archived by worldArchivePending (WRITE_PENDING), or archived now if that needs no garbage
+// collection (WRITE_ARCHIVE). Returns NULL, or why not (nothing changed). The world is detached:
+// the caller opens it again
+static const char *mergeWrite(uint24_t size, uint8_t how) {
+    detach();       // creating a variable may move the world's
+    const char *err = "autosave failed: write error";
+    const uint8_t t = ti_Open(MERGE_TMP, "w");
+    if (t) {
+        if (ti_Write(MERGE_OUT, size, 1, t) == 1) {
+            err = how != WRITE_ARCHIVE || ti_ArchiveHasRoomVar(t) ? NULL : "autosave failed: low storage";
+        }
+        ti_Close(t);
+    }
+    if (err) {
+        ti_Delete(MERGE_TMP);
+        return err;
+    }
+    ti_Delete(open_appvar);
+    if (ti_Rename(MERGE_TMP, open_appvar) != 0) {
+        strcpy(open_appvar, MERGE_TMP);     // kept under the temporary name: still a world
+    }
+    if (how == WRITE_ARCHIVE) {
+        const uint8_t a = ti_Open(open_appvar, "r");
+        if (a) {
+            ti_SetArchiveStatus(true, a);
+            ti_Close(a);
+        }
+    } else if (how == WRITE_PENDING) {
+        addPending(open_appvar);            // archived again by worldArchivePending
+    }
+    world_size = world_base = size;
+    edit_count = 0;
+    return NULL;
+}
+
 uint8_t worldMerge(void) {
     if (!handle || strcmp(open_appvar, MERGE_TMP) == 0) {
         return 0;
@@ -796,27 +834,7 @@ uint8_t worldMerge(void) {
         return 0;
     }
 
-    const uint8_t archived = ti_IsArchived(handle);
-    detach();       // creating a variable may move the world's
-    const uint8_t t = ti_Open(MERGE_TMP, "w");
-    uint8_t ok = 0;
-    if (t) {
-        ok = ti_Write(MERGE_OUT, size, 1, t) == 1;
-        ti_Close(t);
-    }
-    if (ok) {
-        ti_Delete(open_appvar);
-        if (ti_Rename(MERGE_TMP, open_appvar) != 0) {
-            strcpy(open_appvar, MERGE_TMP);     // kept under the temporary name: still a world
-        }
-        if (archived) {
-            addPending(open_appvar);            // archived again by worldArchivePending
-        }
-        world_size = world_base = size;
-        edit_count = 0;
-    } else {
-        ti_Delete(MERGE_TMP);
-    }
+    const uint8_t ok = mergeWrite(size, ti_IsArchived(handle) ? WRITE_PENDING : WRITE_RAM) == NULL;
     handle = ti_Open(open_appvar, "r");
     world = handle ? ti_GetDataPtr(handle) : NULL;
     return ok;
@@ -847,31 +865,7 @@ const char *worldAutosave(void) {
     }
     h->crc = crc;
 
-    detach();       // creating a variable may move the world's
-    const char *err = "autosave failed: write error";
-    const uint8_t t = ti_Open(MERGE_TMP, "w");
-    if (t) {
-        if (ti_Write(MERGE_OUT, size, 1, t) == 1) {
-            err = ti_ArchiveHasRoomVar(t) ? NULL : "autosave failed: low storage";
-        }
-        ti_Close(t);
-    }
-    const uint8_t ok = err == NULL;
-    if (ok) {
-        ti_Delete(open_appvar);
-        if (ti_Rename(MERGE_TMP, open_appvar) != 0) {
-            strcpy(open_appvar, MERGE_TMP);     // kept under the temporary name: still a world
-        }
-        const uint8_t a = ti_Open(open_appvar, "r");
-        if (a) {
-            ti_SetArchiveStatus(true, a);
-            ti_Close(a);
-        }
-        world_size = world_base = size;
-        edit_count = 0;
-    } else {
-        ti_Delete(MERGE_TMP);
-    }
+    const char *err = mergeWrite(size, WRITE_ARCHIVE);
     reattach();
     return err;
 }

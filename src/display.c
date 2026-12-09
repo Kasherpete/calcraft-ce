@@ -30,22 +30,11 @@ _Static_assert(TABLE_VIEW_HALF_WIDTH * 2 == VIEWPORT_LENGTH, "gen_tables.py cull
 static uint8_t drawing_buffer_2 = 0;   // the frame being drawn: 0 = BUFFER_1, 1 = BUFFER_2
 
 
-// ---- frame pacing (display.h). Times are timer 1 (clock(): the 32768 Hz crystal, counting up) in
-// 1/8 ticks, 24 bits: wraps every 64 s, and every difference used is far shorter. A refresh is
-// about 4369 (60 Hz). LNBU is set at every refresh, base changed or not (measured in CEmu)
+// ---- dt (display.h). Times are timer 1 (clock(): the 32768 Hz crystal, counting up) in 1/8
+// ticks, 24 bits: wraps every 64 s, and every difference used is far shorter
 #define TIMER1_COUNT  (*(volatile uint24_t *)0xF20000)
-#define PACE_GUARD    (33 * 8)  // ~1 ms: a refresh this near might have passed already
-#define PACE_DROP     32        // frames in a row with a refresh to spare before the pace drops
-#define PACE_MAX      8
 
-uint8_t pace_on = 0;     // always off: the Steady FPS setting was removed
-uint8_t pace = 3;
-static uint24_t refresh8;       // one LCD refresh
-static uint24_t shown8;         // the refresh the last frame handed to the LCD appears (appeared) at
 static uint24_t content8;       // the time the last frame's motion reached (paceDt)
-static uint8_t pace_spare;      // frames in a row that would have made pace - 1 with time to spare
-static uint8_t pace_missed;     // the last frames, a bit each (1 = late), newest in bit 0
-static uint8_t pace_stale;      // pacing was off: shown8 is out of date
 
 // the low 24 bits of timer 1 in 1/8 ticks. Read twice: a carry between reading its bytes would be
 // 256 ticks off
@@ -58,29 +47,9 @@ static uint24_t now8(void) {
     return a << 3;
 }
 
-// the next refresh: returns its time, when the LCD loads the base
-static uint24_t nextRefresh(void) {
-    lcd_IntAcknowledge = LCD_INT_LNBU;
-    while (!(lcd_IntStatus & LCD_INT_LNBU)) {
-    }
-    return now8();
-}
-
-// measures the refresh over 16 of them (~0.27 s, under the loading screen; 1/16 tick each)
-static void paceInit(void) {
-    const uint24_t t0 = nextRefresh();
-    uint24_t t = t0;
-    for (uint8_t i = 0; i < 16; i++) {
-        t = nextRefresh();
-    }
-    refresh8 = (t - t0) >> 4;
-    shown8 = content8 = t;
-}
-
 
 uint24_t paceDt(uint24_t max_dt) {
-    // when this frame appears if on time; without pacing, now (as clock() at the frame start did)
-    const uint24_t target = pace_on ? shown8 + pace * refresh8 : now8();
+    const uint24_t target = now8();
     const uint24_t d = target - content8;
     const uint24_t dt = d >> 3;
     if ((int24_t)d <= 0 || dt > max_dt) {
@@ -92,91 +61,12 @@ uint24_t paceDt(uint24_t max_dt) {
 }
 
 
-// hands the frame over now, the refreshes since the last one unknown (after a stall, or pacing
-// off). waitForBufferScan finds the refresh it appears at
-static void paceRestart(uint24_t t) {
-    swapBuffer();
-    shown8 = t + refresh8;
-    pace_spare = pace_missed = pace_stale = 0;
-}
-
-
-void presentFrame(void) {
-    if (!pace_on) {
-        swapBuffer();
-        pace_stale = 1;
-        return;
-    }
-    // the refreshes since the last frame appeared (shown8)
-    uint24_t t = now8();
-    if (pace_stale) {
-        paceRestart(t);
-        return;
-    }
-    uint24_t next = shown8 + refresh8;      // the refresh this frame would appear at if handed now
-    uint8_t passed = 0;
-    int24_t until;
-    for (;;) {
-        until = (int24_t)(next - t);
-        if (until >= PACE_GUARD) {
-            break;
-        }
-        if (until > -PACE_GUARD) {
-            // too near to tell whether the LCD took the old base already: wait until it surely did
-            while ((int24_t)(now8() - next) < PACE_GUARD) {
-            }
-            t = now8();
-        }
-        next += refresh8;
-        if (++passed > 2 * PACE_MAX) {
-            paceRestart(t);     // a stall (loading, renaming a world)
-            return;
-        }
-    }
-
-    // the pace: up after a second late frame within 4, down after PACE_DROP frames in a row that
-    // would have made one refresh fewer, with a quarter refresh to spare
-    const uint8_t need = passed + 1;
-    const uint8_t late = need > pace;
-    pace_missed = (uint8_t)((pace_missed << 1) | late);
-    if (late && (pace_missed & 0x0e) && pace < PACE_MAX) {
-        pace++;
-        pace_missed = 0;
-    }
-    if (need + 1 < pace || (need + 1 == pace && until >= (int24_t)(refresh8 >> 2))) {
-        if (++pace_spare >= PACE_DROP && pace > 1) {
-            pace--;
-            pace_spare = 0;
-        }
-    } else {
-        pace_spare = 0;
-    }
-
-    if (need >= pace) {
-        // on time (or late): appears at the next refresh
-        swapBuffer();
-        shown8 = next;
-        return;
-    }
-    // early: hand it over just after refresh pace - 1, seen on the LNBU flag (exact)
-    for (uint8_t i = need + 1; i < pace; i++) {
-        next += refresh8;
-    }
-    while ((int24_t)(next - now8()) >= PACE_GUARD) {
-    }
-    const uint24_t r = nextRefresh();
-    swapBuffer();
-    shown8 = r + refresh8;
-}
-
-
 void waitForBufferScan(void) {
     if (lcd_IntStatus & LCD_INT_LNBU) {
         return;
     }
     while (!(lcd_IntStatus & LCD_INT_LNBU)) {
     }
-    shown8 = now8();    // seen as it happened: the refresh the last frame appeared at
 }
 
 
@@ -325,7 +215,7 @@ void displayLoadingEnd(void) {
     waitForBufferScan();
     memcpy(gfx_palette, palette, sizeof palette);
     loading = 0;
-    content8 = shown8;  // the loading time is not caught up
+    content8 = now8();  // the loading time is not caught up
 }
 
 
@@ -342,7 +232,7 @@ void displayInit(void) {
     fillSideBars();
     deInterlaceFullBuffer(BUFFER_2);
     drawing_buffer_2 = 1;
-    paceInit();
+    content8 = now8();
 }
 
 

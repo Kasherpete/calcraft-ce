@@ -66,8 +66,11 @@
 static const char *const splashes[SPLASHES] = {
     "try basic!", "Open source!", "Made in C!", "Kasher.dev!", "now in 3d!", "no ads!", "Stay safe!", "Creeper?", "Hello World!"
 };
-gfx_UninitedSprite(splash, SPLASH_W, SPLASH_H);
-static uint8_t splash_ready = 0;
+// the sprite is rebuilt each time it is drawn, in the span list's frame DBL_BUF1: the title draws
+// after drawSpans, when no spans are listed (1.3 KB of bss otherwise, which expTable needs)
+#define splash ((gfx_sprite_t *)DBL_BUF1)
+_Static_assert(2 + SPLASH_W * SPLASH_H <= DBL_BUF2 - DBL_BUF1, "the splash must fit DBL_BUF1");
+static uint8_t splash_pick = SPLASHES;     // SPLASHES: none picked yet
 
 // 2^24 yaw units per turn and 32768 ticks per second: dt << 3 is one turn in 64 s
 #define TURN_SHIFT  3
@@ -150,13 +153,16 @@ static uint8_t hideStep(uint8_t s) {
 #define SETTINGS_OLD    4       // an older file: without the bytes after these
 static uint8_t settings_saved[SETTINGS_BYTES];  // as in the AppVar: unchanged settings are not rewritten
 
+// the settings in AppVar order (SET_*)
+static uint8_t *const setting_var[SETTINGS_BYTES] = {
+    &render_dist, &fog_on, &hud_shown, &autosave_on, &crosshair_hide, &shadows_on,
+};
+_Static_assert(SET_SHADOWS == SETTINGS_BYTES - 1 && SET_HELP >= SETTINGS_BYTES, "SET_* index setting_var");
+
 static void settingsGet(uint8_t *b) {
-    b[0] = render_dist;
-    b[1] = fog_on;
-    b[2] = hud_shown;
-    b[3] = autosave_on;
-    b[4] = crosshair_hide;
-    b[5] = shadows_on;
+    for (uint8_t i = 0; i < SETTINGS_BYTES; i++) {
+        b[i] = *setting_var[i];
+    }
 }
 
 // render_dist and fog_dist from the settings: fog over the last third, so 16 at 24 (FOG_DIST)
@@ -175,14 +181,6 @@ static void changeSetting(uint8_t item, int8_t dir, uint8_t wrap) {
             d = RENDER_MIN;
         }
         render_dist = d;
-    } else if (item == SET_FOG) {
-        fog_on = !fog_on;
-    } else if (item == SET_HUD) {
-        hud_shown = !hud_shown;
-    } else if (item == SET_AUTOSAVE) {
-        autosave_on = !autosave_on;
-    } else if (item == SET_SHADOWS) {
-        shadows_on = !shadows_on;
     } else if (item == SET_CROSSHAIR) {
         int24_t i = hideStep(crosshair_hide) + dir;
         if (i >= HIDE_STEPS) {
@@ -192,6 +190,8 @@ static void changeSetting(uint8_t item, int8_t dir, uint8_t wrap) {
             i = 0;
         }
         crosshair_hide = hide_steps[i];
+    } else if (item < SETTINGS_BYTES) {
+        *setting_var[item] ^= 1;        // fog, HUD, autosave, shadows: on/off
     }
     applySettings();
 }
@@ -208,16 +208,18 @@ void titleLoadSettings(void) {
     ti_Close(h);
     // a file from elsewhere: every value checked
     if (!ok || b[0] < RENDER_MIN || b[0] > GRID_RANGE || (b[0] - RENDER_MIN) % RENDER_STEP ||
-        b[1] > 1 || b[2] > 1 || b[3] > 1 || hideStep(b[4]) == HIDE_STEPS || b[5] > 1) {
+        hideStep(b[SET_CROSSHAIR]) == HIDE_STEPS) {
         return;
     }
+    for (uint8_t i = SET_FOG; i < SETTINGS_BYTES; i++) {
+        if (i != SET_CROSSHAIR && b[i] > 1) {
+            return;
+        }
+    }
     memcpy(settings_saved, b, SETTINGS_BYTES);
-    render_dist = b[0];
-    fog_on = b[1];
-    hud_shown = b[2];
-    autosave_on = b[3];
-    crosshair_hide = b[4];
-    shadows_on = b[5];
+    for (uint8_t i = 0; i < SETTINGS_BYTES; i++) {
+        *setting_var[i] = b[i];
+    }
     applySettings();
 }
 
@@ -690,10 +692,13 @@ static void splashPixel(uint8_t w, uint8_t u, uint8_t v, uint8_t colour) {
     splash->data[y * w + u] = colour;
 }
 
-// once: a random splash, sheared, with its shadow on its band, into the sprite (transparent
+// a random splash (picked once), sheared, with its shadow on its band, into the sprite (transparent
 // NO_TEXT_BG around the band)
 static void splashRender(void) {
-    const char *s = splashes[rtc_Time() % SPLASHES];
+    if (splash_pick == SPLASHES) {
+        splash_pick = (uint8_t)(rtc_Time() % SPLASHES);
+    }
+    const char *s = splashes[splash_pick];
     uint8_t n = 0;
     while (s[n] && n < SPLASH_MAX_CHARS) {
         n++;
@@ -730,7 +735,6 @@ static void splashRender(void) {
             }
         }
     }
-    splash_ready = 1;
 }
 
 // ---- the menus ----
@@ -802,20 +806,11 @@ static void pico8Centred(const char *s, uint8_t y, uint8_t colour) {
     pico8Boxed(s, GFX_WIDTH_HALF - pico8Width(s) / 2, y, colour);
 }
 
+static char *putPadded(char *p, uint24_t v, uint8_t digits);
+
 // v (< 10000) in decimal at p, NUL terminated; returns the end
 static char *putUInt(char *p, uint24_t v) {
-    if (v >= 1000) {
-        *p++ = (char)('0' + v / 1000);
-    }
-    if (v >= 100) {
-        *p++ = (char)('0' + v / 100 % 10);
-    }
-    if (v >= 10) {
-        *p++ = (char)('0' + v / 10 % 10);
-    }
-    *p++ = (char)('0' + v % 10);
-    *p = '\0';
-    return p;
+    return putPadded(p, v, (uint8_t)(1 + (v >= 10) + (v >= 100) + (v >= 1000)));
 }
 
 // v in exactly digits decimal digits (leading zeros), NUL terminated; returns the end
@@ -1087,9 +1082,7 @@ static void drawNoWorld(void) {
 }
 
 static void drawMain(void) {
-    if (!splash_ready) {
-        splashRender();
-    }
+    splashRender();
     // graphx's default font for the title, PICO-8 for the edition box and corners, the legacy
     // font for the buttons
     const int tx = centredX(&default_font, "CALCRAFT", 2);

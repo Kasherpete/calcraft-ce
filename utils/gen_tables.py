@@ -110,6 +110,19 @@ def main():
     exp_table = [rnd(FOCAL_LENGTH * 2 ** (d / LOG_STEPS)) for d in range(exp_min, exp_max + 1)]
     assert rnd(FOCAL_LENGTH * 2 ** ((log_table[0] - log_table[NEAR_PLANE]) / LOG_STEPS)) == 0, \
         "LOG_ZERO must be low enough that a = 0 projects to 0"
+    # expTable is built at startup (expInit) in bss, which costs no user RAM: from the first entry
+    # that is not 0, d = LOG_STEPS q + r is round(exp_mant[r] / 2^(EXP_MANT_BITS - q))
+    EXP_MANT_BITS = 16
+    exp_mant = [rnd(FOCAL_LENGTH * 2 ** (r / LOG_STEPS) * 2 ** EXP_MANT_BITS) for r in range(LOG_STEPS)]
+    exp_first = next(i for i, v in enumerate(exp_table) if v)
+    exp_shift0 = EXP_MANT_BITS - 1 - (exp_first + exp_min) // LOG_STEPS
+    assert max(exp_mant) < 1 << 23 and LOG_STEPS == 128, "expInit: 24-bit mantissas, r wraps at 128"
+    assert all(v == 0 for v in exp_table[:exp_first])
+    for i in range(exp_first, len(exp_table)):
+        d = i + exp_min
+        sh = EXP_MANT_BITS - 1 - d // LOG_STEPS
+        assert sh >= 0 and ((exp_mant[d % LOG_STEPS] >> sh) + 1) >> 1 == exp_table[i], \
+            "expInit must give expTable exactly"
 
     # Every projected coordinate is within SCREEN_COORD_MAX of the screen centre (the largest
     # expTable entry), so a screen-space edge spans at most 2 SCREEN_COORD_MAX px in x and in y.
@@ -165,8 +178,15 @@ int24_t sinOf(uint8_t a);
 // entries is a byte offset into expTable. [0] makes a = 0 project to 0
 extern const int24_t logTable[LOG_TABLE_LEN];
 // round(TABLE_FOCAL_LENGTH * 2^(d / {LOG_STEPS})), d = index + EXP_TABLE_MIN. Covers every d that
-// survives the culling in project.S (proved by the asserts in gen_tables.py): no range check needed
+// survives the culling in project.S (proved by the asserts in gen_tables.py): no range check needed.
+// Built by expInit (cameraInit) in bss, which costs no user RAM; the reference bench build, whose
+// bss is full, keeps it in rodata
+#ifdef FILL_REFERENCE
 extern const int24_t expTable[EXP_TABLE_LEN];
+#else
+extern int24_t expTable[EXP_TABLE_LEN];
+#endif
+void expInit(void);
 // round(2^24 / dx) for dx = 2 .. 2 SCREEN_COORD_MAX: edge slopes without a division (fill.S)
 extern const uint24_t recipTable[RECIP_TABLE_LEN];
 #endif
@@ -184,9 +204,34 @@ const int24_t logTable[LOG_TABLE_LEN] = {{
 {rows(log_table3)}
 }};
 
+#ifdef FILL_REFERENCE
 const int24_t expTable[EXP_TABLE_LEN] = {{
 {rows(exp_table)}
 }};
+
+void expInit(void) {{
+}}
+#else
+int24_t expTable[EXP_TABLE_LEN];
+
+// round({FOCAL_LENGTH} * 2^(r / {LOG_STEPS}) * 2^{EXP_MANT_BITS})
+static const uint24_t expMant[{LOG_STEPS}] = {{
+{rows(exp_mant)}
+}};
+
+// from entry {exp_first} (those before are 0, as bss starts), d = {LOG_STEPS} q + r:
+// round(expMant[r] / 2^({EXP_MANT_BITS} - q)), checked against the table by gen_tables.py
+void expInit(void) {{
+    uint8_t r = {(exp_first + exp_min) % LOG_STEPS}, sh = {exp_shift0};
+    for (int24_t *e = &expTable[{exp_first}]; e != &expTable[EXP_TABLE_LEN]; e++) {{
+        *e = (int24_t)(((expMant[r] >> sh) + 1) >> 1);
+        if (++r == {LOG_STEPS}) {{
+            r = 0;
+            sh--;
+        }}
+    }}
+}}
+#endif
 
 // the sine table entry of angle a, from the quarter wave: sin(a) = sin(128 - a) = -sin(a + 128).
 // Not inlined: per frame only, and each inlined copy was bigger than the call

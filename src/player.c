@@ -60,6 +60,7 @@ _Static_assert(TURN_ACCEL == 6L << 15, "turn step = 6 dt");
 _Static_assert((int32_t)WALK_SPEED * MAX_DT / 128 * 181 < 1L << 23 && SUB == 128, "walking maths fits 24 bits");
 _Static_assert((int32_t)MAX_DT * TURN_MAX < 0x7fffffff / 2, "per-frame turn step overflows");
 _Static_assert(STEP_MAX < ONE, "a collision step enters at most one new cell per axis");
+_Static_assert((2L * MAX_FALL * MAX_DT) >> 8 < 1L << 23 && (2L * JUMP_SPEED * MAX_DT) >> 8 < 1L << 23, "a fall step fits 24 bits");
 _Static_assert(BODY_RADIUS < ONE / 2 && STAND_HEIGHT + HEAD_ROOM < 2 * ONE, "collideBody: at most 2 x 3 x 2 cells");
 
 // what updateMotion is asked to do (playerUpdate reads the keys)
@@ -143,9 +144,9 @@ static uint8_t blocked(void) {
 
 // Moves the player by d along x or z (*p is player_x or player_z). On hitting something it stops
 // against the face of the cell it ran into, and returns 1
-static uint8_t moveAxis(int32_t *p, int32_t d) {
+static uint8_t moveAxis(int32_t *p, int24_t d) {
     while (d != 0) {
-        const int32_t step = d > STEP_MAX ? STEP_MAX : d < -STEP_MAX ? -STEP_MAX : d;
+        const int24_t step = d > STEP_MAX ? STEP_MAX : d < -STEP_MAX ? -STEP_MAX : d;
         const int32_t old = *p;
         d -= step;
         *p += step;
@@ -166,10 +167,10 @@ static uint8_t moveAxis(int32_t *p, int32_t d) {
 
 // Moves the feet down by d (up for d < 0). Landing on something sets on_ground; hitting the
 // ground or a ceiling stops the fall or the jump
-static void moveVertical(int32_t d) {
+static void moveVertical(int24_t d) {
     on_ground = 0;
     while (d != 0) {
-        const int32_t step = d > STEP_MAX ? STEP_MAX : d < -STEP_MAX ? -STEP_MAX : d;
+        const int24_t step = d > STEP_MAX ? STEP_MAX : d < -STEP_MAX ? -STEP_MAX : d;
         const int32_t old = feet_y;
         d -= step;
         feet_y += step;
@@ -286,7 +287,7 @@ static void updateMotion(uint8_t keys, uint24_t dt) {
         if (fall_vel > MAX_FALL) {
             fall_vel = MAX_FALL;
         }
-        int32_t fall = ((int32_t)(v0 + fall_vel) * dt) >> 8;
+        int24_t fall = (int24_t)(((int32_t)(v0 + fall_vel) * dt) >> 8);   // |fall| < 2^23
         if (fall == 0) {
             fall = 1;           // still probe the ground: on_ground depends on it
         }
