@@ -555,7 +555,7 @@ static void knockBack(uint8_t i) {
 
 #define SPAWN_TICKS  (4 * CLOCKS_PER_SEC)   // playing time between attempts
 #define CHICKEN_ONE_IN  3       // attempts that go on to place one, by kind
-#define MONSTER_IN  2           // monsters: 2 in 7 (was 1 in 5: +43%)
+#define MONSTER_IN  3           // monsters: 3 in 7 (was 2 in 7: +50%)
 #define MONSTER_OF  7
 #define SPAWN_CAP    4          // of chickens, and of monsters: together MOB_MAX
 #define SPAWN_MIN    6          // cells from the player (x or z), at least

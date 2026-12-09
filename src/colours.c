@@ -16,7 +16,7 @@
 // texture; coal and obsidian swap theirs between top and z side, which keeps the edge visible
 const uint8_t blocks[MAT_COUNT][4] = {
     {0x75, 0x88, 0x82, 0x88},   //  0 TNT (MAT_TNT): red, the z side red and brown, a grey top (scene.c tntDraw adds a white band and a fuse square)
-    {0x10, 0x00, 0x01, 0x00},   //  1 obsidian
+    {0x10, 0x00, 0x05, 0x00},   //  1 obsidian (z side 0x05 is also the furnace vent)
     {0x44, 0x22, 0x42, 0x22},   //  2 dirt
     {0xbb, 0x22, 0x42, 0x22},   //  3 grass: dirt sides
     {0x94, 0x22, 0x42, 0x22},   //  4 oak log

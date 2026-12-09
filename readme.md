@@ -172,9 +172,13 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Make explosions bigger
 - [x] Raw chicken does 1/2 hunger
 - [x] Player can die from hunger
+- [ ] Redo achievements
+- [ ] Reverse hunger bar orientation
 
 
 ## Changelog
+
+**v1.8.0** - Added particles for breaking blocks, killing mobs, and explosions, added block breaking animation, updated textures, added furnace, TNT, glass, cooked chicken, and charcoal, added hunger bar, added achievements
 
 **v1.7.0** - Added creeper, zombie, and chicken. They all move and attack the player, and drop an item when killed. Inventory and hotbar drawing is much more optimized, adjusted turn sensitivity for pitch and yaw, made day/night cycle shorter.
 
