@@ -154,7 +154,7 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Optimize or rewrite hotbar
 - [x] Add mobs (chicken, creeper, zombie)
 - [ ] add weather
-- [ ] Add animations for breaking blocks
+- [x] Add animations for breaking blocks
 - [ ] Look into zx0 compression for worlds
 - [x] Make turning accelerate faster
 - [x] Make day/night cycles shorter. No one (including me) has the attention span to deal with 10 minute cycles.

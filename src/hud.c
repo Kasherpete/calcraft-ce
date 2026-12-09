@@ -175,6 +175,18 @@ static const char gunpowder[8][10] = {
     "KKKKKKKKK",
 };
 
+// the lamp block's icon (it is drawn as a torch): A amber
+static const char torch[8][10] = {
+    "...KAK...",
+    "..KAWAK..",
+    "..KAWAK..",
+    "...KDK...",
+    "...KDK...",
+    "...KDK...",
+    "...KDK...",
+    "...KKK...",
+};
+
 static uint8_t *hb_frame;
 
 // a w x h box of colour c in LCD pixels (w < 256): the left pixel of a byte is its low nibble
@@ -207,8 +219,8 @@ static void outline(uint24_t x, uint24_t y, uint24_t w, uint24_t h, uint8_t c) {
 // a sprite letter's palette colour: K black, R brick red, W white, T tan, D brown, G, S greys, else
 // (L) entry 11
 static uint8_t spriteColour(char ch) {
-    static const char letters[] = "KRWTDGS";
-    static const uint8_t colours[] = {0, 8, 7, 9, 4, 6, 5};
+    static const char letters[] = "KRWTDGSA";
+    static const uint8_t colours[] = {0, 8, 7, 9, 4, 6, 5, 10};
     for (uint8_t i = 0; i < sizeof colours; i++) {
         if (letters[i] == ch) {
             return colours[i];
@@ -342,14 +354,15 @@ static void text(uint24_t x, uint24_t y, const char *s, uint8_t c) {
 // the outline of the slot at (x, y) and what it holds
 static void slot(uint24_t x, uint24_t y, uint8_t item) {
     outline(x, y, HB_SLOT + 2, HB_SLOT + 2, 5);
-    if (item < MAT_COUNT) {
+    if (item < MAT_COUNT && item != MAT_LAMP) {
         icon(x + 3, y + 3, item);
+        return;
     }
-    if (item < MAT_COUNT || item == INV_EMPTY) {
+    if (item == INV_EMPTY) {
         return;
     }
     const uint8_t k = item - MAT_COUNT;     // in mob order
-    const char (*spr)[10] = k == 0 ? flesh : k == 1 ? gunpowder : food;
+    const char (*spr)[10] = item == MAT_LAMP ? torch : k == 0 ? flesh : k == 1 ? gunpowder : food;
     // each sprite pixel 2 x 2: a byte (x + 1 is even) in two rows
     uint8_t *p = hb_frame + (y + 3) * 160 + ((x + 1) >> 1);
     for (uint8_t j = 0; j < 8; j++, p += 320) {
@@ -360,6 +373,9 @@ static void slot(uint24_t x, uint24_t y, uint8_t item) {
                 p[i] = p[i + 160] = (uint8_t)(c << 4 | c);
             }
         }
+    }
+    if (item == MAT_LAMP) {
+        return;
     }
     // the count at the lower right, half the HUD's width so the item stays visible
     const uint8_t n = inventory.count[k];
