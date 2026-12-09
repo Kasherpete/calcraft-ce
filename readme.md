@@ -162,9 +162,9 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [ ] PCurrently worlds are fixed-size and the user can't place blocks outside of that limit, remove that restriction and automatically add chunks to the world when the user places a block
 - [ ] Use furnace as light source (optional)
 - [ ] Find a method to save worlds larger than the currently available RAM
-- [ ] Add TNT, make creeper actually explode blocks
-- [ ] Add achievements
-- [ ] Unlock blocks through smelting - sand to glass, logs to charcoal
+- [x] Add TNT, make creeper actually explode blocks
+- [x] Add achievements (15, per world: a note when you get one, the list in the pause menu)
+- [x] Unlock blocks through smelting - sand to glass, logs to charcoal
 
 
 ## Changelog

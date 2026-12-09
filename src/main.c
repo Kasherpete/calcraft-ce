@@ -35,7 +35,6 @@
 
 #define AUTOSAVE_TICKS  (5 * 60 * CLOCKS_PER_SEC)   // playing time between autosaves
 _Static_assert(AUTOSAVE_TICKS < 0x1000000 - CLOCKS_PER_SEC, "the autosave clock is 24 bits");
-#define NOTE_TICKS  (5 * CLOCKS_PER_SEC)            // how long a failed autosave's note shows
 #define MAX_DT  (CLOCKS_PER_SEC / 8)  // clamp the frame time so a stall does not teleport the player
 
 static uint8_t gc_wanted;       // the Running Slower notice chose Garbage Collect: main runs it after play
@@ -79,8 +78,6 @@ static int play(void) {
     uint8_t save = 0;           // Save & Quit: the date, the position and the edit log are saved at exit
     uint8_t clear_last = 0;     // [clear] was down last frame (a held one pauses once)
     uint24_t autosave_time = 0; // playing time since the last autosave (or the start)
-    const char *note = NULL;    // why the last autosave failed, shown for note_time
-    uint24_t note_time = 0;
 
     hudInit();
     displayStatus("starting...");
@@ -205,12 +202,12 @@ static int play(void) {
                 // only with edits: each save leaves the old file as garbage in the archive
                 if (autosave_time >= AUTOSAVE_TICKS && autosave_on && edit_count) {
                     playerSave();
-                    note = worldAutosave();
-                    note_time = NOTE_TICKS;
+                    hud_note = worldAutosave();
+                    hud_note_time = NOTE_TICKS;
                     windowInit();       // windowFollow below loads it all again
                     hotbarRedraw();     // the merge used BUFFER_2
                 }
-                note_time = note_time > dt ? note_time - dt : 0;
+                hud_note_time = hud_note_time > dt ? hud_note_time - dt : 0;
                 if (autosave_time >= AUTOSAVE_TICKS) {
                     autosave_time = 0;
                 }
@@ -271,12 +268,12 @@ static int play(void) {
         } else {
             drawSpans();
             crosshairDraw();
-            const uint8_t noted = note && note_time;
+            const uint8_t noted = hud_note && hud_note_time;
             if (hud_shown) {
                 hudDraw(fps, num_projected, frame_cycles);
             }
             if (noted) {
-                hudNote(note);
+                hudNote(hud_note);
             }
             deinterlaceFrame(hud_shown || noted ? HUD_ROWS : 0);
             hotbarOverlay();

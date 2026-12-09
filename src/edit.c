@@ -737,17 +737,19 @@ static void explode(int24_t x, int24_t y, int24_t z, uint8_t r2, uint8_t damage)
 #define FUSE_LIGHT      4       // cells (x + z) from the player a creeper lights at
 #define FUSE_OUT        6       // farther than this it goes out
 
-// at 0 the player starts again at the world's spawn (playerSpawn), with full health
-static void hurtPlayer(uint8_t damage) {
+// at 0 the player starts again at the world's spawn (playerSpawn), with full health: returns 0
+static uint8_t hurtPlayer(uint8_t damage) {
+    hurt_flash = HURT_FRAMES;
     if (hud_health > damage) {
         hud_health -= damage;
+        return 1;
     } else {
         hud_health = 0;
         playerSpawn();
         hud_health = HEALTH_MAX;
         hud_hunger = 20;
     }
-    hurt_flash = HURT_FRAMES;
+    return 0;
 }
 
 // shortcut: two mobs may step into one cell at once, and a block may be placed in the cell a mob is
@@ -895,6 +897,7 @@ static uint8_t breakBlock(uint8_t dig) {
         return 0;
     }
     particleCrumbs(h.cell[0], h.cell[1], h.cell[2], broken);
+    achieve(ACH_BREAK);
     for (uint8_t i = 0; i < 5; i++) {
         if (held & (1 << i)) {
             editSet(h.cell[0] + torch_at[i][0], h.cell[1] + torch_at[i][1], h.cell[2] + torch_at[i][2], EDIT_AIR);
@@ -970,7 +973,9 @@ static void explode(int24_t x, int24_t y, int24_t z, uint8_t r2, uint8_t damage)
     screen_flash = 2;
     const int24_t px = CELL_OF(player_x) - x, py = CELL_OF(player_y) - y, pz = CELL_OF(player_z) - z;
     if ((px < 0 ? -px : px) + (pz < 0 ? -pz : pz) <= 4 && py >= -3 && py <= 3) {
-        hurtPlayer(damage);
+        if (hurtPlayer(damage)) {
+            achieve(ACH_BLAST);
+        }
     }
 }
 
@@ -1011,6 +1016,7 @@ static uint8_t placeBlock(void) {
     }
     if (aimed == MAT_TNT) {
         tntLight(h.cell[0], h.cell[1], h.cell[2], TNT_FUSE);
+        achieve(ACH_FUSE);
         return 1;
     }
     if (material == ITEM_COOKED) {
@@ -1042,6 +1048,7 @@ static uint8_t placeBlock(void) {
     if (!editSet(b[0], b[1], b[2], material)) {
         return 0;
     }
+    achieve(material == MAT_LAMP ? ACH_TORCH : ACH_PLACE);
     return 1;
 }
 

@@ -84,6 +84,7 @@ static uint8_t splash_pick = SPLASHES;     // SPLASHES: none picked yet
 #define SCREEN_LOWMEM    5      // the chosen world cannot be saved: Continue plays it
 #define SCREEN_HELP      6      // how to play (from the settings); selected is the page
 #define SCREEN_FAST      7      // the fast code is not in flash: why, Continue (fast_back next)
+#define SCREEN_ACHIEVE   8      // the achievements (from the pause menu)
 
 static const char *const labels[BUTTONS] = {"Play", "Settings", "Quit"};
 static uint8_t screen = SCREEN_MAIN;
@@ -92,13 +93,14 @@ static uint8_t armed = 0;          // [2nd]/[enter] went down in the menu: its r
 static const char *noworld_reason = NULL;
 
 // the pause menu: SCREEN_MAIN shows these instead (Settings at the same place, 1)
-#define PAUSE_BUTTONS  4
+#define PAUSE_BUTTONS  5
 #define PAUSE_RESUME   0
 #define PAUSE_SETTINGS 1
-#define PAUSE_SAVE     2
-#define PAUSE_QUIT     3
+#define PAUSE_ACHIEVE  2
+#define PAUSE_SAVE     3
+#define PAUSE_QUIT     4
 static const char *const pause_labels[PAUSE_BUTTONS] = {
-    "Back to Game", "Settings", "Save & Quit", "Quit Without Saving"
+    "Back to Game", "Settings", "Achievements", "Save & Quit", "Quit Without Saving"
 };
 static uint8_t paused = 0;
 static uint8_t pause_can_save = 1;
@@ -590,6 +592,12 @@ uint8_t titleUpdate(uint24_t dt) {
     if (screen == SCREEN_WORLDS) {
         return worldsUpdate(pressed, released);
     }
+    if (screen == SCREEN_ACHIEVE) {
+        if ((pressed & KEY_BACK) || (released & KEY_CHOOSE)) {
+            openScreen(SCREEN_MAIN, PAUSE_ACHIEVE);
+        }
+        return TITLE_STAY;
+    }
     if (screen == SCREEN_HELP) {
         if ((pressed & KEY_LEFT) && selected > 0) {
             selected--;
@@ -622,6 +630,8 @@ uint8_t titleUpdate(uint24_t dt) {
         } else if (released & KEY_CHOOSE) {
             if (selected == PAUSE_SETTINGS) {
                 openScreen(SCREEN_SETTINGS, 0);
+            } else if (selected == PAUSE_ACHIEVE) {
+                openScreen(SCREEN_ACHIEVE, 0);
             } else {
                 choice = selected == PAUSE_RESUME ? TITLE_RESUME :
                          selected == PAUSE_SAVE ? TITLE_SAVE_QUIT : TITLE_QUIT;
@@ -994,8 +1004,8 @@ static void drawName(void) {
 #define PAUSE_HEAD_Y  20
 #define PAUSE_X       20
 #define PAUSE_W       120
-#define PAUSE_Y0      38
-#define PAUSE_DY      18
+#define PAUSE_Y0      34
+#define PAUSE_DY      15
 #define PAUSE_NOTE_Y  111       // under the buttons
 
 static void drawPause(void) {
@@ -1013,6 +1023,30 @@ static void drawPause(void) {
         p = putStr(p, " / ");
         putUInt(p, EDIT_MAX);
         pico8Centred(text, PAUSE_NOTE_Y, TEXT_COLOUR);
+    }
+}
+
+// one line each: its name (white once achieved, grey before), how
+#define ACH_X   6
+#define ACH_Y   15
+static void drawAchievements(void) {
+    char text[TEXT_MAX];
+    uint8_t got = 0;
+    for (uint8_t a = 0; a < ACH_COUNT; a++) {
+        got += achieved(a) != 0;
+    }
+    char *p = putStr(text, "Achievements ");
+    p = putUInt(p, got);
+    p = putStr(p, "/");
+    putUInt(p, ACH_COUNT);
+    drawHeading(text);
+    for (uint8_t a = 0; a < ACH_COUNT; a++) {
+        const uint8_t y = ACH_Y + a * LINE_DY;
+        p = putStr(text, ach_name[a]);
+        putStr(p, ": ");
+        const uint24_t x = ACH_X + pico8Width(text);
+        pico8Boxed(text, ACH_X, y, achieved(a) ? TEXT_COLOUR : HEADER_COLOUR);
+        pico8Boxed(ach_how[a], x, y, HEADER_COLOUR);
     }
 }
 
@@ -1127,6 +1161,8 @@ void titleDraw(void) {
         drawWorlds();
     } else if (screen == SCREEN_HELP) {
         drawHelp();
+    } else if (screen == SCREEN_ACHIEVE) {
+        drawAchievements();
     } else {
         drawName();
     }

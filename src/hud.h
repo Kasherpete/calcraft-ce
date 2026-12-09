@@ -98,7 +98,35 @@ void hotbarSelect(uint8_t slot);
 // draw it again: something wrote over it (worldAutosave builds the file in BUFFER_2)
 void hotbarRedraw(void);
 
-// a note (autosave failed) at the top right of the frame being drawn: deinterlaceFrame(HUD_ROWS)
+// a note (autosave failed, an achievement) at the top right of the frame being drawn:
+// deinterlaceFrame(HUD_ROWS). main shows hud_note while hud_note_time (clock ticks) lasts
 void hudNote(const char *s);
+#define NOTE_TICKS   (5 * CLOCKS_PER_SEC)
+extern const char *hud_note;
+extern uint24_t hud_note_time;
+
+// Achievements, per world (bits in inventory.achieved, saved with the inventory). The first five
+// are the items MAT_COUNT + 0 .. 4 coming into the inventory (inventoryAdd)
+#define ACH_ZOMBIE    0
+#define ACH_CREEPER   1
+#define ACH_CHICKEN   2
+#define ACH_COOK      3
+#define ACH_CHARCOAL  4
+#define ACH_GLASS     5
+#define ACH_TNT       6
+#define ACH_PLACE     7
+#define ACH_BREAK     8
+#define ACH_TORCH     9
+#define ACH_EAT       10
+#define ACH_FUSE      11
+#define ACH_BLAST     12
+#define ACH_NIGHT     13
+#define ACH_EXPLORE   14
+#define ACH_COUNT     15
+#define ACH_EXPLORE_DIST 128                // cells (x + z) from the spawn
+extern const char *const ach_name[ACH_COUNT], *const ach_how[ACH_COUNT];
+// the first time: the bit and a note ("achievement: " and its name)
+void achieve(uint8_t a);
+uint8_t achieved(uint8_t a);
 
 #endif

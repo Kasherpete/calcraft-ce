@@ -11,6 +11,8 @@
 #include "fill.h"
 #include "hud.h"
 #include "pico8_font.h"
+#include "player.h"
+#include "world.h"
 
 // Not per-box code: built for size (CLAUDE.md, "Memory"). Saves ~15 KB of RAM over -O3 inlining
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
@@ -46,6 +48,38 @@ void hudDraw(uint8_t fps, uint24_t voxels, uint24_t frame_cycles) {
     pico8UInt(fps, 2, 3, 3, 0x00);
     pico8UInt(voxels, 1, pico8Draw("v ", 3, 11, 0x00), 11, 0x00);
     drawMs(19, "f ", frame_cycles);
+}
+
+const char *hud_note = NULL;
+uint24_t hud_note_time = 0;
+
+const char *const ach_name[ACH_COUNT] = {
+    "monster hunter", "defused", "fresh meat", "hot food", "charcoal burner", "glassmaker",
+    "demolition", "builder", "miner", "light it up", "well fed", "fuse lit", "still standing",
+    "sunrise", "explorer",
+};
+const char *const ach_how[ACH_COUNT] = {
+    "kill a zombie", "kill a creeper", "kill a chicken", "cook a chicken", "smelt a log",
+    "smelt sand", "find gunpowder", "place a block", "break a block", "place a torch",
+    "eat cooked chicken", "light tnt", "live through a blast", "live through a night",
+    "go 128 blocks from spawn",
+};
+
+static const uint8_t bit8[8] = {1, 2, 4, 8, 16, 32, 64, 128};
+
+uint8_t achieved(uint8_t a) {
+    return inventory.achieved[a >> 3] & bit8[a & 7];
+}
+
+void achieve(uint8_t a) {
+    static char text[13 + 16];
+    if (!achieved(a)) {
+        inventory.achieved[a >> 3] |= bit8[a & 7];
+        strcpy(text, "achievement: ");
+        strcpy(text + 13, ach_name[a]);
+        hud_note = text;
+        hud_note_time = NOTE_TICKS;
+    }
 }
 
 // s on a black box at the top right of the frame being drawn (rows within HUD_ROWS)
@@ -518,10 +552,14 @@ static void unlock(uint8_t block, uint8_t out) {
     if (!has(block)) {
         inventory.slot[freeSlot(out)] = block;
         hotbar_dirty = 1;
+        achieve(block == MAT_TNT ? ACH_TNT : ACH_GLASS);
     }
 }
 
 void inventoryAdd(uint8_t item) {
+    _Static_assert(ACH_ZOMBIE == 0 && ACH_CHARCOAL == ITEM_KINDS - 1 && ITEM_CHARCOAL == MAT_COUNT + 4,
+                   "an item's achievement is its number");
+    achieve(item - MAT_COUNT);
     uint8_t *n = &inventory.count[item - MAT_COUNT];
     if (item == ITEM_GUNPOWDER) {
         unlock(MAT_TNT, 0);
@@ -669,6 +707,7 @@ uint8_t hudEat(uint8_t s) {
         return 0;
     }
     itemTake(s);
+    achieve(ACH_EAT);
     hud_hunger = hud_hunger + FOOD_COOKED > 20 ? 20 : hud_hunger + FOOD_COOKED;
     hotbar_dirty = 1;
     return 1;
@@ -676,6 +715,16 @@ uint8_t hudEat(uint8_t s) {
 
 void hudUpdate(uint24_t dt) {
     furnaceTick(dt);
+    // the day starting again (day_time wraps; not a world opened at another time)
+    static uint24_t last_time;
+    if (day_time < 0x100000 && last_time >= 0xf00000) {
+        achieve(ACH_NIGHT);
+    }
+    last_time = day_time;
+    const int24_t dx = CELL_OF(player_x) - world->spawn_x, dz = CELL_OF(player_z) - world->spawn_z;
+    if ((dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) >= ACH_EXPLORE_DIST) {
+        achieve(ACH_EXPLORE);
+    }
     if ((hunger_time += dt) >= HUNGER_TICKS) {
         hunger_time = 0;
         if (hud_hunger) {
