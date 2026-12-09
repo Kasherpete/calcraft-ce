@@ -7,7 +7,11 @@
 #include "chunks.h"
 
 #define PROJECT_BATCH 64             // boxes projected before they are filled (6 .. 255: a run fits)
+#ifdef FILL_REFERENCE
+#define MAX_PROJECTED 193            // the bench reference: projected_log must hold a frame (bss)
+#else
 #define MAX_PROJECTED 200            // voxel boxes per frame (the farthest are dropped)
+#endif
 #define MAX_PROJECTED_TURN 175       // the cap while turning (max_projected)
 extern uint8_t max_projected;        // this frame cap, at most MAX_PROJECTED: main sets it
 
@@ -19,7 +23,7 @@ extern uint24_t num_projected;
 // the bench: every box of the frame, for fillSceneRef
 // shortcut: room for 48 ground quads (patches, shadows, lamp light) past the cap, more are not logged
 // (several hundred possible). 56 no longer fit the bss
-#define PROJECTED_LOG (MAX_PROJECTED + 8)   // shear: 12 fewer for cyT_ and cyB_; mobs: 24 fewer; inventory: 4 (bss)
+#define PROJECTED_LOG (MAX_PROJECTED + 8)   // shear: 12 fewer for cyT_ and cyB_; mobs: 24 fewer; inventory: 4; particles: the cap 7 lower (bss)
 extern projected_box_t projected_log[PROJECTED_LOG];
 extern uint24_t num_logged;
 #endif
@@ -72,6 +76,10 @@ extern uint8_t mob_flash;
 extern uint24_t mob_flash_time;
 uint8_t mobAt(int24_t x, int24_t y, int24_t z);     // the mob in that cell, MOB_MAX if none
 uint8_t mobHit(uint8_t i);                          // 1: it died (removed: the last mob takes its index)
+// particles (scene.c): one burst at a time, a new one replaces it
+void particleCrumbs(int24_t x, int24_t y, int24_t z, uint8_t mat);  // a block of mat broke in that cell
+void particleSmoke(const mob_t *m);                                  // a mob died
+void particleUpdate(uint24_t dt);
 void mobRemove(uint8_t i);                          // the same, at once
 extern uint24_t prof_mob_pbad, prof_mob_rbad;
 extern uint32_t prof_mob_cycles, prof_mob_setup, prof_mob_key, prof_mob_fill;

@@ -830,7 +830,9 @@ static uint8_t breakBlock(void) {
     if (h.mob != MOB_MAX) {
         const uint8_t type = mobs[h.mob].type;
         knockBack(h.mob);    // first: mobHit may remove it
+        const mob_t m = mobs[h.mob];
         if (mobHit(h.mob)) {
+            particleSmoke(&m);
             inventoryAdd(MAT_COUNT + type);
         }
         attacked = 1;   // so holding the key does not go on to break the blocks behind
@@ -847,9 +849,11 @@ static uint8_t breakBlock(void) {
             held |= (uint8_t)(1 << i);
         }
     }
+    const uint8_t broken = cellAt(h.cell[0], h.cell[1], h.cell[2]);
     if (!editSet(h.cell[0], h.cell[1], h.cell[2], EDIT_AIR)) {
         return 0;
     }
+    particleCrumbs(h.cell[0], h.cell[1], h.cell[2], broken);
     for (uint8_t i = 0; i < 5; i++) {
         if (held & (1 << i)) {
             editSet(h.cell[0] + torch_at[i][0], h.cell[1] + torch_at[i][1], h.cell[2] + torch_at[i][2], EDIT_AIR);

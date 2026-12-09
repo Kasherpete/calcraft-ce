@@ -44,14 +44,20 @@ Torches help light up about a 6 block radius from the center, and per-block ligh
 
 ![lighiting](docs/fdgslkdfjgsdgf.png)
 
-## Worlds
+### Monsters
+
+Calcraft has two monster types: zombies and creepers. Each take two hits to kill, and follow you around the map.
+
+![monsters](docs/monsters.png)
+
+### Worlds
 
 ![World list](docs/selectworld.png)
 
 **Play** lists the worlds on your calculator (up to 16). You can also make a **New** empty world or
 **Rename** one.
 
-## Saving and settings
+### Saving and settings
 
 ![Pause menu](docs/pause.png)
 ![Settings](docs/settings.png)

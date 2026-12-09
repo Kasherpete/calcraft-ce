@@ -197,6 +197,7 @@ static int play(void) {
                 day_time += dt;
                 mobSpawn(dt);
                 mobMove(dt);
+                particleUpdate(dt);
                 autosave_time += dt;
                 // only with edits: each save leaves the old file as garbage in the archive
                 if (autosave_time >= AUTOSAVE_TICKS && autosave_on && edit_count) {
