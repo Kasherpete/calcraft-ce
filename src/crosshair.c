@@ -53,6 +53,7 @@ static uint8_t ctrl = 0;        // lcd_CrsrCtrl as last written: bit 0 on
 static uint8_t shown_denied = 0;    // the image holds the X
 static uint8_t swatch = 1;          // a block is selected
 static uint8_t row = CROSSHAIR_CENTRE;
+static uint8_t progress = 0;        // crosshairProgress
 
 // The position written after the control: the PL111 appears to take cursor control changes only
 // when its position is written (on hardware it showed, and the X went away, only once moved)
@@ -80,6 +81,12 @@ static void drawImage(uint8_t denied) {
     }
     if (swatch) {
         drawSwatch(img);
+    }
+    if (progress) {
+        // left of the swatch, as low (the swatch's static assert in hud.c holds): black, the
+        // done part inverting what is under it, 2 LCD pixels a step
+        fillRect(img, 6, 24, 14, 4, PX_OUTLINE);
+        fillRect(img, 7, 25, (uint8_t)(2 * progress), 2, PX_INVERT);
     }
     memcpy(lcd_CrsrImage, img, sizeof img);
 }
@@ -145,6 +152,14 @@ void crosshairDenied(uint8_t on) {
     }
 }
 
+void crosshairProgress(uint8_t n) {
+    if (n != progress) {
+        progress = n;
+        drawImage(shown_denied);
+        writeCtrl();
+    }
+}
+
 void crosshairEnd(void) {
     if (initialized) {
         ctrl = 0;
@@ -172,6 +187,8 @@ void crosshairSetMaterial(uint8_t m) {
     }
 }
 void crosshairDenied(uint8_t on) { denied = on; }
+static uint8_t progress = 0;
+void crosshairProgress(uint8_t n) { progress = n; }
 
 // logical pixel (x, y) relative to the centre, both LCD rows; rows off screen are skipped
 static void put(uint8_t *buf, int8_t x, int8_t y, uint8_t v, uint8_t invert) {
@@ -201,6 +218,9 @@ void crosshairDraw(void) {
                 put(buf, 0, i, 0, 1);
             }
         }
+    }
+    for (int8_t i = 0; progress && i < 6; i++) {
+        put(buf, (int8_t)(i - 7), 5, 0, i < progress);     // the bar: inverted where done, else black
     }
     for (int8_t y = 2; swatch && y < 7; y++) {
         for (int8_t x = 2; x < 7; x++) {

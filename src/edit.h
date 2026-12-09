@@ -15,7 +15,8 @@
 //   [prgm]     the inventory (hud.h)
 // After a break the crosshair moves to the middle of the voxel then under it; after a place, to
 // the middle of the new voxel's side face towards the player (by yaw). Up and down only.
-// Place and break act on the press and repeat while held. A refused edit (nothing in reach, in the
+// Place acts on the press and repeats while held; break hits a mob on the press and breaks a
+// block held on for 3/4 s (a bar under the crosshair, crumbs). A refused edit (nothing in reach, in the
 // player's way, the chunk full, the log full) shows an X for a moment.
 #ifndef EDIT_H
 #define EDIT_H

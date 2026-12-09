@@ -39,7 +39,9 @@ static uint8_t editKeys(void) {
 }
 
 #define ONE           (1L << 16)
-#define REPEAT        (CLOCKS_PER_SEC / 4)    // place / break again while held
+#define REPEAT        (CLOCKS_PER_SEC / 4)    // place again while held
+#define DIG_STEP      ((uint24_t)CLOCKS_PER_SEC / 8)  // a step of the crosshair's bar
+#define DIG_STEPS     6                       // a block breaks after held this many steps on it
 #define DENIED_TIME   (CLOCKS_PER_SEC / 3)    // the X after a refused edit
 #define AIM_RAMP      (CLOCKS_PER_SEC / 4)    // pitch speeds up from 0 to 192 LCD rows a second in this
                                               // long, and to twice that in as long again
@@ -51,7 +53,8 @@ static uint8_t  keys_last = 0;               // editKeys at the last editUpdate
 static uint8_t  keys_seen = 0;               // keys down at an editPoll since then
 static uint24_t aim = CROSSHAIR_CENTRE << 8;  // the crosshair's centre, in 1/256 LCD rows
 static uint24_t aim_held = 0;                 // clock ticks the aim keys have been held
-static uint24_t repeat_time = 0;
+static uint24_t repeat_time = 0;              // place: since the last; break: held on dig_cell
+static int24_t  dig_cell[3];
 static uint8_t  attacked = 0;                // this press hit a mob: no repeats
 static uint24_t denied_time = 0;
 static uint24_t idle_time = 0;
@@ -822,7 +825,8 @@ void mobMove(uint24_t dt) {
     }
 }
 
-static uint8_t breakBlock(void) {
+// dig 0: only a mob is hit, else 1 if a block is there to dig
+static uint8_t breakBlock(uint8_t dig) {
     hit_t h;
     if (!raycast(&h, aimRow(), 1)) {
         return 0;
@@ -840,6 +844,9 @@ static uint8_t breakBlock(void) {
     }
     if (h.ground) {
         return 0;
+    }
+    if (!dig) {
+        return 1;
     }
     // the torches held by this cell, found before its break recomputes their faces
     uint8_t held = 0;
@@ -960,25 +967,47 @@ uint8_t editUpdate(uint24_t dt) {
         crosshairSetMaterial(material);
     }
 
-    // place or break: on the press, then every REPEAT while held (break first if both)
-    uint8_t act = 0;
+    // place: on the press, then every REPEAT while held. Break (first if both): a mob on the
+    // press; a block once held DIG_STEPS on the same target cell (last frame's highlight ray),
+    // with the crosshair's bar and crumbs every other step
+    uint8_t dig = 0;
     if (pressed & (KEY_BREAK | KEY_PLACE)) {
-        act = pressed;
         repeat_time = 0;
         attacked = 0;
-    } else if (!attacked && (keys & (KEY_BREAK | KEY_PLACE))) {
+        if (!((pressed & KEY_BREAK) ? breakBlock(0) : placeBlock())) {     // the X once per press
+            denied();
+        }
+    } else if (!attacked && (keys & KEY_BREAK)) {
+        if (target_ok && !target.ground) {
+            if (memcmp(dig_cell, target.cell, sizeof dig_cell) != 0) {
+                memcpy(dig_cell, target.cell, sizeof dig_cell);
+                repeat_time = 0;
+            }
+            const uint8_t was = (uint8_t)(repeat_time / DIG_STEP);
+            repeat_time += dt;
+            dig = (uint8_t)(repeat_time / DIG_STEP);
+            if (dig >= DIG_STEPS) {
+                repeat_time = 0;
+                dig = 0;
+                if (!breakBlock(1)) {
+                    denied();
+                }
+            } else {
+                if (dig != was && !(dig & 1)) {
+                    particleCrumbs(dig_cell[0], dig_cell[1], dig_cell[2],
+                                   cellAt(dig_cell[0], dig_cell[1], dig_cell[2]));
+                }
+                dig++;
+            }
+        }
+    } else if (!attacked && (keys & KEY_PLACE)) {
         repeat_time += dt;
         if (repeat_time >= REPEAT) {
             repeat_time -= REPEAT;
-            act = keys;
+            placeBlock();       // no X on repeats
         }
     }
-    if (act & (KEY_BREAK | KEY_PLACE)) {
-        const uint8_t ok = (act & KEY_BREAK) ? breakBlock() : placeBlock();
-        if (!ok && (pressed & (KEY_BREAK | KEY_PLACE))) {     // the X once per press, not on repeats
-            denied();
-        }
-    }
+    crosshairProgress(dig);
 
     if (denied_time) {
         if (denied_time > dt) {

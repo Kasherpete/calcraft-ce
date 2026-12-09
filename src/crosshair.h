@@ -29,6 +29,8 @@ void crosshairSetRow(uint8_t row);
 void crosshairSetMaterial(uint8_t m);
 // the X instead of the plus (an edit refused), or the plus again
 void crosshairDenied(uint8_t on);
+// the breaking bar below the plus: n of 6 steps filled, none if 0
+void crosshairProgress(uint8_t n);
 // hidden, and the LCD timing as it was. Before displayEnd
 void crosshairEnd(void);
 
