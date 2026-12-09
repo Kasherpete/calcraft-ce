@@ -183,7 +183,7 @@ _particleRects:
 ;
 ; x += vx pr_t, y += vy pr_t (signed byte times byte: mlt), x kept within PART_SIDE (48 1/SUB
 ; units) of the anchor: inside its cell. pr_kind 1, crumbs: vy += pr_fall (saturated at 127) and on
-; reaching the floor (y >= 0) they stop there. Else smoke: y kept at or below pr_top (y down).
+; reaching the floor (y >= 0) they stop there. 3, a blast: no limits at all. Else smoke: y kept at or below pr_top (y down).
 	.section	.text._particleStep,"ax",@progbits
 	.global	_particleStep
 	.type	_particleStep,@function
@@ -194,6 +194,20 @@ _particleStep:
 	ld	iy, (iy + 3)
 .Ls_loop:
 	push	bc
+	ld	a, (_pr_kind)
+	cp	a, 3
+	jr	nz, .Ls_other
+	ld	a, (iy + P_VX)		; a blast: free flight, no limits
+	call	.Lvt
+	ld	de, (iy + P_X)
+	add	hl, de
+	ld	(iy + P_X), hl
+	ld	a, (iy + P_VY)
+	call	.Lvt
+	ld	de, (iy + P_Y)
+	add	hl, de
+	jp	.Ls_y
+.Ls_other:
 	ld	a, (iy + P_VX)
 	call	.Lvt
 	ld	de, (iy + P_X)
@@ -248,7 +262,8 @@ _particleStep:
 	ld	(iy + P_Y), hl
 	lea	iy, iy + P_SIZE
 	pop	bc
-	djnz	.Ls_loop
+	dec	b
+	jp	nz, .Ls_loop
 	ret
 
 ; hl = a (signed) times pr_t, 24 bits

@@ -630,9 +630,10 @@ static uint8_t torchDraw(const chunk_t *ch, const int8_t *r) {
 // shortcut: drawn over anything between them and the camera. Nothing usually is (the ray just
 // reached the cell, the mob stood there) and they stay inside it; place them with the mob events
 // (mobEvents) if one ever shows through a block
-#define PART_N      8
+#define PART_N      24          // the blast; crumbs and smoke use the first 8 (part_n)
 #define PART_CRUMBS 1
 #define PART_SMOKE  2
+#define PART_BLAST  3           // an explosion: white and grey puffs outwards, no floor (particle.S)
 #define PART_LIFE   24576       // clock ticks: 3/4 s, 3 stages of 1/4 s (age >> 13)
 #define PART_FAR    4096        // anchors further than 32 units on x or z are not drawn
 #define MAT_SNOW    7           // smoke: snow top (white), snow side (light grey), stone top (grey)
@@ -655,7 +656,7 @@ int24_t pr_sx, pr_sy, pr_w, pr_half, pr_top;
 uint8_t pr_s, pr_face, pr_mat, pr_t, pr_fall, pr_kind;
 
 static particle_t part[PART_N];
-static uint8_t  part_kind, part_mat;
+static uint8_t  part_kind, part_mat, part_n;
 static uint24_t part_age;
 static int24_t  part_ax, part_ay, part_az, part_top;   // anchor (world 1/SUB units, y down); highest y
 
@@ -666,21 +667,24 @@ __attribute__((noinline)) static int24_t partRand(int24_t lo, int24_t span) {
 // the particles at random: x in [x0, x0 + xn), y in [y0, y0 + yn) (1/SUB units), speeds (1/SUB
 // units per 1/8 s) x >> vs outwards plus [-vj, vj], y in [v0, v0 + vn); crumbs show the 3 sides
 __attribute__((noinline)) static void partInit(int24_t x0, int24_t xn, int24_t y0, int24_t yn, uint8_t vs, int8_t vj, int8_t v0, int8_t vn) {
-    static const uint8_t faces[PART_N] = {FACE_TOP, FACE_XP, FACE_ZP, FACE_TOP, FACE_XP, FACE_ZP, FACE_TOP, FACE_XP};
+    static const uint8_t faces[3] = {FACE_TOP, FACE_XP, FACE_ZP};
     part_age = 0;
-    for (uint8_t i = 0; i < PART_N; i++) {
+    uint8_t f = 0;
+    for (uint8_t i = 0; i < part_n; i++) {
         particle_t *p = &part[i];
         const int24_t x = partRand(x0, xn);
         p->x = x << 8;
         p->y = partRand(y0, yn) << 8;
         p->vx = (int8_t)((x >> vs) + partRand(-vj, 2 * vj + 1));
         p->vy = (int8_t)partRand(v0, vn);
-        p->face = faces[i];
+        p->face = faces[f];
+        f = f == 2 ? 0 : f + 1;
     }
 }
 
 void particleCrumbs(int24_t x, int24_t y, int24_t z, uint8_t mat) {
     part_kind = PART_CRUMBS;
+    part_n = 8;
     part_mat = mat;
     part_ax = (x << 7) + SUB / 2;
     part_ay = (y + 1) << 7;     // the cell's bottom (y down)
@@ -691,11 +695,21 @@ void particleCrumbs(int24_t x, int24_t y, int24_t z, uint8_t mat) {
 void particleSmoke(const mob_t *m) {
     const int24_t h = m->type == MOB_CHICKEN ? SUB : 2 * SUB;
     part_kind = PART_SMOKE;
+    part_n = 8;
     part_ax = m->x >> 1;        // 1/256 -> 1/SUB
     part_ay = m->y >> 1;
     part_az = m->z >> 1;
     part_top = (24 - h) << 8;   // the top of its cells, less a puff
     partInit(-40, 81, 16 - h, h - 32, 5, 2, -14, 9);  // spreading slowly, rising 0.4-0.9 units/s
+}
+
+void particleBlast(int24_t x, int24_t y, int24_t z) {
+    part_kind = PART_BLAST;
+    part_n = PART_N;
+    part_ax = (x << 7) + SUB / 2;
+    part_ay = (y << 7) + SUB / 2;       // the cell's middle
+    part_az = (z << 7) + SUB / 2;
+    partInit(-16, 33, -16, 33, 1, 80, -64, 127);    // up to ~5 units/s sideways, ~4 up or down
 }
 
 void particleUpdate(uint24_t dt) {
@@ -714,7 +728,7 @@ void particleUpdate(uint24_t dt) {
     pr_fall = (uint8_t)(((part_age * 5) >> 9) - ((age * 5) >> 9));     // crumbs: 20 units/s^2
     pr_kind = part_kind;
     pr_top = part_top;
-    particleStep(part, PART_N);
+    particleStep(part, part_n);
 }
 
 // the burst into projected[] and filled; nothing without one
@@ -736,6 +750,7 @@ static void particleDraw(void) {
     const int24_t lz = logOf(bz);
     const uint8_t stage = ((const uint8_t *)&part_age)[1] >> 5;     // 0 .. 2
     static const uint8_t smoke_size[3] = {36, 26, 16};
+    static const uint8_t blast_size[3] = {56, 40, 24};
     static const uint8_t smoke_mat[3] = {MAT_SNOW, MAT_SNOW, MAT_STONE};
     static const uint8_t smoke_face[3] = {FACE_TOP, FACE_XP, FACE_TOP};
     const int24_t sc = torchProject(256, lz);           // pixels per 2 units at this depth
@@ -745,6 +760,10 @@ static void particleDraw(void) {
         pr_mat = smoke_mat[stage];
         pr_face = smoke_face[stage];
         size = smoke_size[stage];
+    } else if (part_kind == PART_BLAST) {
+        pr_mat = MAT_SNOW;                              // top white, sides greys: each its own face
+        pr_face = 0;
+        size = blast_size[stage];
     } else {
         pr_mat = part_mat;
         pr_face = 0;                                    // each its own (particle_t face)
@@ -759,7 +778,7 @@ static void particleDraw(void) {
     pr_half = w >> 1;
     pr_sx = CENTRE_X + torchProject(bx, lz);
     pr_sy = cam_horizon + torchProject(by, lz);
-    const uint8_t k = particleRects(projected, part, PART_N);
+    const uint8_t k = particleRects(projected, part, part_n);
     num_projected += k;
     fillLogged(k);
 }

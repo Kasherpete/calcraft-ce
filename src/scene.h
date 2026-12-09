@@ -78,6 +78,7 @@ uint8_t mobAt(int24_t x, int24_t y, int24_t z);     // the mob in that cell, MOB
 uint8_t mobHit(uint8_t i);                          // 1: it died (removed: the last mob takes its index)
 // particles (scene.c): one burst at a time, a new one replaces it
 void particleCrumbs(int24_t x, int24_t y, int24_t z, uint8_t mat);  // a block of mat broke in that cell
+void particleBlast(int24_t x, int24_t y, int24_t z);                     // an explosion in that cell
 void particleSmoke(const mob_t *m);                                  // a mob died
 void particleUpdate(uint24_t dt);
 void mobRemove(uint8_t i);                          // the same, at once

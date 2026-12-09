@@ -969,8 +969,7 @@ static void explode(int24_t x, int24_t y, int24_t z, uint8_t r2, uint8_t damage)
         }
     }
     editFinish();
-    particleCrumbs(x, y, z, 6);         // stone
-    screen_flash = 2;
+    particleBlast(x, y, z);
     const int24_t px = CELL_OF(player_x) - x, py = CELL_OF(player_y) - y, pz = CELL_OF(player_z) - z;
     if ((px < 0 ? -px : px) + (pz < 0 ? -pz : pz) <= 7 && py >= -5 && py <= 5) {
         if (hurtPlayer(damage)) {

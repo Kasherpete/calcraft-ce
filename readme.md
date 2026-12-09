@@ -167,7 +167,7 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Unlock blocks through smelting - sand to glass, logs to charcoal
 
 - [x] Make chickens 2 hits, monsters 3
-- [ ] Add particles after explosion
+- [x] Add particles after explosion
 - [ ] Add texture for TNT
 - [x] Make explosions bigger
 - [x] Raw chicken does 1/2 hunger
