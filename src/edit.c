@@ -712,6 +712,7 @@ static void hurtPlayer(uint8_t damage) {
         hud_health = 0;
         playerSpawn();
         hud_health = HEALTH_MAX;
+        hud_hunger = 20;
     }
     hurt_flash = HURT_FRAMES;
 }
@@ -869,16 +870,23 @@ static uint8_t breakBlock(uint8_t dig) {
     return 1;
 }
 
-// 1 placed, 0 refused, 2 aimed at a furnace (its menu instead)
+// 1 placed (or eaten), 0 refused, 2 aimed at a furnace (its menu instead)
 static uint8_t placeBlock(void) {
     hit_t h;
-    if (!raycast(&h, aimRow(), 1) || h.mob != MOB_MAX) {
-        return 0;
-    }
-    if (!h.ground && cellAt(h.cell[0], h.cell[1], h.cell[2]) == MAT_FURNACE) {
+    const uint8_t hit = raycast(&h, aimRow(), 1) && h.mob == MOB_MAX;
+    if (hit && !h.ground && cellAt(h.cell[0], h.cell[1], h.cell[2]) == MAT_FURNACE) {
+        furnaceAt(h.cell[0], h.cell[1], h.cell[2]);
         return 2;
     }
-    if (material >= MAT_COUNT) {        // an item or an empty slot
+    if (material == ITEM_COOKED) {
+        if (!hudEat(hotbar_slot)) {
+            return 0;
+        }
+        material = hotbar_items[hotbar_slot];   // the last one eaten empties the slot
+        crosshairSetMaterial(material);
+        return 1;
+    }
+    if (!hit || material >= MAT_COUNT) {        // an item or an empty slot
         return 0;
     }
     // water aimed at ground level goes into the ground: it takes the place of the surface there

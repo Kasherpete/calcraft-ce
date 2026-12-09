@@ -88,7 +88,7 @@ const inventory_t inventory_default = {
      0, 1, 7, 11, 12, 13, 14, E, E,
      E, E, E, E, E, E, E, E, E,
      E, E, E},
-    {0}, 0
+    {0}, 0, 0, 0, FUR_NONE
 };
 #undef E
 inventory_t inventory;                  // worldOpen sets it
@@ -573,7 +573,7 @@ static void itemTake(uint8_t s) {
 }
 
 // raw chicken in, fuel burning or gunpowder to burn, room for one more cooked
-static uint8_t canSmelt(void) {
+__attribute__((noinline)) static uint8_t canSmelt(void) {
     return inventory.slot[FURNACE_IN] == ITEM_CHICKEN &&
            (inventory.fuel || inventory.slot[FURNACE_FUEL] == ITEM_GUNPOWDER) &&
            inventory.count[ITEM_COOKED - MAT_COUNT] < ITEM_MAX;
@@ -587,6 +587,57 @@ static void smelt(void) {
     inventory.fuel--;
     itemTake(FURNACE_IN);
     inventoryAdd(ITEM_COOKED);
+}
+
+uint8_t furnace_cooking;
+static uint24_t cook;                   // clock ticks into the chicken cooking now
+
+static void furnaceTick(uint24_t dt) {
+    furnace_cooking = canSmelt();
+    if (!furnace_cooking) {
+        cook = 0;
+    } else if ((cook += dt) >= CLOCKS_PER_SEC) {
+        cook = 0;
+        smelt();
+    }
+}
+
+void furnaceAt(int24_t x, int24_t y, int24_t z) {
+    inventory.fur_x = (uint8_t)x;
+    inventory.fur_z = (uint8_t)z;
+    inventory.fur_y = (int8_t)y;
+}
+
+#define FOOD_COOKED   6                         // half drumsticks a cooked chicken gives
+#define HUNGER_TICKS  (30 * CLOCKS_PER_SEC)     // a half drumstick lost: a full bar lasts 10 min
+#define REGEN_HUNGER  18                        // at least this hungry (9 drumsticks) ...
+#define REGEN_TICKS   (4 * CLOCKS_PER_SEC)      // ... a half heart back this often
+static uint24_t hunger_time, regen_time;
+
+uint8_t hudEat(uint8_t s) {
+    if (hud_hunger >= 20) {
+        return 0;
+    }
+    itemTake(s);
+    hud_hunger = hud_hunger + FOOD_COOKED > 20 ? 20 : hud_hunger + FOOD_COOKED;
+    hotbar_dirty = 1;
+    return 1;
+}
+
+void hudUpdate(uint24_t dt) {
+    furnaceTick(dt);
+    if ((hunger_time += dt) >= HUNGER_TICKS) {
+        hunger_time = 0;
+        if (hud_hunger) {
+            hud_hunger--;
+        }
+    }
+    if (hud_hunger < REGEN_HUNGER || hud_health >= HEALTH_MAX) {
+        regen_time = 0;
+    } else if ((regen_time += dt) >= REGEN_TICKS) {
+        regen_time = 0;
+        hud_health++;
+    }
 }
 
 // cur: the cursor's position; from: the one picked up, INV_EMPTY if none; stage: the furnace's arrow
@@ -638,7 +689,7 @@ void inventoryOpen(uint8_t furnace) {
     memcpy((void *)draw_buffer_ctrl, (const void *)screen_buffer_ctrl, BUFFER_2 - BUFFER_1);
     uint8_t cur = 2 * HOTBAR_SLOTS + hotbar_slot, from = INV_EMPTY;
     uint8_t last = inventoryKeys(), draw = 1, stage = 0;
-    uint24_t then = (uint24_t)clock(), cook = 0;      // clock ticks: a chicken takes 32768 (1 s)
+    uint24_t then = (uint24_t)clock();
     for (;;) {
         if (draw) {
             draw = 0;
@@ -648,15 +699,7 @@ void inventoryOpen(uint8_t furnace) {
         }
         if (furnace) {
             const uint24_t now = (uint24_t)clock();
-            if (canSmelt()) {
-                cook += (uint24_t)(now - then);
-                if (cook >= CLOCKS_PER_SEC) {
-                    cook = 0;
-                    smelt();
-                }
-            } else {
-                cook = 0;
-            }
+            furnaceTick((uint24_t)(now - then));
             then = now;
             const uint8_t s = (uint8_t)(cook >> 13);    // 0 .. 3: a quarter second each
             if (s != stage) {

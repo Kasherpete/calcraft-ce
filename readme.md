@@ -153,13 +153,19 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Add items
 - [x] Optimize or rewrite hotbar
 - [x] Add mobs (chicken, creeper, zombie)
-- [ ] add weather
 - [x] Add animations for breaking blocks
-- [ ] Look into zx0 compression for worlds
 - [x] Make turning accelerate faster
 - [x] Make day/night cycles shorter. No one (including me) has the attention span to deal with 10 minute cycles.
-- [ ] Possibly auto-resize world file's chunk size when user places block outside of current limit
 - [x] add red to screen when hit
+- [ ] add weather (rain, maybe thunderstorm)
+- [ ] Look into zx0 compression for worlds, or at least some type of compression
+- [ ] PCurrently worlds are fixed-size and the user can't place blocks outside of that limit, remove that restriction and automatically add chunks to the world when the user places a block
+- [ ] Use furnace as light source (optional)
+- [ ] Find a method to save worlds larger than the currently available RAM
+- [ ] Add TNT, make creeper actually explode blocks
+- [ ] Add achievements
+- [ ] Unlock blocks through smelting - sand to glass, logs to charcoal
+
 
 ## Changelog
 

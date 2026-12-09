@@ -829,10 +829,13 @@ static uint8_t furnaceDraw(const chunk_t *ch, const int8_t (*r)[5], uint8_t runs
             b = t;
         }
         projected[2] = *box;
-        // coal's sides: the vent its z side (dark grey and black), the fire door its x side (black)
+        // coal's sides: the vent its z side (dark grey and black), the fire door its x side
+        // (black); the furnace cooking (hud.h): the door the lamp's x side (amber, never shaded)
         const uint8_t coal = box->mat & (uint8_t)~(MAT_COUNT - 1);
+        const uint8_t lit = furnace_cooking && (uint8_t)(ch->ox - 1 + r[0][0]) == inventory.fur_x &&
+                            (uint8_t)(ch->oz - 1 + r[0][2]) == inventory.fur_z && r[0][1] - 1 == inventory.fur_y;
         furnaceSquare(&projected[0], FACE_ZN, coal, a, b, 1, 3);
-        furnaceSquare(&projected[1], FACE_XP, coal, a, b, 4, 7);
+        furnaceSquare(&projected[1], FACE_XP, (uint8_t)(coal | (lit ? MAT_LAMP : 0)), a, b, 4, 7);
         k = 3;
     }
     num_projected += k;

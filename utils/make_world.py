@@ -46,13 +46,14 @@ File format (all little endian, src/world.h has the same as C structs):
     4   1  number of mobs (0 .. 8)
     5  80  8 entries of 10 bytes, the unused ones zero: x, z, y (int24, 1/256 cells; y the feet,
            down positive, the ground 0), type (0 zombie, 1 creeper, 2 chicken)
-  inventory block (optional, written by the game after the mob block or in its place), 39 bytes
+  inventory block (optional, written by the game after the mob block or in its place), 42 bytes
     0   4  magic "VXI2"
     4  30  slots, the first 9 the hotbar, the last 3 the furnace's input, fuel and output: a block
            (0 .. 15), an item (16 rotten flesh, 17 gunpowder, 18 raw chicken, 19 cooked chicken) or
            255 empty; every block once, an item once if its count > 0
    34   4  item counts (0 .. 99)
    38   1  chicken the furnace's last gunpowder still smelts (0 .. 3)
+   39   3  the furnace last opened: cell x, z (low bytes), y (int8; 127 none)
     (older builds wrote "VXIV", 34 bytes: 27 slots and 3 counts; the game still reads it)
   records, 4 bytes each: a voxel or a run
     0   1  x + 8 z, x and z within the chunk (0 .. 7): world cell (8 cx + x, 8 cz + z)

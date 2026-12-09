@@ -60,7 +60,10 @@ typedef struct {
     uint8_t slot[INV_SLOTS + 3];
     uint8_t count[ITEM_KINDS];
     uint8_t fuel;                       // chicken the gunpowder last burnt still smelts (0 .. 3)
+    uint8_t fur_x, fur_z;               // the furnace last opened: its cell's low bytes (the window
+    int8_t  fur_y;                      // is narrower than 256), FUR_NONE in fur_y if none
 } inventory_t;                          // as saved in the world file (world.c)
+#define FUR_NONE     127                          // as saved in the world file (world.c)
 extern inventory_t inventory;
 extern const inventory_t inventory_default;
 #define hotbar_items  (inventory.slot)
@@ -68,12 +71,20 @@ uint8_t inventoryValid(const inventory_t *v);    // a file's: the rules above ho
 uint8_t inventoryChanged(void);                  // not the default
 void inventoryAdd(uint8_t item);                 // one more of item
 // [prgm] in game: the inventory over the last frame, until [prgm] or [clear]. The game waits.
-// furnace: a furnace's panel above it (input, fuel, output): while it shows, raw chicken in the
-// input smelts into cooked chicken, one a second, each gunpowder in the fuel slot burning for 4
+// furnace: a furnace's panel above it (input, fuel, output)
 void inventoryOpen(uint8_t furnace);
+// the furnace at cell (x, y, z) is the one whose slots the menu shows and that glows while cooking
+void furnaceAt(int24_t x, int24_t y, int24_t z);
+// raw chicken in the furnace's input cooks, one a second, each gunpowder in its fuel slot burning
+// for 4 (hudUpdate, and the menu while it shows). Set while it cooks (scene.c: the door glows)
+extern uint8_t furnace_cooking;
+// eat the cooked chicken in hotbar slot s: 1, or 0 if not hungry
+uint8_t hudEat(uint8_t s);
+// while playing, per frame: the furnace, hunger falling, health coming back while nearly full
+void hudUpdate(uint24_t dt);
 extern uint8_t hotbar_slot;                         // the one selected (hotbarSelect)
-// health and hunger in half icons, 0 .. 20 (monsters take health, nothing takes hunger; neither is
-// saved): hotbarOverlay picks up a change
+// health and hunger in half icons, 0 .. 20 (monsters take health, time takes hunger, cooked chicken
+// gives it back; neither is saved): hotbarOverlay picks up a change
 #define HEALTH_MAX 20
 extern uint8_t hud_health, hud_hunger;
 void hotbarShow(uint8_t on);

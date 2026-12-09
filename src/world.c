@@ -134,7 +134,7 @@ typedef struct {
     inventory_t inv;
 } world_inv_t;
 #ifndef __INTELLISENSE__
-_Static_assert(sizeof(world_inv_t) == 39, "world_inv_t must match utils/make_world.py");
+_Static_assert(sizeof(world_inv_t) == 42, "world_inv_t must match utils/make_world.py");
 #endif
 
 // an inventory block of a world file (world.h) with this magic and length, NULL without one
@@ -458,6 +458,7 @@ uint8_t worldOpen(const char *appvar) {
     memset(mob_walk, 0, sizeof mob_walk);
     mob_flash_time = 0;
     hud_health = HEALTH_MAX;
+    hud_hunger = 20;
     if (b) {
         memcpy(mobs, b->mobs, sizeof mobs);
     }
