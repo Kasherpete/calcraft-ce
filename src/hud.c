@@ -1,6 +1,7 @@
 // The HUD (hud.h).
 #include <string.h>
 #include <keypadc.h>
+#include <time.h>
 
 #include "colours.h"
 #include "crosshair.h"
@@ -85,8 +86,9 @@ uint8_t hud_hunger = 20;
 const inventory_t inventory_default = {
     {3, 2, 6, 5, 4, 9, 8, 15, MAT_LAMP,
      0, 1, 7, 11, 12, 13, 14, E, E,
-     E, E, E, E, E, E, E, E, E},
-    {0}
+     E, E, E, E, E, E, E, E, E,
+     E, E, E},
+    {0}, 0
 };
 #undef E
 inventory_t inventory;                  // worldOpen sets it
@@ -153,7 +155,17 @@ static const char food[8][10] = {
     ".KK......",
 };
 
-// the items (chicken is food[]): G grey, S dark grey, L leaf green
+// the items (cooked chicken is food[]): G grey, S dark grey, L leaf green, P pale (sand)
+static const char chicken[8][10] = {
+    "....KKK..",
+    "...KPPPK.",
+    "..KPPPPRK",
+    "..KPPPRRK",
+    "..KRRRRK.",
+    ".KWKKKK..",
+    "KWWK.....",
+    ".KK......",
+};
 static const char flesh[8][10] = {
     "..KKK....",
     ".KRRRKK..",
@@ -191,6 +203,9 @@ static uint8_t *hb_frame;
 
 // a w x h box of colour c in LCD pixels (w < 256): the left pixel of a byte is its low nibble
 static void rect(uint24_t x, uint24_t y, uint8_t w, uint8_t h, uint8_t c) {
+    if (!w) {
+        return;         // at an odd x, n-- below would wrap to 255
+    }
     uint8_t *row = hb_frame + y * 160 + (x >> 1);
     const uint8_t odd = x & 1, both = (uint8_t)(c * 0x11);
     for (; h != 0; h--, row += 160) {
@@ -219,8 +234,8 @@ static void outline(uint24_t x, uint24_t y, uint24_t w, uint24_t h, uint8_t c) {
 // a sprite letter's palette colour: K black, R brick red, W white, T tan, D brown, G, S greys, else
 // (L) entry 11
 static uint8_t spriteColour(char ch) {
-    static const char letters[] = "KRWTDGSA";
-    static const uint8_t colours[] = {0, 8, 7, 9, 4, 6, 5, 10};
+    static const char letters[] = "KRWTDGSAP";
+    static const uint8_t colours[] = {0, 8, 7, 9, 4, 6, 5, 10, 15};
     for (uint8_t i = 0; i < sizeof colours; i++) {
         if (letters[i] == ch) {
             return colours[i];
@@ -362,7 +377,7 @@ static void slot(uint24_t x, uint24_t y, uint8_t item) {
         return;
     }
     const uint8_t k = item - MAT_COUNT;     // in mob order
-    const char (*spr)[10] = item == MAT_LAMP ? torch : k == 0 ? flesh : k == 1 ? gunpowder : food;
+    const char (*spr)[10] = item == MAT_LAMP ? torch : k == 0 ? flesh : k == 1 ? gunpowder : k == 2 ? chicken : food;
     // each sprite pixel 2 x 2: a byte (x + 1 is even) in two rows
     uint8_t *p = hb_frame + (y + 3) * 160 + ((x + 1) >> 1);
     for (uint8_t j = 0; j < 8; j++, p += 320) {
@@ -439,7 +454,10 @@ void hotbarSelect(uint8_t slot) {
 
 uint8_t inventoryValid(const inventory_t *v) {
     uint8_t seen[MAT_COUNT + ITEM_KINDS] = {0};
-    for (uint8_t i = 0; i < INV_SLOTS; i++) {
+    if (v->fuel > 3) {
+        return 0;
+    }
+    for (uint8_t i = 0; i < INV_SLOTS + 3; i++) {
         const uint8_t item = v->slot[i];
         if (item == INV_EMPTY) {
             continue;
@@ -473,8 +491,8 @@ uint8_t inventoryChanged(void) {
 
 void inventoryAdd(uint8_t item) {
     uint8_t *n = &inventory.count[item - MAT_COUNT];
-    if (*n == 0) {      // the first: the first empty slot (there is one: INV_SLOTS)
-        uint8_t i = 0;
+    if (*n == 0) {      // the first: the first empty slot (there is one: INV_SLOTS); smelted: the output
+        uint8_t i = item == ITEM_COOKED && inventory.slot[FURNACE_OUT] == INV_EMPTY ? FURNACE_OUT : 0;
         while (inventory.slot[i] != INV_EMPTY) {
             i++;
         }
@@ -487,7 +505,8 @@ void inventoryAdd(uint8_t item) {
 }
 
 // The panel, in LCD pixels: the name of what is under the cursor, two rows of storage, the hotbar.
-// Positions 0 .. INV_SLOTS - 1 left to right, top to bottom: slot (position + HOTBAR_SLOTS) % INV_SLOTS
+// Positions 0 .. INV_SLOTS - 1 left to right, top to bottom: slot (position + HOTBAR_SLOTS) % INV_SLOTS;
+// then the furnace's slots, their own position
 #define INV_X      62                   // even: whole bytes
 #define INV_W      196
 #define INV_Y      72
@@ -496,27 +515,92 @@ void inventoryAdd(uint8_t item) {
 _Static_assert(INV_Y + INV_H < HB_ICON_Y, "the panel stays above the hotbar");
 _Static_assert(INV_SLOT_X == HB_X && INV_X + INV_W >= INV_SLOT_X + HOTBAR_SLOTS * HB_SLOT + 7, "centred");
 
+#define FUR_Y   4                       // the furnace's panel
+#define FUR_SX  135                     // its input and fuel slots
+_Static_assert(FUR_Y + 64 < INV_Y, "above the inventory");
+static const uint8_t fur_x[3] = {FUR_SX, FUR_SX, FUR_SX + 62}, fur_y[3] = {FUR_Y + 4, FUR_Y + 38, FUR_Y + 22};
+
+static uint24_t slotX(uint8_t pos) {
+    return pos >= INV_SLOTS ? fur_x[pos - INV_SLOTS] : INV_SLOT_X + pos % HOTBAR_SLOTS * HB_SLOT;
+}
+
 static uint24_t slotY(uint8_t pos) {
+    if (pos >= INV_SLOTS) {
+        return fur_y[pos - INV_SLOTS];
+    }
     const uint8_t row = pos / HOTBAR_SLOTS;
     return INV_Y + 18 + row * HB_SLOT + (row == 2 ? 6 : 0);
 }
 
 static uint8_t slotAt(uint8_t pos) {
-    return (uint8_t)((pos + HOTBAR_SLOTS) % INV_SLOTS);
+    return pos >= INV_SLOTS ? pos : (uint8_t)((pos + HOTBAR_SLOTS) % INV_SLOTS);
 }
 
-// cur: the cursor's position; from: the one picked up, INV_SLOTS if none
-static void inventoryDraw(uint8_t cur, uint8_t from) {
+// a black panel with a light grey frame, the inventory's width
+static void panel(uint24_t y, uint24_t h) {
+    for (uint24_t j = y; j < y + h; j++) {
+        memset(hb_frame + j * 160 + INV_X / 2, 0x00, INV_W / 2);
+    }
+    outline(INV_X, y, INV_W, h, 13);
+}
+
+// the furnace's panel above the inventory: input over a flame (lit while fuel lasts) over fuel, an
+// arrow filling as the chicken cooks (stage 0 .. 3), the output
+// shortcut: one set of furnace slots for every furnace, and it only smelts while its menu shows;
+// keep per-furnace state if players expect more
+static uint8_t inv_furnace;
+
+static void furnacePanel(uint8_t stage) {
+    panel(FUR_Y, 64);
+    pico8Draw("furnace", INV_X / 2 + 3, FUR_Y / 2 + 2, 0x77);
+    doubleRows(INV_X / 2 + 3, FUR_Y / 2 + 2, (uint8_t)pico8Width("furnace"));
+    rect(FUR_SX + 8, FUR_Y + 28, 6, 8, inventory.fuel ? 10 : 5);     // the flame
+    rect(FUR_SX + 30, FUR_Y + 32, 18, 3, 13);               // the arrow
+    rect(FUR_SX + 30, FUR_Y + 32, (uint8_t)(stage * 6), 3, 7);
+    for (uint8_t i = 0; i < 4; i++) {
+        rect(FUR_SX + 48 + 2 * i, FUR_Y + 29 + i, 2, (uint8_t)(9 - 2 * i), 13);
+    }
+    for (uint8_t i = 0; i < 3; i++) {
+        slot(fur_x[i], fur_y[i], inventory.slot[INV_SLOTS + i]);
+    }
+}
+
+// one fewer of the item in slot s (an item, not a block): the slot empties at 0
+static void itemTake(uint8_t s) {
+    if (!--inventory.count[inventory.slot[s] - MAT_COUNT]) {
+        inventory.slot[s] = INV_EMPTY;
+    }
+}
+
+// raw chicken in, fuel burning or gunpowder to burn, room for one more cooked
+static uint8_t canSmelt(void) {
+    return inventory.slot[FURNACE_IN] == ITEM_CHICKEN &&
+           (inventory.fuel || inventory.slot[FURNACE_FUEL] == ITEM_GUNPOWDER) &&
+           inventory.count[ITEM_COOKED - MAT_COUNT] < ITEM_MAX;
+}
+
+static void smelt(void) {
+    if (!inventory.fuel) {
+        itemTake(FURNACE_FUEL);
+        inventory.fuel = 4;
+    }
+    inventory.fuel--;
+    itemTake(FURNACE_IN);
+    inventoryAdd(ITEM_COOKED);
+}
+
+// cur: the cursor's position; from: the one picked up, INV_EMPTY if none; stage: the furnace's arrow
+static void inventoryDraw(uint8_t cur, uint8_t from, uint8_t stage) {
     static const char *const names[MAT_COUNT + ITEM_KINDS] = {
         "coal block", "obsidian", "dirt", "grass", "oak log", "cobblestone", "stone", "snow",
-        "bricks", "oak planks", "torch", "oak leaves", "water", "gravel", "mossy cobble", "sand",
-        "rotten flesh", "gunpowder", "raw chicken",
+        "bricks", "oak planks", "torch", "oak leaves", "water", "gravel", "furnace", "sand",
+        "rotten flesh", "gunpowder", "raw chicken", "cooked chicken",
     };
     hotbarDraw();       // the one at the bottom keeps up (it sets hb_frame to the draw buffer)
-    for (uint24_t y = INV_Y; y < INV_Y + INV_H; y++) {
-        memset(hb_frame + y * 160 + INV_X / 2, 0x00, INV_W / 2);
+    panel(INV_Y, INV_H);
+    if (inv_furnace) {
+        furnacePanel(stage);
     }
-    outline(INV_X, INV_Y, INV_W, INV_H, 13);
     const uint8_t item = inventory.slot[slotAt(cur)];
     if (item != INV_EMPTY) {
         const uint8_t w = (uint8_t)pico8Width(names[item]);
@@ -527,10 +611,10 @@ static void inventoryDraw(uint8_t cur, uint8_t from) {
     for (uint8_t pos = 0; pos < INV_SLOTS; pos++) {
         slot(INV_SLOT_X + pos % HOTBAR_SLOTS * HB_SLOT, slotY(pos), inventory.slot[slotAt(pos)]);
     }
-    if (from != INV_SLOTS) {
-        mark(INV_SLOT_X + from % HOTBAR_SLOTS * HB_SLOT, slotY(from), 10);
+    if (from != INV_EMPTY) {
+        mark(slotX(from), slotY(from), 10);
     }
-    mark(INV_SLOT_X + cur % HOTBAR_SLOTS * HB_SLOT, slotY(cur), 7);
+    mark(slotX(cur), slotY(cur), 7);
 }
 
 // the arrows (kb_Data[7]: down 1, left 2, right 4, up 8), and:
@@ -547,18 +631,38 @@ static uint8_t inventoryKeys(void) {
     return k;
 }
 
-void inventoryOpen(void) {
+void inventoryOpen(uint8_t furnace) {
+    inv_furnace = furnace;
     // both frames show the world as it was; each change is drawn into the back one and swapped
     waitForBufferScan();
     memcpy((void *)draw_buffer_ctrl, (const void *)screen_buffer_ctrl, BUFFER_2 - BUFFER_1);
-    uint8_t cur = 2 * HOTBAR_SLOTS + hotbar_slot, from = INV_SLOTS;
-    uint8_t last = inventoryKeys(), draw = 1;
+    uint8_t cur = 2 * HOTBAR_SLOTS + hotbar_slot, from = INV_EMPTY;
+    uint8_t last = inventoryKeys(), draw = 1, stage = 0;
+    uint24_t then = (uint24_t)clock(), cook = 0;      // clock ticks: a chicken takes 32768 (1 s)
     for (;;) {
         if (draw) {
             draw = 0;
-            inventoryDraw(cur, from);
+            inventoryDraw(cur, from, stage);
             swapBuffer();
             waitForBufferScan();
+        }
+        if (furnace) {
+            const uint24_t now = (uint24_t)clock();
+            if (canSmelt()) {
+                cook += (uint24_t)(now - then);
+                if (cook >= CLOCKS_PER_SEC) {
+                    cook = 0;
+                    smelt();
+                }
+            } else {
+                cook = 0;
+            }
+            then = now;
+            const uint8_t s = (uint8_t)(cook >> 13);    // 0 .. 3: a quarter second each
+            if (s != stage) {
+                stage = s;
+                draw = 1;
+            }
         }
         const uint8_t keys = inventoryKeys();
         const uint8_t pressed = keys & ~last;
@@ -570,20 +674,34 @@ void inventoryOpen(void) {
             continue;
         }
         draw = 1;
-        if (pressed & kb_Left) {
-            cur = cur % HOTBAR_SLOTS ? cur - 1 : cur + HOTBAR_SLOTS - 1;
-        }
-        if (pressed & kb_Right) {
-            cur = cur % HOTBAR_SLOTS == HOTBAR_SLOTS - 1 ? cur - (HOTBAR_SLOTS - 1) : cur + 1;
-        }
-        if (pressed & kb_Up) {
-            cur = (uint8_t)((cur + INV_SLOTS - HOTBAR_SLOTS) % INV_SLOTS);
-        }
-        if (pressed & kb_Down) {
-            cur = (uint8_t)((cur + HOTBAR_SLOTS) % INV_SLOTS);
+        if (cur >= INV_SLOTS) {
+            // the furnace, a column above the storage: input over fuel, the output to their right
+            if (pressed & (kb_Left | kb_Right)) {
+                cur = cur == FURNACE_OUT ? FURNACE_IN : FURNACE_OUT;
+            }
+            if (pressed & kb_Up) {
+                cur = cur == FURNACE_FUEL ? FURNACE_IN : 2 * HOTBAR_SLOTS + HOTBAR_SLOTS / 2;
+            }
+            if (pressed & kb_Down) {
+                cur = cur == FURNACE_IN ? FURNACE_FUEL : HOTBAR_SLOTS / 2;
+            }
+        } else {
+            if (pressed & kb_Left) {
+                cur = cur % HOTBAR_SLOTS ? cur - 1 : cur + HOTBAR_SLOTS - 1;
+            }
+            if (pressed & kb_Right) {
+                cur = cur % HOTBAR_SLOTS == HOTBAR_SLOTS - 1 ? cur - (HOTBAR_SLOTS - 1) : cur + 1;
+            }
+            if (pressed & kb_Up) {
+                cur = furnace && cur < HOTBAR_SLOTS ? FURNACE_FUEL
+                                                    : (uint8_t)((cur + INV_SLOTS - HOTBAR_SLOTS) % INV_SLOTS);
+            }
+            if (pressed & kb_Down) {
+                cur = furnace && cur >= 2 * HOTBAR_SLOTS ? FURNACE_IN : (uint8_t)((cur + HOTBAR_SLOTS) % INV_SLOTS);
+            }
         }
         if (pressed & INV_CHOOSE) {
-            if (from == INV_SLOTS) {
+            if (from == INV_EMPTY) {
                 if (inventory.slot[slotAt(cur)] != INV_EMPTY) {
                     from = cur;
                 }
@@ -591,7 +709,7 @@ void inventoryOpen(void) {
                 const uint8_t a = slotAt(from), b = slotAt(cur), t = inventory.slot[a];
                 inventory.slot[a] = inventory.slot[b];
                 inventory.slot[b] = t;
-                from = INV_SLOTS;
+                from = INV_EMPTY;
             }
         }
     }

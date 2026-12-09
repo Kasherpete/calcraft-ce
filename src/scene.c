@@ -764,23 +764,99 @@ static void particleDraw(void) {
     fillLogged(k);
 }
 
-// projectRange over a chunk's records, with its torches drawn where they sort
+// ---- furnaces (MAT_FURNACE): a box with two squares on its front, from the box's own projected
+// corners (no projection of their own): its face's two vertical edges mixed in eighths, in screen
+// space. The front is the first exposed side of +x, -x, +z, -z (no bit is free to store one).
+// The squares go before the box in projected[], so the box does not cover them.
+// shortcut: affine, not perspective; on a face this small it does not show. None on a LOD
+// rectangle, nor when a run draws the front (make_world.py leaves furnaces out of runs)
+
+// a in eighths towards b
+__attribute__((noinline)) static int24_t mix8(int24_t a, int24_t b, uint8_t k) {
+    return a + (((b - a) * k) >> 3);
+}
+
+// the square u [2/8, 6/8], v [v0/8, v1/8] of the face between edges a and b ({x, top, bottom}),
+// drawn as face f of a GEN box (FACE_ZN: corners 0 left, 1 right; FACE_XP: 1 left, 3 right)
+__attribute__((noinline)) static void furnaceSquare(projected_box_t *p, uint8_t f, uint8_t mat, const int24_t *a,
+                                                    const int24_t *b, uint8_t v0, uint8_t v1) {
+    p->kind = BOX_GEN;
+    p->faces = f;
+    p->mat = mat;
+    for (uint8_t k = 0; k < 4; k++) {
+        const uint8_t u = (f == FACE_ZN ? (k & 1) : (k & 2)) ? 6 : 2;
+        const int24_t t = mix8(a[1], b[1], u), d = mix8(a[2], b[2], u);
+        p->v[k] = mix8(a[0], b[0], u);
+        p->v[4 + k] = mix8(t, d, v0);
+        p->v[8 + k] = mix8(t, d, v1);
+    }
+}
+
+// The furnace record r of chunk ch: into projected[] and filled. 0 when the frame is done
+static uint8_t furnaceDraw(const chunk_t *ch, const int8_t (*r)[5], uint8_t runs, uint8_t y_in) {
+    if (num_projected >= max_projected) {
+        return 0;
+    }
+    projected_box_t *box = projected;
+    if (!projectRecords(r, 1, box, 1, cam_bias_x + ch->ox, cam_bias_z + ch->oz, runs, y_in)) {
+        return 1;
+    }
+    uint8_t f = (uint8_t)r[0][4] & (FACE_XP | FACE_XN | FACE_ZP | FACE_ZN);
+    f &= (uint8_t)-f;                   // the lowest: the front
+    uint8_t k = 1;
+    if ((f & box->faces) && (box->kind == BOX_AXIS || box->kind == BOX_GEN)) {
+        // the vertical edges of corners 0 .. 3: {x, top, bottom}
+        int24_t e[4][3];
+        for (uint8_t i = 0; i < 4; i++) {
+            if (box->kind == BOX_GEN) {
+                e[i][0] = box->v[i];
+                e[i][1] = box->v[4 + i];
+                e[i][2] = box->v[8 + i];
+            } else {                    // near left, near right, far left, far right
+                const int24_t *a = &box->v[i & 2 ? 4 : 0];
+                int24_t *c = e[cam_axis_corner[i]];
+                c[0] = a[i & 1];
+                c[1] = a[2];
+                c[2] = a[3];
+            }
+        }
+        // the front's corners (FACE_* corner pairs, engine.h), left one first on screen
+        static const uint8_t pair[9] = {0, 0x13, 0x02, 0, 0x23, 0, 0, 0, 0x01};
+        const int24_t *a = e[pair[f] >> 4], *b = e[pair[f] & 15];
+        if (a[0] > b[0]) {
+            const int24_t *t = a;
+            a = b;
+            b = t;
+        }
+        projected[2] = *box;
+        // coal's sides: the vent its z side (dark grey and black), the fire door its x side (black)
+        const uint8_t coal = box->mat & (uint8_t)~(MAT_COUNT - 1);
+        furnaceSquare(&projected[0], FACE_ZN, coal, a, b, 1, 3);
+        furnaceSquare(&projected[1], FACE_XP, coal, a, b, 4, 7);
+        k = 3;
+    }
+    num_projected += k;
+    return fillLogged(k);
+}
+
+// projectRange over a chunk's records, with its torches and furnaces drawn where they sort
 static uint8_t projectChunk(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n, uint8_t runs, uint8_t y_in) {
-    if (!(ch->light & CHUNK_LAMPS)) {
+    if (!(ch->light & (CHUNK_LAMPS | CHUNK_FURNACE))) {
         return projectRange(ch->ox, ch->oz, rec, n, runs, y_in);
     }
     uint8_t start = 0;
     for (uint8_t i = 0; i < n; i++) {
         const int8_t *r = rec[i];
+        const uint8_t m = (uint8_t)r[3] & (MAT_COUNT - 1);
         // y cell 0 (Y 1): a lamp in the ground's surface stays a block
-        if (((uint8_t)r[3] & (MAT_COUNT - 1)) != MAT_LAMP || ((uint8_t)r[4] & FACE_RUN_REC) || r[1] == 1) {
+        if ((m != MAT_LAMP && m != MAT_FURNACE) || ((uint8_t)r[4] & FACE_RUN_REC) || r[1] == 1) {
             continue;
         }
         if (i > start && !projectRange(ch->ox, ch->oz, rec + start, (uint8_t)(i - start), runs, y_in)) {
             return 0;
         }
         start = (uint8_t)(i + 1);
-        if (!torchDraw(ch, r)) {
+        if (!(m == MAT_LAMP ? torchDraw(ch, r) : furnaceDraw(ch, &rec[i], runs, y_in))) {
             return 0;
         }
     }

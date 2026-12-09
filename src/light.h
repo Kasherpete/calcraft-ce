@@ -18,6 +18,7 @@
 #define CHUNK_LAMPS      1      // has lamp voxels
 #define CHUNK_LIT        2      // has lit voxels
 #define CHUNK_SHADED     4      // has shadows
+#define CHUNK_FURNACE    8      // has furnace voxels (scene.c draws their fronts)
 
 #define SHADE_FULL       1      // by day, the light levels that mean "shadowed": a full step darker,
 #define SHADE_HALF       2      // half a step (near a lamp)
@@ -33,7 +34,7 @@
 // shortcut: lamps lighting the ground, the nearest chunks first; raise if far ones go missing
 #define GROUND_LAMPS_MAX 32
 
-// loadChunk: sets CHUNK_LAMPS for the records just copied (none lit yet)
+// loadChunk: sets CHUNK_LAMPS and CHUNK_FURNACE for the records just copied (none lit yet)
 void lightScan(chunk_t *ch);
 // after loading chunks: lights those near a chunk just loaded (fresh[], by window position), and
 // lists the lamps lighting the ground

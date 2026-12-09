@@ -134,20 +134,24 @@ typedef struct {
     inventory_t inv;
 } world_inv_t;
 #ifndef __INTELLISENSE__
-_Static_assert(sizeof(world_inv_t) == 34, "world_inv_t must match utils/make_world.py");
+_Static_assert(sizeof(world_inv_t) == 39, "world_inv_t must match utils/make_world.py");
 #endif
 
-// the inventory block of a world file (world.h), NULL without one
-static const world_inv_t *invBlock(const uint8_t *data, uint24_t size) {
+// an inventory block of a world file (world.h) with this magic and length, NULL without one
+static const uint8_t *invFind(const uint8_t *data, uint24_t size, const char *magic, uint8_t len) {
     const world_header_t *h = (const world_header_t *)data;
     uint24_t at = sizeof(world_header_t) + (uint24_t)h->size_x * h->size_z * sizeof(world_chunk_t);
     if (mobBlock(data, size)) {
         at += sizeof(world_mobs_t);
     }
-    if (at + sizeof(world_inv_t) > size || memcmp(data + at, INV_MAGIC, 4) != 0) {
+    if (at + len > size || memcmp(data + at, magic, 4) != 0) {
         return NULL;
     }
-    return (const world_inv_t *)(data + at);
+    return data + at;
+}
+
+static const world_inv_t *invBlock(const uint8_t *data, uint24_t size) {
+    return (const world_inv_t *)invFind(data, size, INV_MAGIC, sizeof(world_inv_t));
 }
 
 static void putInv(world_inv_t *b) {
@@ -459,6 +463,16 @@ uint8_t worldOpen(const char *appvar) {
     }
     const world_inv_t *ib = invBlock(data, records_end);
     inventory = ib ? ib->inv : inventory_default;
+    // an old block (INV_MAGIC_OLD): its 27 slots and 3 counts, the furnace empty. worldCheck
+    // skipped it (the records start after it), so it is checked here
+    const uint8_t *old = ib ? NULL : invFind(data, records_end, INV_MAGIC_OLD, 4 + INV_SLOTS + 3);
+    if (old) {
+        memcpy(inventory.slot, old + 4, INV_SLOTS);
+        memcpy(inventory.count, old + 4 + INV_SLOTS, 3);
+        if (!inventoryValid(&inventory)) {
+            inventory = inventory_default;
+        }
+    }
     editLoad((const edit_t *)(data + base), edits_n);
     return WORLD_OK;
 }

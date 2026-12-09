@@ -46,12 +46,20 @@ void hudSaving(void);
 // (0 .. MAT_COUNT - 1), an item or INV_EMPTY. Every block is in exactly one slot and never runs out;
 // an item has a slot once its count is above 0. Moving swaps two slots, so nothing is ever lost
 #define INV_SLOTS    27
-#define ITEM_KINDS   3                  // item MAT_COUNT + MOB_*: what that mob drops
+// then the furnace's input, fuel and output slots (one furnace's worth, shared by every furnace)
+#define FURNACE_IN   INV_SLOTS
+#define FURNACE_FUEL (INV_SLOTS + 1)
+#define FURNACE_OUT  (INV_SLOTS + 2)
+#define ITEM_KINDS   4                  // item MAT_COUNT + MOB_*: what that mob drops; then cooked chicken
+#define ITEM_GUNPOWDER (MAT_COUNT + 1)
+#define ITEM_CHICKEN   (MAT_COUNT + 2)
+#define ITEM_COOKED    (MAT_COUNT + 3)
 #define ITEM_MAX     99                 // of one item
 #define INV_EMPTY    0xff
 typedef struct {
-    uint8_t slot[INV_SLOTS];
+    uint8_t slot[INV_SLOTS + 3];
     uint8_t count[ITEM_KINDS];
+    uint8_t fuel;                       // chicken the gunpowder last burnt still smelts (0 .. 3)
 } inventory_t;                          // as saved in the world file (world.c)
 extern inventory_t inventory;
 extern const inventory_t inventory_default;
@@ -59,8 +67,10 @@ extern const inventory_t inventory_default;
 uint8_t inventoryValid(const inventory_t *v);    // a file's: the rules above hold
 uint8_t inventoryChanged(void);                  // not the default
 void inventoryAdd(uint8_t item);                 // one more of item
-// [prgm] in game: the inventory over the last frame, until [prgm] or [clear]. The game waits
-void inventoryOpen(void);
+// [prgm] in game: the inventory over the last frame, until [prgm] or [clear]. The game waits.
+// furnace: a furnace's panel above it (input, fuel, output): while it shows, raw chicken in the
+// input smelts into cooked chicken, one a second, each gunpowder in the fuel slot burning for 4
+void inventoryOpen(uint8_t furnace);
 extern uint8_t hotbar_slot;                         // the one selected (hotbarSelect)
 // health and hunger in half icons, 0 .. 20 (monsters take health, nothing takes hunger; neither is
 // saved): hotbarOverlay picks up a change

@@ -179,7 +179,7 @@ static void loadChunk(chunk_t *ch, int24_t cx, int24_t cz) {
     ch->n = n;
     ch->runs = runs;
     ch->sorted = 0;
-    const uint8_t lamp = copyVoxels(ch->rec, v, n, &ch->ymin);
+    const uint8_t found = copyVoxels(ch->rec, v, n, &ch->ymin);
     // the runs: the file has them after the voxels (worldOpen checked)
     uint8_t r = 0;
     while (r < n && (v[n - 1 - r].faces & FACE_RUN_REC)) {
@@ -193,8 +193,8 @@ static void loadChunk(chunk_t *ch, int24_t cx, int24_t cz) {
     if (edit_count) {
         editApplyChunk(ch);     // (no call without edits: chunk loads are ~5% faster)
         lightScan(ch);          // the edits may have placed or broken a lamp
-    } else if (lamp) {
-        ch->light = CHUNK_LAMPS;    // what lightScan finds (copyVoxels looked)
+    } else {
+        ch->light = found;          // what lightScan finds (copyVoxels looked)
     }
 }
 

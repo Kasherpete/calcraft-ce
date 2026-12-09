@@ -869,12 +869,16 @@ static uint8_t breakBlock(uint8_t dig) {
     return 1;
 }
 
+// 1 placed, 0 refused, 2 aimed at a furnace (its menu instead)
 static uint8_t placeBlock(void) {
     hit_t h;
-    if (material >= MAT_COUNT) {        // an item or an empty slot
+    if (!raycast(&h, aimRow(), 1) || h.mob != MOB_MAX) {
         return 0;
     }
-    if (!raycast(&h, aimRow(), 1) || h.mob != MOB_MAX) {
+    if (!h.ground && cellAt(h.cell[0], h.cell[1], h.cell[2]) == MAT_FURNACE) {
+        return 2;
+    }
+    if (material >= MAT_COUNT) {        // an item or an empty slot
         return 0;
     }
     // water aimed at ground level goes into the ground: it takes the place of the surface there
@@ -970,12 +974,15 @@ uint8_t editUpdate(uint24_t dt) {
     // place: on the press, then every REPEAT while held. Break (first if both): a mob on the
     // press; a block once held DIG_STEPS on the same target cell (last frame's highlight ray),
     // with the crosshair's bar and crumbs every other step
-    uint8_t dig = 0;
+    uint8_t dig = 0, menu = (pressed & KEY_INVENTORY) ? EDIT_INVENTORY : 0;
     if (pressed & (KEY_BREAK | KEY_PLACE)) {
         repeat_time = 0;
         attacked = 0;
-        if (!((pressed & KEY_BREAK) ? breakBlock(0) : placeBlock())) {     // the X once per press
-            denied();
+        const uint8_t done = (pressed & KEY_BREAK) ? breakBlock(0) : placeBlock();
+        if (!done) {
+            denied();       // the X once per press
+        } else if (done == 2) {
+            menu = EDIT_FURNACE;
         }
     } else if (!attacked && (keys & KEY_BREAK)) {
         if (target_ok && !target.ground) {
@@ -1037,7 +1044,7 @@ uint8_t editUpdate(uint24_t dt) {
         memcpy(target_from, from, sizeof from);
         target_ok = raycast(&target, aimRow(), 0);
     }
-    return pressed & KEY_INVENTORY;
+    return menu;
 }
 
 #pragma clang attribute pop

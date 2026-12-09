@@ -46,11 +46,14 @@ File format (all little endian, src/world.h has the same as C structs):
     4   1  number of mobs (0 .. 8)
     5  80  8 entries of 10 bytes, the unused ones zero: x, z, y (int24, 1/256 cells; y the feet,
            down positive, the ground 0), type (0 zombie, 1 creeper, 2 chicken)
-  inventory block (optional, written by the game after the mob block or in its place), 34 bytes
-    0   4  magic "VXIV"
-    4  27  slots, the first 9 the hotbar: a block (0 .. 15), an item (16 rotten flesh, 17
-           gunpowder, 18 raw chicken) or 255 empty; every block once, an item once if its count > 0
-   31   3  item counts (0 .. 99)
+  inventory block (optional, written by the game after the mob block or in its place), 39 bytes
+    0   4  magic "VXI2"
+    4  30  slots, the first 9 the hotbar, the last 3 the furnace's input, fuel and output: a block
+           (0 .. 15), an item (16 rotten flesh, 17 gunpowder, 18 raw chicken, 19 cooked chicken) or
+           255 empty; every block once, an item once if its count > 0
+   34   4  item counts (0 .. 99)
+   38   1  chicken the furnace's last gunpowder still smelts (0 .. 3)
+    (older builds wrote "VXIV", 34 bytes: 27 slots and 3 counts; the game still reads it)
   records, 4 bytes each: a voxel or a run
     0   1  x + 8 z, x and z within the chunk (0 .. 7): world cell (8 cx + x, 8 cz + z)
     1   1  y cell (int8, -96 .. 95). y grows downward and the ground is at y = 0, so a floor
@@ -113,7 +116,7 @@ RUN = 0x80                      # a run record
 RUN_MAX = 8                     # cells per run (a chunk row)
 # the materials (colours.c)
 COAL, OBSIDIAN, DIRT, GRASS, LOG, COBBLE, STONE, SNOW = range(8)
-BRICKS, PLANKS, LAMP, LEAVES, WATER, GRAVEL, MOSSY, SAND = range(8, 16)
+BRICKS, PLANKS, LAMP, LEAVES, WATER, GRAVEL, FURNACE, SAND = range(8, 16)
 RUN_MIN = 3                     # shorter rows of faces stay faces: a run costs about what 2 save
 FACES = ((1, 0, 0, 0x01), (-1, 0, 0, 0x02), (0, 0, 1, 0x04), (0, 0, -1, 0x08),
          (0, -1, 0, 0x10), (0, 1, 0, 0x20))         # neighbour offset, FACE_* (y grows downward)
@@ -170,7 +173,7 @@ class World:
             lines = {}              # (fixed coordinate, y, material) -> positions along the run axis
             for (x, y, z), mat in cells.items():
                 # y = 0: never a rectangle (project.S). A lamp is a torch, not faces
-                if y != 0 and mat != LAMP and self.faces(x, y, z) & bit:
+                if y != 0 and mat not in (LAMP, FURNACE) and self.faces(x, y, z) & bit:
                     key, pos = ((x, y, mat), z) if orient == 1 else ((z, y, mat), x)
                     lines.setdefault(key, []).append(pos)
             for (fixed, y, mat), ps in lines.items():
@@ -341,7 +344,7 @@ def preset_test():
     for x in range(4, 44):
         if x % 10 in (3, 4):
             continue
-        w.box(x, x, -2, -1, 40, 40, MOSSY)
+        w.box(x, x, -2, -1, 40, 40, COBBLE)
 
     # trees
     for x, z in ((5, 5), (11, 9), (42, 30), (36, 36), (6, 28), (30, 6), (44, 44), (12, 44),
@@ -403,7 +406,7 @@ def preset_random():
         if abs(x - 24) < 3 and abs(z - 24) < 3:
             continue
         dx, dz, h = rng.randint(0, 2), rng.randint(0, 2), rng.randint(1, 5)
-        mat = rng.choice([m for m in range(1, 16) if m not in (GRASS, LAMP)])
+        mat = rng.choice([m for m in range(1, 16) if m not in (GRASS, LAMP, FURNACE)])
         w.box(x, x + dx, -h, -1, z, z + dz, mat)
     w.spawn = (24, 24, 0)
     return w
@@ -560,7 +563,7 @@ def preset_tutorial():
 
     # the corners: tall pillars of different blocks, seen from afar
     for (x, z), mat in zip(((16, 16), (n - 18, 16), (16, n - 18), (n - 18, n - 18)),
-                           (BRICKS, GRAVEL, MOSSY, COBBLE)):
+                           (BRICKS, GRAVEL, STONE, COBBLE)):
         w.box(x, x + 1, -10, -1, z, z + 1, mat)
 
     # lone trees and rocks elsewhere, off the paths
@@ -640,7 +643,7 @@ def preset_plains():
     # a ruined wall across the south
     for x in range(c - 30, c + 30):
         if rng.random() < 0.7:
-            w.box(x, x, -rng.randint(1, 3), -1, c - 50, c - 50, MOSSY)
+            w.box(x, x, -rng.randint(1, 3), -1, c - 50, c - 50, COBBLE)
 
     # a snow tower to the east, a pond to the west
     tower(w, c + 60, c - 10, r=2, h=10, wall=SNOW, top=BRICKS)

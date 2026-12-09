@@ -189,9 +189,10 @@ static int play(void) {
                 titlePause(worldCanSave(NULL, NULL, edit_count));
             } else {
                 playerUpdate(dt);
-                if (editUpdate(dt)) {   // before projectScene: it may change chunks
+                const uint8_t menu = editUpdate(dt);   // before projectScene: it may change chunks
+                if (menu) {
                     crosshairShow(0);
-                    inventoryOpen();
+                    inventoryOpen(menu == EDIT_FURNACE);
                     editResume();       // the selected slot may hold something else now
                 }
                 day_time += dt;

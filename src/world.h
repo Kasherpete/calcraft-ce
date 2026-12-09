@@ -33,8 +33,10 @@
 // none; older builds of the game skip over it. (Its first byte is no valid record or log entry.)
 #define MOB_MAGIC        "VXMB"
 // The inventory: an optional block (world_inv_t, world.c) after the mob block, or in its place: the
-// magic, then inventory_t (hud.h). A file without it has the default one; older builds skip it
-#define INV_MAGIC        "VXIV"
+// magic, then inventory_t (hud.h). A file without it has the default one; older builds skip it.
+// "VXIV" is the block before the furnace (27 slots, 3 counts): read, and replaced when merged
+#define INV_MAGIC        "VXI2"
+#define INV_MAGIC_OLD    "VXIV"
 #define WORLD_LIST_MAX   16        // worlds worldScan lists (the rest are left out)
 #define WORLD_VERSION    3
 #define WORLD_NAME_LEN   16        // name bytes, NUL terminated

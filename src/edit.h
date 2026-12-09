@@ -60,7 +60,9 @@ void editApplyChunk(chunk_t *ch);
 void editResume(void);
 
 // in game, after playerUpdate and before projectScene: the keys, the crosshair, and the edits.
-// Not 0 if [prgm] was pressed (the inventory is wanted)
+// Not 0 if a menu is wanted: EDIT_INVENTORY ([prgm]), EDIT_FURNACE (place pressed on a furnace)
+#define EDIT_INVENTORY  1
+#define EDIT_FURNACE    2
 uint8_t editUpdate(uint24_t dt);
 // in game, a few times a frame (as titlePoll): a key tapped for less than a frame still counts
 void editPoll(void);
