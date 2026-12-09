@@ -43,25 +43,28 @@ void hudSaving(void);
 // projectScene) turns it on or off and draws it into both frames when it is new or changed
 #define HOTBAR_SLOTS  9
 // The inventory: INV_SLOTS slots, the first HOTBAR_SLOTS of them the hotbar. A slot holds a block
-// (0 .. MAT_COUNT - 1), an item or INV_EMPTY. Every block is in exactly one slot and never runs out;
-// an item has a slot once its count is above 0. Moving swaps two slots, so nothing is ever lost
+// (0 .. MAT_COUNT - 1), an item or INV_EMPTY. Every block is in exactly one slot and never runs out,
+// but TNT (the first gunpowder) and glass (smelting sand) only once unlocked; an item has a slot
+// once its count is above 0. Moving swaps two slots, so nothing is ever lost
 #define INV_SLOTS    27
 // then the furnace's input, fuel and output slots (one furnace's worth, shared by every furnace)
 #define FURNACE_IN   INV_SLOTS
 #define FURNACE_FUEL (INV_SLOTS + 1)
 #define FURNACE_OUT  (INV_SLOTS + 2)
-#define ITEM_KINDS   4                  // item MAT_COUNT + MOB_*: what that mob drops; then cooked chicken
+#define ITEM_KINDS   5                  // item MAT_COUNT + MOB_*: what that mob drops; then smelted ones
 #define ITEM_GUNPOWDER (MAT_COUNT + 1)
 #define ITEM_CHICKEN   (MAT_COUNT + 2)
 #define ITEM_COOKED    (MAT_COUNT + 3)
+#define ITEM_CHARCOAL  (MAT_COUNT + 4)
 #define ITEM_MAX     99                 // of one item
 #define INV_EMPTY    0xff
 typedef struct {
     uint8_t slot[INV_SLOTS + 3];
     uint8_t count[ITEM_KINDS];
-    uint8_t fuel;                       // chicken the gunpowder last burnt still smelts (0 .. 3)
+    uint8_t fuel;                       // smelts the fuel last burnt still gives (0 .. 7)
     uint8_t fur_x, fur_z;               // the furnace last opened: its cell's low bytes (the window
     int8_t  fur_y;                      // is narrower than 256), FUR_NONE in fur_y if none
+    uint8_t achieved[4];                // achievement bits
 } inventory_t;                          // as saved in the world file (world.c)
 #define FUR_NONE     127                          // as saved in the world file (world.c)
 extern inventory_t inventory;
@@ -75,8 +78,9 @@ void inventoryAdd(uint8_t item);                 // one more of item
 void inventoryOpen(uint8_t furnace);
 // the furnace at cell (x, y, z) is the one whose slots the menu shows and that glows while cooking
 void furnaceAt(int24_t x, int24_t y, int24_t z);
-// raw chicken in the furnace's input cooks, one a second, each gunpowder in its fuel slot burning
-// for 4 (hudUpdate, and the menu while it shows). Set while it cooks (scene.c: the door glows)
+// the furnace smelts one a second (hudUpdate, and the menu while it shows): raw chicken into cooked,
+// logs into charcoal, sand unlocks glass; gunpowder burns for 4, charcoal for 8. Set while it
+// smelts (scene.c: the door glows)
 extern uint8_t furnace_cooking;
 // eat the cooked chicken in hotbar slot s: 1, or 0 if not hungry
 uint8_t hudEat(uint8_t s);

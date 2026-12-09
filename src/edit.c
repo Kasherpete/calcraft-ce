@@ -275,10 +275,18 @@ static uint8_t windowPos(const chunk_t *ch) {
     return (uint8_t)((ch->cz - win_cz + WINDOW_HALF) * WINDOW + (ch->cx - win_cx + WINDOW_HALF));
 }
 
-// Cell (x, y, z) becomes material mat (EDIT_AIR: empty): the log, the chunk's records, the
-// exposed faces, the collision grid. 0 if it cannot be done (outside the world or the window, the
-// chunk or the log full)
-static uint8_t editSet(int24_t x, int24_t y, int24_t z, uint8_t mat) {
+// window positions whose exposed faces editFinish recomputes: EXPOSE, plus RELIGHT for the chunk
+// edited itself (LAMP: a lamp came or went)
+#define EXPOSE   1
+#define RELIGHT  2
+#define LAMP     4
+static uint8_t expose_due[WINDOW_N];
+
+// Cell (x, y, z) becomes material mat (EDIT_AIR: empty): the log and the chunk's records; the
+// exposed faces, light and collision wait for editFinish (an explosion does many cells, then one
+// recompute per chunk). 0 if it cannot be done (outside the world or the window, the chunk or
+// the log full)
+static uint8_t editCell(int24_t x, int24_t y, int24_t z, uint8_t mat) {
     const int24_t cx = x >> 3, cz = z >> 3;
     if (chunkIndex(cx, cz) < 0 || y < WORLD_Y_MIN || y > WORLD_Y_MAX) {
         return 0;
@@ -318,23 +326,45 @@ static uint8_t editSet(int24_t x, int24_t y, int24_t z, uint8_t mat) {
 
     // the exposed faces: the chunk, and a neighbour the cell touches
     const uint8_t w = windowPos(ch);
-    computeExposure(w);
+    expose_due[w] |= (uint8_t)(EXPOSE | RELIGHT | (lamp ? LAMP : 0));
     if (lx == 0 && win_wx[w] > 0) {
-        computeExposure(w - 1);
+        expose_due[w - 1] |= EXPOSE;
     }
     if (lx == CHUNK_SIZE - 1 && win_wx[w] < WINDOW - 1) {
-        computeExposure(w + 1);
+        expose_due[w + 1] |= EXPOSE;
     }
     if (lz == 0 && w >= WINDOW) {
-        computeExposure(w - WINDOW);
+        expose_due[w - WINDOW] |= EXPOSE;
     }
     if (lz == CHUNK_SIZE - 1 && w < WINDOW_N - WINDOW) {
-        computeExposure(w + WINDOW);
+        expose_due[w + WINDOW] |= EXPOSE;
     }
-    lightEdit(w, lamp);
+    return 1;
+}
+
+// after editCell: the exposed faces, light and collision of the chunks it changed
+static void editFinish(void) {
+    for (uint8_t w = 0; w < WINDOW_N; w++) {
+        if (expose_due[w]) {
+            computeExposure(w);
+        }
+    }
+    for (uint8_t w = 0; w < WINDOW_N; w++) {
+        if (expose_due[w] & RELIGHT) {
+            lightEdit(w, expose_due[w] & LAMP);
+        }
+    }
+    memset(expose_due, 0, sizeof expose_due);
     collideInvalidate();
     STALE;
-    return 1;
+}
+
+static uint8_t editSet(int24_t x, int24_t y, int24_t z, uint8_t mat) {
+    const uint8_t ok = editCell(x, y, z, mat);
+    if (ok) {
+        editFinish();
+    }
+    return ok;
 }
 
 #pragma clang attribute pop     // per frame: for speed
@@ -698,6 +728,9 @@ static uint8_t walkStart(uint8_t i, uint8_t dir) {
 
 #define ZOMBIE_DAMAGE   4                       // half hearts
 #define CREEPER_DAMAGE  8
+#define TNT_DAMAGE      10
+#define CREEPER_R2      4       // blocks within 2 cells of a creeper break
+static void explode(int24_t x, int24_t y, int24_t z, uint8_t r2, uint8_t damage);
 #define HURT_FRAMES     4                       // of red screen
 #define HURT_COOL       CLOCKS_PER_SEC          // between zombie hits
 #define FUSE_TIME       (5 * CLOCKS_PER_SEC / 2)
@@ -752,9 +785,9 @@ void mobMove(uint24_t dt) {
             } else if (away > FUSE_OUT || high > FUSE_OUT * 256) {
                 w->fuse = 0;
             } else if ((w->fuse += dt) >= FUSE_TIME) {
-                mobRemove(i);       // it breaks no blocks
-                screen_flash = 2;
-                hurtPlayer(CREEPER_DAMAGE);
+                const int24_t x = MOB_CELL(m->x), y = MOB_CELL(m->y) - 1, z = MOB_CELL(m->z);
+                mobRemove(i);
+                explode(x, y, z, CREEPER_R2, CREEPER_DAMAGE);
                 break;
             }
         }
@@ -870,13 +903,115 @@ static uint8_t breakBlock(uint8_t dig) {
     return 1;
 }
 
-// 1 placed (or eaten), 0 refused, 2 aimed at a furnace (its menu instead)
+// ---- TNT: lit by place aimed at it, it flashes white (its record's block swapped with snow's
+// every 1/4 s: not in the log, so never saved) and explodes after TNT_FUSE. Creepers explode too
+#define TNT_MAX      8
+#define TNT_FUSE     (3 * CLOCKS_PER_SEC)
+#define TNT_CHAIN    (CLOCKS_PER_SEC / 2)       // TNT lit by an explosion
+#define TNT_R2       6                          // blocks within sqrt(r2) cells break
+#define MAT_SNOW     7
+typedef struct {
+    int24_t  x, y, z;
+    uint24_t fuse;              // clock ticks left
+    uint8_t  white;             // shown as snow now
+} tnt_t;
+static tnt_t tnt[TNT_MAX];
+static uint8_t tnt_n;
+
+static tnt_t *tntAt(int24_t x, int24_t y, int24_t z) {
+    for (uint8_t i = 0; i < tnt_n; i++) {
+        if (tnt[i].x == x && tnt[i].y == y && tnt[i].z == z) {
+            return &tnt[i];
+        }
+    }
+    return NULL;
+}
+
+static void tntLight(int24_t x, int24_t y, int24_t z, uint24_t fuse) {
+    if (tnt_n < TNT_MAX && !tntAt(x, y, z)) {
+        tnt_t *t = &tnt[tnt_n++];
+        t->x = x;
+        t->y = y;
+        t->z = z;
+        t->fuse = fuse;
+        t->white = 0;
+    }
+}
+
+// Blocks within sqrt(r2) (at most 2) cells of (x, y, z) break (not the ground), TNT there lights,
+// mobs there die (their drops into the inventory); the player near it is hurt
+static void explode(int24_t x, int24_t y, int24_t z, uint8_t r2, uint8_t damage) {
+    for (int8_t dy = -2; dy <= 2; dy++) {
+        for (int8_t dz = -2; dz <= 2; dz++) {
+            for (int8_t dx = -2; dx <= 2; dx++) {
+                if (dx * dx + dy * dy + dz * dz > r2) {
+                    continue;
+                }
+                const int24_t cx = x + dx, cy = y + dy, cz = z + dz;
+                const uint8_t i = mobAt(cx, cy, cz);
+                if (i != MOB_MAX) {
+                    inventoryAdd(MAT_COUNT + mobs[i].type);
+                    mobRemove(i);
+                }
+                const uint8_t m = cellAt(cx, cy, cz);
+                if (cy >= 0 || m == EDIT_AIR || m == OUTSIDE || ((dx | dy | dz) && tntAt(cx, cy, cz))) {
+                    continue;
+                }
+                if (m == MAT_TNT && (dx | dy | dz)) {
+                    tntLight(cx, cy, cz, TNT_CHAIN);
+                } else {
+                    editCell(cx, cy, cz, EDIT_AIR);
+                }
+            }
+        }
+    }
+    editFinish();
+    particleCrumbs(x, y, z, 6);         // stone
+    screen_flash = 2;
+    const int24_t px = CELL_OF(player_x) - x, py = CELL_OF(player_y) - y, pz = CELL_OF(player_z) - z;
+    if ((px < 0 ? -px : px) + (pz < 0 ? -pz : pz) <= 4 && py >= -3 && py <= 3) {
+        hurtPlayer(damage);
+    }
+}
+
+void tntUpdate(uint24_t dt) {
+    for (uint8_t i = 0; i < tnt_n;) {
+        tnt_t *t = &tnt[i];
+        chunk_t *ch = windowChunk(t->x >> 3, t->z >> 3);
+        const uint8_t r = ch ? findRecord(ch, t->x & 7, (int8_t)(t->y + 1), t->z & 7) : NOT_FOUND;
+        if (r == NOT_FOUND) {           // broken, or out of the window: it goes out
+            *t = tnt[--tnt_n];
+            continue;
+        }
+        if (t->fuse <= dt) {
+            const int24_t x = t->x, y = t->y, z = t->z;
+            *t = tnt[--tnt_n];          // first: explode may light more
+            explode(x, y, z, TNT_R2, TNT_DAMAGE);
+            continue;
+        }
+        t->fuse -= dt;
+        const uint8_t white = (uint8_t)(t->fuse >> 13) & 1;
+        if (white != t->white) {
+            t->white = white;
+            int8_t *b = &ch->rec[r][3];
+            *b = (int8_t)(((uint8_t)*b & ~(MAT_COUNT - 1)) | (white ? MAT_SNOW : MAT_TNT));
+        }
+        i++;
+    }
+}
+
+// 1 placed (or eaten, or TNT lit), 0 refused, 2 aimed at a furnace (its menu instead)
 static uint8_t placeBlock(void) {
     hit_t h;
     const uint8_t hit = raycast(&h, aimRow(), 1) && h.mob == MOB_MAX;
-    if (hit && !h.ground && cellAt(h.cell[0], h.cell[1], h.cell[2]) == MAT_FURNACE) {
+    const uint8_t aimed = hit && !h.ground ? cellAt(h.cell[0], h.cell[1], h.cell[2]) : EDIT_AIR;
+    if (aimed == MAT_FURNACE) {
         furnaceAt(h.cell[0], h.cell[1], h.cell[2]);
         return 2;
+    }
+    if (aimed == MAT_TNT) {
+        tntLight(h.cell[0], h.cell[1], h.cell[2], TNT_FUSE);
+        return 1;
     }
     if (material == ITEM_COOKED) {
         if (!hudEat(hotbar_slot)) {

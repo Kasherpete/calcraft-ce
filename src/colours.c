@@ -15,7 +15,7 @@
 // bytes mixing the palette (utils/gen_palette.py). A byte of two different colours shows as a
 // texture; coal and obsidian swap theirs between top and z side, which keeps the edge visible
 const uint8_t blocks[MAT_COUNT][4] = {
-    {0x05, 0x00, 0x50, 0x00},   //  0 coal block
+    {0x75, 0x88, 0x87, 0x88},   //  0 TNT (MAT_TNT): red, the z side banded white, a grey fuse top
     {0x10, 0x00, 0x01, 0x00},   //  1 obsidian
     {0x44, 0x22, 0x42, 0x22},   //  2 dirt
     {0xbb, 0x22, 0x42, 0x22},   //  3 grass: dirt sides
@@ -28,7 +28,7 @@ const uint8_t blocks[MAT_COUNT][4] = {
     {0xaa, 0xa9, 0xaa, 0xa9},   // 10 lamp (MAT_LAMP)
     {0x3b, 0x32, 0x33, 0x32},   // 11 oak leaves
     {0xee, 0x11, 0xe1, 0x11},   // 12 water
-    {0xd4, 0x52, 0x64, 0x52},   // 13 gravel
+    {0xc7, 0xcc, 0x7c, 0xcc},   // 13 glass (MAT_GLASS): sky blue and white, opaque
     {0xd6, 0x55, 0x65, 0x55},   // 14 furnace (MAT_FURNACE): stone with a lighter top
     {0xff, 0x99, 0xf9, 0x99},   // 15 sand
 };

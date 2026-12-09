@@ -85,10 +85,10 @@ uint8_t hud_hunger = 20;
 #define E  INV_EMPTY
 const inventory_t inventory_default = {
     {3, 2, 6, 5, 4, 9, 8, 15, MAT_LAMP,
-     0, 1, 7, 11, 12, 13, 14, E, E,
+     1, 7, 11, 12, 14, E, E, E, E,
      E, E, E, E, E, E, E, E, E,
      E, E, E},
-    {0}, 0, 0, 0, FUR_NONE
+    {0}, 0, 0, 0, FUR_NONE, {0}
 };
 #undef E
 inventory_t inventory;                  // worldOpen sets it
@@ -156,6 +156,16 @@ static const char food[8][10] = {
 };
 
 // the items (cooked chicken is food[]): G grey, S dark grey, L leaf green, P pale (sand)
+static const char charcoal[8][10] = {
+    ".........",
+    "...KKK...",
+    "..KSSSK..",
+    ".KSKSSSK.",
+    ".KSSSKSK.",
+    ".KSSKSSK.",
+    "..KSSSK..",
+    "...KKK...",
+};
 static const char chicken[8][10] = {
     "....KKK..",
     "...KPPPK.",
@@ -377,7 +387,7 @@ static void slot(uint24_t x, uint24_t y, uint8_t item) {
         return;
     }
     const uint8_t k = item - MAT_COUNT;     // in mob order
-    const char (*spr)[10] = item == MAT_LAMP ? torch : k == 0 ? flesh : k == 1 ? gunpowder : k == 2 ? chicken : food;
+    const char (*spr)[10] = item == MAT_LAMP ? torch : k == 0 ? flesh : k == 1 ? gunpowder : k == 2 ? chicken : k == 3 ? food : charcoal;
     // each sprite pixel 2 x 2: a byte (x + 1 is even) in two rows
     uint8_t *p = hb_frame + (y + 3) * 160 + ((x + 1) >> 1);
     for (uint8_t j = 0; j < 8; j++, p += 320) {
@@ -454,7 +464,7 @@ void hotbarSelect(uint8_t slot) {
 
 uint8_t inventoryValid(const inventory_t *v) {
     uint8_t seen[MAT_COUNT + ITEM_KINDS] = {0};
-    if (v->fuel > 3) {
+    if (v->fuel > 7) {
         return 0;
     }
     for (uint8_t i = 0; i < INV_SLOTS + 3; i++) {
@@ -470,7 +480,7 @@ uint8_t inventoryValid(const inventory_t *v) {
         }
     }
     for (uint8_t i = 0; i < MAT_COUNT; i++) {
-        if (!seen[i]) {
+        if (!seen[i] && i != MAT_TNT && i != MAT_GLASS) {
             return 0;
         }
     }
@@ -489,14 +499,35 @@ uint8_t inventoryChanged(void) {
     return memcmp(&inventory, &inventory_default, sizeof inventory) != 0;
 }
 
+// a slot for something new: the first empty one (there is one: INV_SLOTS); smelted (out), the
+// furnace's output if empty
+static uint8_t freeSlot(uint8_t out) {
+    uint8_t i = out && inventory.slot[FURNACE_OUT] == INV_EMPTY ? FURNACE_OUT : 0;
+    while (inventory.slot[i] != INV_EMPTY) {
+        i++;
+    }
+    return i;
+}
+
+static uint8_t has(uint8_t block) {
+    return memchr(inventory.slot, block, INV_SLOTS + 3) != NULL;
+}
+
+// a locked block (MAT_TNT, MAT_GLASS) into the inventory, if not there yet
+static void unlock(uint8_t block, uint8_t out) {
+    if (!has(block)) {
+        inventory.slot[freeSlot(out)] = block;
+        hotbar_dirty = 1;
+    }
+}
+
 void inventoryAdd(uint8_t item) {
     uint8_t *n = &inventory.count[item - MAT_COUNT];
-    if (*n == 0) {      // the first: the first empty slot (there is one: INV_SLOTS); smelted: the output
-        uint8_t i = item == ITEM_COOKED && inventory.slot[FURNACE_OUT] == INV_EMPTY ? FURNACE_OUT : 0;
-        while (inventory.slot[i] != INV_EMPTY) {
-            i++;
-        }
-        inventory.slot[i] = item;
+    if (item == ITEM_GUNPOWDER) {
+        unlock(MAT_TNT, 0);
+    }
+    if (*n == 0) {      // the first; smelted ones (cooked chicken, charcoal) into the output
+        inventory.slot[freeSlot(item >= ITEM_COOKED)] = item;
     }
     if (*n < ITEM_MAX) {
         (*n)++;
@@ -572,21 +603,40 @@ static void itemTake(uint8_t s) {
     }
 }
 
-// raw chicken in, fuel burning or gunpowder to burn, room for one more cooked
+// what the input smelts into: an item, a block it unlocks, or INV_EMPTY
+__attribute__((noinline)) static uint8_t smeltResult(void) {
+    const uint8_t in = inventory.slot[FURNACE_IN];
+    if (in == ITEM_CHICKEN) {
+        return ITEM_COOKED;
+    }
+    if (in == MAT_LOG) {
+        return ITEM_CHARCOAL;
+    }
+    return in == MAT_SAND && !has(MAT_GLASS) ? MAT_GLASS : INV_EMPTY;
+}
+
+// something to smelt, fuel burning or to burn, room for one more
 __attribute__((noinline)) static uint8_t canSmelt(void) {
-    return inventory.slot[FURNACE_IN] == ITEM_CHICKEN &&
-           (inventory.fuel || inventory.slot[FURNACE_FUEL] == ITEM_GUNPOWDER) &&
-           inventory.count[ITEM_COOKED - MAT_COUNT] < ITEM_MAX;
+    const uint8_t r = smeltResult(), f = inventory.slot[FURNACE_FUEL];
+    return r != INV_EMPTY && (inventory.fuel || f == ITEM_GUNPOWDER || f == ITEM_CHARCOAL) &&
+           (r < MAT_COUNT || inventory.count[r - MAT_COUNT] < ITEM_MAX);
 }
 
 static void smelt(void) {
     if (!inventory.fuel) {
+        inventory.fuel = inventory.slot[FURNACE_FUEL] == ITEM_CHARCOAL ? 8 : 4;
         itemTake(FURNACE_FUEL);
-        inventory.fuel = 4;
     }
     inventory.fuel--;
-    itemTake(FURNACE_IN);
-    inventoryAdd(ITEM_COOKED);
+    const uint8_t r = smeltResult();
+    if (r < MAT_COUNT) {
+        unlock(r, 1);                   // the sand stays: blocks never run out
+        return;
+    }
+    if (r == ITEM_COOKED) {
+        itemTake(FURNACE_IN);           // logs never run out either
+    }
+    inventoryAdd(r);
 }
 
 uint8_t furnace_cooking;
@@ -643,9 +693,9 @@ void hudUpdate(uint24_t dt) {
 // cur: the cursor's position; from: the one picked up, INV_EMPTY if none; stage: the furnace's arrow
 static void inventoryDraw(uint8_t cur, uint8_t from, uint8_t stage) {
     static const char *const names[MAT_COUNT + ITEM_KINDS] = {
-        "coal block", "obsidian", "dirt", "grass", "oak log", "cobblestone", "stone", "snow",
-        "bricks", "oak planks", "torch", "oak leaves", "water", "gravel", "furnace", "sand",
-        "rotten flesh", "gunpowder", "raw chicken", "cooked chicken",
+        "tnt", "obsidian", "dirt", "grass", "oak log", "cobblestone", "stone", "snow",
+        "bricks", "oak planks", "torch", "oak leaves", "water", "glass", "furnace", "sand",
+        "rotten flesh", "gunpowder", "raw chicken", "cooked chicken", "charcoal",
     };
     hotbarDraw();       // the one at the bottom keeps up (it sets hb_frame to the draw buffer)
     panel(INV_Y, INV_H);

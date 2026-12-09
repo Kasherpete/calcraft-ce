@@ -78,6 +78,11 @@
 #define MAT_BOTTOM   3
 #define MAT_COUNT    16    // materials a world may use (the blocks, colours.c)
 #define MAT_LAMP     10    // the block that lights its surroundings (light.h)
+#define MAT_TNT      0     // explodes when lit (edit.c); was the coal block
+#define MAT_OBSIDIAN 1
+#define MAT_LOG      4
+#define MAT_GLASS    13    // unlocked by smelting sand (hud.c); was gravel
+#define MAT_SAND     15
 #define MAT_FURNACE  14    // two squares on its front face (scene.c furnaceDraw)
 #define MAT_WATER    12    // at ground level it is waded through (player.c)
 #define LAMP_REACH   7     // cells, Manhattan distance, a lamp lights (light.h, chunk.S)

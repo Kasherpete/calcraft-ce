@@ -64,6 +64,8 @@ void editResume(void);
 #define EDIT_INVENTORY  1
 #define EDIT_FURNACE    2
 uint8_t editUpdate(uint24_t dt);
+// in game, after mobMove: lit TNT flashes, then explodes
+void tntUpdate(uint24_t dt);
 // in game, a few times a frame (as titlePoll): a key tapped for less than a frame still counts
 void editPoll(void);
 // The highlight of the block the crosshair points at (while it shows): projectScene draws it in

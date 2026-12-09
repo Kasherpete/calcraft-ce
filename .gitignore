@@ -4,3 +4,4 @@ optimizations.md
 bugreports/
 utils/__pycache__
 CLAUDE.md
+.claude/worktrees/

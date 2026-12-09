@@ -134,7 +134,7 @@ typedef struct {
     inventory_t inv;
 } world_inv_t;
 #ifndef __INTELLISENSE__
-_Static_assert(sizeof(world_inv_t) == 42, "world_inv_t must match utils/make_world.py");
+_Static_assert(sizeof(world_inv_t) == 47, "world_inv_t must match utils/make_world.py");
 #endif
 
 // an inventory block of a world file (world.h) with this magic and length, NULL without one

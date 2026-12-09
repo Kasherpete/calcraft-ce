@@ -198,6 +198,7 @@ static int play(void) {
                 day_time += dt;
                 mobSpawn(dt);
                 mobMove(dt);
+                tntUpdate(dt);
                 particleUpdate(dt);
                 hudUpdate(dt);
                 autosave_time += dt;

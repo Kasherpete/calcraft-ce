@@ -33,6 +33,8 @@ cp "$CLIBS" "$OUT/clibs.8xg"; cp "$ARTIFICE" "$OUT/A.8xp"; cp "$PRG" "$OUT/$NAME
 FILES="${FILES-$( [ -f "$ROOT/bin/WORLD.8xv" ] && echo "$ROOT/bin/WORLD.8xv" || true )}"
 EXTRA=""
 for f in $FILES; do cp "$f" "$OUT/"; EXTRA="$EXTRA, \"$(basename "$f")\""; done
+# a program too big for one variable is a launcher plus AppVars (convbin): send its parts too
+for f in "$PRG".*.8xv; do [ -f "$f" ] && cp "$f" "$OUT/" && EXTRA="$EXTRA, \"$(basename "$f")\""; done
 cat > "$OUT/run.json" <<EOF
 {
   "transfer_files": ["clibs.8xg", "A.8xp"$EXTRA, "$NAME.8xp"],

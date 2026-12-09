@@ -46,21 +46,24 @@ File format (all little endian, src/world.h has the same as C structs):
     4   1  number of mobs (0 .. 8)
     5  80  8 entries of 10 bytes, the unused ones zero: x, z, y (int24, 1/256 cells; y the feet,
            down positive, the ground 0), type (0 zombie, 1 creeper, 2 chicken)
-  inventory block (optional, written by the game after the mob block or in its place), 42 bytes
-    0   4  magic "VXI2"
+  inventory block (optional, written by the game after the mob block or in its place), 47 bytes
+    0   4  magic "VXI3"
     4  30  slots, the first 9 the hotbar, the last 3 the furnace's input, fuel and output: a block
-           (0 .. 15), an item (16 rotten flesh, 17 gunpowder, 18 raw chicken, 19 cooked chicken) or
-           255 empty; every block once, an item once if its count > 0
-   34   4  item counts (0 .. 99)
-   38   1  chicken the furnace's last gunpowder still smelts (0 .. 3)
-   39   3  the furnace last opened: cell x, z (low bytes), y (int8; 127 none)
-    (older builds wrote "VXIV", 34 bytes: 27 slots and 3 counts; the game still reads it)
+           (0 .. 15), an item (16 rotten flesh, 17 gunpowder, 18 raw chicken, 19 cooked chicken,
+           20 charcoal) or 255 empty; every block once (TNT and glass once unlocked), an item once
+           if its count > 0
+   34   5  item counts (0 .. 99)
+   39   1  smelts the furnace's last fuel still gives (0 .. 7)
+   40   3  the furnace last opened: cell x, z (low bytes), y (int8; 127 none)
+   43   4  achievement bits
+    (older builds wrote "VXIV", 34 bytes: 27 slots and 3 counts, which the game still reads, and
+    "VXI2", which it ignores)
   records, 4 bytes each: a voxel or a run
     0   1  x + 8 z, x and z within the chunk (0 .. 7): world cell (8 cx + x, 8 cz + z)
     1   1  y cell (int8, -96 .. 95). y grows downward and the ground is at y = 0, so a floor
            tile is y = 0 and a block standing on it y = -1
     voxel:
-    2   1  material (0 .. 15, a block: COAL .. SAND below)
+    2   1  material (0 .. 15, a block: TNT .. SAND below)
     3   1  exposed faces: +x 1, -x 2, +z 4, -z 8, top 16, bottom 32 (engine.h FACE_*): the
            faces whose neighbouring cell is empty (outside the world counts as empty). Plus 64
            (FACE_RUN): every exposed face of the chunk orientation is drawn by a run
@@ -116,8 +119,8 @@ FACE_RUN = 0x40                 # a voxel record: its exposed faces of the chunk
 RUN = 0x80                      # a run record
 RUN_MAX = 8                     # cells per run (a chunk row)
 # the materials (colours.c)
-COAL, OBSIDIAN, DIRT, GRASS, LOG, COBBLE, STONE, SNOW = range(8)
-BRICKS, PLANKS, LAMP, LEAVES, WATER, GRAVEL, FURNACE, SAND = range(8, 16)
+TNT, OBSIDIAN, DIRT, GRASS, LOG, COBBLE, STONE, SNOW = range(8)
+BRICKS, PLANKS, LAMP, LEAVES, WATER, GLASS, FURNACE, SAND = range(8, 16)
 RUN_MIN = 3                     # shorter rows of faces stay faces: a run costs about what 2 save
 FACES = ((1, 0, 0, 0x01), (-1, 0, 0, 0x02), (0, 0, 1, 0x04), (0, 0, -1, 0x08),
          (0, -1, 0, 0x10), (0, 1, 0, 0x20))         # neighbour offset, FACE_* (y grows downward)
@@ -407,7 +410,7 @@ def preset_random():
         if abs(x - 24) < 3 and abs(z - 24) < 3:
             continue
         dx, dz, h = rng.randint(0, 2), rng.randint(0, 2), rng.randint(1, 5)
-        mat = rng.choice([m for m in range(1, 16) if m not in (GRASS, LAMP, FURNACE)])
+        mat = rng.choice([m for m in range(1, 16) if m not in (GRASS, LAMP, FURNACE, TNT)])
         w.box(x, x + dx, -h, -1, z, z + dz, mat)
     w.spawn = (24, 24, 0)
     return w
@@ -564,7 +567,7 @@ def preset_tutorial():
 
     # the corners: tall pillars of different blocks, seen from afar
     for (x, z), mat in zip(((16, 16), (n - 18, 16), (16, n - 18), (n - 18, n - 18)),
-                           (BRICKS, GRAVEL, STONE, COBBLE)):
+                           (BRICKS, SAND, STONE, COBBLE)):
         w.box(x, x + 1, -10, -1, z, z + 1, mat)
 
     # lone trees and rocks elsewhere, off the paths
