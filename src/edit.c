@@ -513,6 +513,11 @@ static void knockBack(uint8_t i) {
     }
     m->x = x;
     m->z = z;
+    // shortcut: it lands at once, not falling over time, and not checking mobs below; upgrade if it shows
+    int24_t y = m->y >> 8;      // the block it stood on: down to the next one or the ground
+    for (uint8_t b; y < 0 && ((b = cellAt(cx, y, cz)) == EDIT_AIR || b == MAT_LAMP); y++) {
+    }
+    m->y = y * 256;
     mob_walk_t *w = &mob_walk[i];
     if (w->rem) {           // hit mid-step: stop at the centre of the cell it was knocked into
         m->x = (x & ~0xff) | 128;

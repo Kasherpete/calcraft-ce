@@ -23,6 +23,7 @@ static int24_t walk_vel   = 0;   // 1/256 units per second, along the view direc
 static int24_t strafe_vel = 0;   // 1/256 units per second, to the right of the view direction
 static int24_t turn_vel   = 0;   // 1/256 steps per second
 static int32_t feet_y     = 0;   // 1/65536 units: the bottom of the body
+static int32_t fall_top   = 0;   // the highest feet_y since the feet last touched ground
 static int24_t fall_vel   = 0;   // 1/256 units per second, downwards
 static uint8_t on_ground  = 0;
 static int24_t eye_height = STAND_HEIGHT;  // 1/65536 units: eases between STAND_ and CROUCH_HEIGHT
@@ -95,6 +96,7 @@ void playerSpawn(void) {
     player_z = ((int32_t)z << 16) + (ONE >> 1);
     player_yaw = (uint24_t)yaw << 16;
     feet_y = (int32_t)feet << 16;   // playerUpdate lifts the player out of anything standing there
+    fall_top = feet_y;
     walk_vel = strafe_vel = turn_vel = fall_vel = 0;
     on_ground = 0;
     eye_height = STAND_HEIGHT;
@@ -287,6 +289,13 @@ static void updateMotion(uint8_t keys, uint24_t dt) {
             fall = 1;           // still probe the ground: on_ground depends on it
         }
         moveVertical(fall);
+        // fall damage: 4 cells down is a half heart, each cell more another (shortcut: water breaks no fall)
+        if (on_ground && feet_y - fall_top >= 4 * ONE) {
+            hurtPlayer((uint8_t)((feet_y - fall_top) >> 16) - 3);
+        }
+        if (on_ground || feet_y < fall_top) {
+            fall_top = feet_y;
+        }
     }
     // ---- wading: feet on the ground plane, in water. The eye eases down as when crouching ----
     player_wading = 0;
