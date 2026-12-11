@@ -94,10 +94,16 @@
 .endm
 
 
-	.section	.text._groundQuads,"ax",@progbits
+	.section	.text._groundEntry,"ax",@progbits
 	.global	_groundQuads
 	.type	_groundQuads,@function
-_groundQuads:
+_groundQuads:			; the body runs from flash (flashcode.c)
+	ld	hl, (_ground_entry)
+	jp	(hl)
+
+	.section	.text._groundQuads,"ax",@progbits
+	.global	_groundBody, _groundBodyEnd
+_groundBody:
 	push	ix
 	ld	ix, 0
 	add	ix, sp			; cx +6, cz +9, ux +12, uz +15, vx +18, vz +21, out +24, mat +27
@@ -587,6 +593,7 @@ _groundQuads:
 	ld	hl, (hl)
 	add	hl, de
 	ret
+_groundBodyEnd:
 
 
 	.section	.bss._groundQuads,"aw",@nobits

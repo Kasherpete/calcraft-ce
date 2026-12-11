@@ -72,10 +72,16 @@
 	sbc	hl, de
 	.endm
 
-	.section	.text._chunkSeen,"ax",@progbits
+	.section	.text._seenEntry,"ax",@progbits
 	.global	_chunkSeen
 	.type	_chunkSeen,@function
-_chunkSeen:
+_chunkSeen:			; the body runs from flash (flashcode.c)
+	ld	hl, (_seen_entry)
+	jp	(hl)
+
+	.section	.text._chunkSeen,"ax",@progbits
+	.global	_seenBody, _seenBodyEnd
+_seenBody:
 	push	ix
 	ld	iy, 0
 	add	iy, sp			; iy + 6 w, 9 yt, 12 yb
@@ -280,6 +286,7 @@ _chunkSeen:
 .Lsat:
 	ld	hl, SAT
 	ret
+_seenBodyEnd:
 
 
 	.section	.bss._chunkSeen,"aw",@nobits
@@ -329,10 +336,16 @@ _chunkSeen:
 #define T_X0	51
 #define T_Z1	54
 
-	.section	.text._cullLoop,"ax",@progbits
+	.section	.text._cullEntry,"ax",@progbits
 	.global	_cullLoop
 	.type	_cullLoop,@function
-_cullLoop:
+_cullLoop:			; the body runs from flash (flashcode.c)
+	ld	hl, (_cull_entry)
+	jp	(hl)
+
+	.section	.text._cullLoop,"ax",@progbits
+	.global	_cullBody, _cullBodyEnd
+_cullBody:
 	push	ix
 	ld	iy, 0
 	add	iy, sp			; iy + 6 row_x, 9 row_z
@@ -507,6 +520,7 @@ _cullLoop:
 	ex	de, hl
 	pop	hl
 	ret
+_cullBodyEnd:
 
 ; window position w = 7 j + i: 3 i, 3 j (offsets into the corner tables)
 	.section	.rodata._cullLoop,"a",@progbits

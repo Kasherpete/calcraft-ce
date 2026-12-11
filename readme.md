@@ -182,8 +182,10 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Added fall damage
 - [x] Currently worlds are fixed-size and the user can't place blocks outside of that limit, remove that restriction and automatically add chunks to the world when the user places a block
 - [x] Look into zx0 compression for worlds, or at least some type of compression
+- [x] Find hot code to put in cache
 - [ ] Possibly add ability to look straight down
-- [ ] Find hot code to put in cache
+- [ ] Fix setting change bug with render dist
+- **NOTE:** If RAM becomes an issue with saving worlds, convert projection tables to 16-bit. It'll save 7kb of memory but decreases performance by 1%.
 
 ## Changelog
 

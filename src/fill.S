@@ -180,10 +180,16 @@
 	.extern	_hotbar_on
 
 ; ==================================================================================================
-	.section	.text._fillBegin,"ax",@progbits
+	.section	.text._beginEntry,"ax",@progbits
 	.global	_fillBegin
 	.type	_fillBegin,@function
-_fillBegin:
+_fillBegin:			; the body runs from flash (flashcode.c)
+	ld	hl, (_begin_entry)
+	jp	(hl)
+
+	.section	.text._fillBegin,"ax",@progbits
+	.global	_beginBody, _beginBodyEnd
+_beginBody:
 	push	ix
 	ld	iy, 0
 	add	iy, sp			; iy + 6 = base
@@ -238,6 +244,7 @@ _fillBegin:
 	ld	(SPAN_LIST_END - SPAN_SIZE + 3), a
 	pop	ix
 	ret
+_beginBodyEnd:
 
 
 ; ==================================================================================================
@@ -1099,10 +1106,16 @@ _fillBodyEnd:
 ; uint8_t fillSees(uint8_t xl, uint8_t xr, uint8_t y0, uint8_t rows): non-zero if one of rows
 ; y0 .. y0 + rows - 1 (rows >= 1, all in the viewport) has an open interval overlapping columns
 ; [xl, xr) (the test of .Lrows_find). projectScene skips a chunk whose screen bounds see nothing
-	.section	.text._fillSees,"ax",@progbits
+	.section	.text._seesEntry,"ax",@progbits
 	.global	_fillSees
 	.type	_fillSees,@function
-_fillSees:
+_fillSees:			; the body runs from flash (flashcode.c)
+	ld	hl, (_sees_entry)
+	jp	(hl)
+
+	.section	.text._fillSees,"ax",@progbits
+	.global	_seesBody, _seesBodyEnd
+_seesBody:
 	push	ix
 	ld	iy, 0
 	add	iy, sp			; iy + 6 xl, 9 xr, 12 y0, 15 rows
@@ -1128,14 +1141,23 @@ _fillSees:
 2:	ld	a, 1
 	pop	ix
 	ret
+_seesBodyEnd:
 
 
 
 ; ==================================================================================================
-	.section	.text._drawSpans,"ax",@progbits
+; The body runs from flash like fillBoxes (flashcode.c): mostly the background's push runs, one
+; opcode byte fetched per 3 bytes written
+	.section	.text._spansEntry,"ax",@progbits
 	.global	_drawSpans
 	.type	_drawSpans,@function
 _drawSpans:
+	ld	hl, (_spans_entry)
+	jp	(hl)
+
+	.section	.text._drawSpans,"ax",@progbits
+	.global	_spansBody, _spansBodyEnd
+_spansBody:
 	push	ix
 	ld	a, i
 	push	af
@@ -1158,7 +1180,92 @@ _drawSpans:
 	; A row nothing was drawn in (one open interval, [0, VIEW_W)) gets both of its LCD rows here,
 	; 320 bytes by push (about 3.3 cycles per byte), and deinterlaceFrame skips it (ldir would cost
 	; about 7.7 per byte). Other open rows get the background in their drawn LCD row only
-	.macro	BG_ROWS
+	call	.Lbg_band
+	ld	a, (_bg_rows + 1)	; the ground in the fog, maybe none
+	or	a, a
+	jp	z, .Lbg_ground
+	ld	iyl, a
+	ld	de, (_bg_dither3)	; even rows
+	ld	bc, (_bg_dither3 + 3)	; odd rows
+	ld	a, (_bg_rows)		; the first row of the band
+	rrca
+	jr	nc, .Lbg_fog_even
+	ld	de, (_bg_dither3 + 3)
+	ld	bc, (_bg_dither3)
+.Lbg_fog_even:
+	ld	(.Lbg_now), de
+	ld	(.Lbg_next), bc
+	call	.Lbg_band
+.Lbg_ground:
+	ld	a, (_bg_rows + 2)	; the ground (none when fog reaches the bottom row)
+	or	a, a
+	jp	z, .Lspans
+	ld	iyl, a
+	ld	a, (_bg_rows + 1)	; the first row of the band
+	ld	b, a
+	ld	a, (_bg_rows)
+	add	a, b
+	rrca
+	ld	de, (_ground_colour3)	; the world ground plane (colours.c)
+	ld	bc, (_ground_colour3 + 3)
+	jr	nc, .Lbg_ground_even
+	ld	de, (_ground_colour3 + 3)
+	ld	bc, (_ground_colour3)
+.Lbg_ground_even:
+	ld	(.Lbg_now), de
+	ld	(.Lbg_next), bc
+	call	.Lbg_band
+
+	; ---- the spans ----
+.Lspans:
+	ld	sp, (.Lspanp)
+	ld	ix, .Ldraw_page
+	ld	iy, .Lpush_page		; the page of the push run (.Llong_tab entries are offsets in it)
+	jp	.Ldraw_next
+
+; the draw page (.Ldraw_page, .Ldraw_next) is in the cursor block (.Lcur)
+
+; long spans: hl = the address past the end, a = push entry, the colour x3 next in the list
+.Llong2:
+	pop	bc
+	dec	hl
+	ld	(hl), c
+	dec	hl
+	ld	(hl), c
+	ld	(.Lpush_sp), sp
+	ld	sp, hl
+	ld	iyl, a
+	jp	(iy)
+.Llong1:
+	pop	bc
+	dec	hl
+	ld	(hl), c
+	ld	(.Lpush_sp), sp
+	ld	sp, hl
+	ld	iyl, a
+	jp	(iy)
+.Llong0:
+	pop	bc
+	ld	(.Lpush_sp), sp
+	ld	sp, hl
+	ld	iyl, a
+	jp	(iy)
+
+.Ldraw_exit:
+	ld	sp, (.Lsave_sp)
+	ld	hl, SPAN_LIST_END - SPAN_SIZE
+	ld	(.Lspanp), hl		; only the end record is left
+	pop	af
+	jp	po, 1f
+	ei
+1:	pop	ix
+	ret
+
+; the background of iyl (>= 1) rows from hl (frame) and ix (row blocks), the colour of the first
+; row in .Lbg_now. One copy for the three bands (sky, fog, ground) keeps the flash module small:
+; sp walks the frame, so the return address is found again through .Lbg_sp
+.Lbg_band:
+	ld	(.Lbg_sp), sp
 1:	ld	de, (.Lbg_now)		; this row the colour of one phase of the checkerboard,
 	ld	bc, (.Lbg_next)		; the next row the other
 	ld	(.Lbg_now), bc
@@ -1227,87 +1334,9 @@ _drawSpans:
 5:	lea	ix, ix + GAP_BLOCK
 	dec	iyl
 	jp	nz, 1b
-	.endm
-	BG_ROWS
-	ld	a, (_bg_rows + 1)	; the ground in the fog, maybe none
-	or	a, a
-	jp	z, .Lbg_ground
-	ld	iyl, a
-	ld	de, (_bg_dither3)	; even rows
-	ld	bc, (_bg_dither3 + 3)	; odd rows
-	ld	a, (_bg_rows)		; the first row of the band
-	rrca
-	jr	nc, .Lbg_fog_even
-	ld	de, (_bg_dither3 + 3)
-	ld	bc, (_bg_dither3)
-.Lbg_fog_even:
-	ld	(.Lbg_now), de
-	ld	(.Lbg_next), bc
-	BG_ROWS
-.Lbg_ground:
-	ld	a, (_bg_rows + 2)	; the ground (none when fog reaches the bottom row)
-	or	a, a
-	jp	z, .Lspans
-	ld	iyl, a
-	ld	a, (_bg_rows + 1)	; the first row of the band (no push: sp is in
-	ld	b, a			; the frame)
-	ld	a, (_bg_rows)
-	add	a, b
-	rrca
-	ld	de, (_ground_colour3)	; the world ground plane (colours.c)
-	ld	bc, (_ground_colour3 + 3)
-	jr	nc, .Lbg_ground_even
-	ld	de, (_ground_colour3 + 3)
-	ld	bc, (_ground_colour3)
-.Lbg_ground_even:
-	ld	(.Lbg_now), de
-	ld	(.Lbg_next), bc
-	BG_ROWS
-
-	; ---- the spans ----
-.Lspans:
-	ld	sp, (.Lspanp)
-	ld	ix, .Ldraw_page
-	ld	iy, .Lpush_page		; the page of the push run (.Llong_tab entries are offsets in it)
-	jp	.Ldraw_next
-
-; the draw page (.Ldraw_page, .Ldraw_next) is in the cursor block (.Lcur)
-
-; long spans: hl = the address past the end, a = push entry, the colour x3 next in the list
-.Llong2:
-	pop	bc
-	dec	hl
-	ld	(hl), c
-	dec	hl
-	ld	(hl), c
-	ld	(.Lpush_sp), sp
-	ld	sp, hl
-	ld	iyl, a
-	jp	(iy)
-.Llong1:
-	pop	bc
-	dec	hl
-	ld	(hl), c
-	ld	(.Lpush_sp), sp
-	ld	sp, hl
-	ld	iyl, a
-	jp	(iy)
-.Llong0:
-	pop	bc
-	ld	(.Lpush_sp), sp
-	ld	sp, hl
-	ld	iyl, a
-	jp	(iy)
-
-.Ldraw_exit:
-	ld	sp, (.Lsave_sp)
-	ld	hl, SPAN_LIST_END - SPAN_SIZE
-	ld	(.Lspanp), hl		; only the end record is left
-	pop	af
-	jp	po, 1f
-	ei
-1:	pop	ix
+	ld	sp, (.Lbg_sp)
 	ret
+_spansBodyEnd:
 
 ; the push run (.Lpush_page) is in the cursor block (.Lcur)
 
@@ -1672,6 +1701,7 @@ _lod_slot:	.zero	64		; MAT_* slot of a rectangle by FACE_* bits (scene.c)
 .Lbg_next:	.zero	3		; ... of the row after it
 .Lspanp:	.zero	3		; the span list: lowest record (the list grows down)
 .Lsave_sp:	.zero	3
+.Lbg_sp:	.zero	3		; drawSpans: the stack while a band of background is pushed
 .Lrow_sp:	.zero	3
 .Lpush_sp:	.zero	3
 .Lbg_pending:	.zero	1		; drawSpans still has to fill the background

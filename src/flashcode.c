@@ -29,13 +29,21 @@
 #define TRIES       4
 
 extern const uint8_t projectBody[], projectBodyEnd[], fillBody[], fillBodyEnd[],
-                     sortBody[], sortBodyEnd[], cursorBody[], cursorBodyEnd[];
+                     sortBody[], sortBodyEnd[], cursorBody[], cursorBodyEnd[],
+                     spansBody[], spansBodyEnd[], seenBody[], seenBodyEnd[],
+                     cullBody[], cullBodyEnd[], groundBody[], groundBodyEnd[],
+                     beginBody[], beginBodyEnd[], seesBody[], seesBodyEnd[];
 
 void *project_entry = (void *)projectBody;
 void *fill_entry = (void *)fillBody;
 void *sort_entry = (void *)sortBody;
+void *spans_entry = (void *)spansBody;
+void *seen_entry = (void *)seenBody;
+void *cull_entry = (void *)cullBody;
+void *ground_entry = (void *)groundBody;
+void *begin_entry = (void *)beginBody;
+void *sees_entry = (void *)seesBody;
 uint8_t flash_code;
-static uint24_t cursor_flash;       // where the cursor block lies in flash (256-aligned)
 static const uint8_t *region;       // the modules in flash
 static unsigned region_len;
 
@@ -58,20 +66,34 @@ typedef struct {
 // 32-byte lines, probed with utils/test/cache): lying contiguous from a line boundary, no set then
 // holds more than 2 of their lines (utils/gen_relocs.py warns at build time). Other orders
 // measured 0.1-0.9% slower
-enum { M_CUR, M_PROJECT, M_FILL, M_SORT, MODULES };
+enum { M_CUR, M_PROJECT, M_FILL, M_SORT, M_SPANS, M_SEEN, M_CULL, M_GROUND, M_BEGIN, M_SEES, MODULES };
 
 static const group_t cur_groups[] = {{cur_relocs, CUR_RELOCS, M_CUR},
-                                     {fillcur_relocs, FILLCUR_RELOCS, M_FILL}};
+                                     {fillcur_relocs, FILLCUR_RELOCS, M_FILL},
+                                     {curspans_relocs, CURSPANS_RELOCS, M_SPANS}};
 static const group_t project_groups[] = {{project_relocs, PROJECT_RELOCS, M_PROJECT}};
 static const group_t fill_groups[] = {{fill_relocs, FILL_RELOCS, M_FILL},
                                       {fillin_relocs, FILLIN_RELOCS, M_CUR}};
 static const group_t sort_groups[] = {{sort_relocs, SORT_RELOCS, M_SORT}};
+static const group_t spans_groups[] = {{spansself_relocs, SPANSSELF_RELOCS, M_SPANS},
+                                       {spans_relocs, SPANS_RELOCS, M_CUR}};
+static const group_t seen_groups[] = {{seen_relocs, SEEN_RELOCS, M_SEEN}};
+static const group_t cull_groups[] = {{cull_relocs, CULL_RELOCS, M_CULL}};
+static const group_t ground_groups[] = {{ground_relocs, GROUND_RELOCS, M_GROUND}};
+static const group_t begin_groups[] = {{begin_relocs, BEGIN_RELOCS, M_BEGIN}};
+static const group_t sees_groups[] = {{sees_relocs, SEES_RELOCS, M_SEES}};
 
 static const module_t modules[MODULES] = {
-    {cursorBody, cursorBodyEnd, cur_groups, 2, NULL},
+    {cursorBody, cursorBodyEnd, cur_groups, 3, NULL},
     {projectBody, projectBodyEnd, project_groups, 1, &project_entry},
     {fillBody, fillBodyEnd, fill_groups, 2, &fill_entry},
     {sortBody, sortBodyEnd, sort_groups, 1, &sort_entry},
+    {spansBody, spansBodyEnd, spans_groups, 2, &spans_entry},
+    {seenBody, seenBodyEnd, seen_groups, 1, &seen_entry},
+    {cullBody, cullBodyEnd, cull_groups, 1, &cull_entry},
+    {groundBody, groundBodyEnd, ground_groups, 1, &ground_entry},
+    {beginBody, beginBodyEnd, begin_groups, 1, &begin_entry},
+    {seesBody, seesBodyEnd, sees_groups, 1, &sees_entry},
 };
 static uint24_t delta[MODULES];     // where each lies in flash less where it is in RAM
 
@@ -109,7 +131,7 @@ static uint8_t stream(uint8_t h, const uint8_t *flash) {
     for (uint8_t m = 0; m < MODULES; m++) {
         const module_t *const mod = &modules[m];
         const uint8_t *src = mod->start;
-        uint16_t next[2] = {0, 0};
+        uint16_t next[3] = {0, 0, 0};
         for (;;) {
             // the first word not done yet, of whichever group
             int8_t g = -1;
@@ -144,7 +166,6 @@ static void use(const uint8_t *base) {
     uint24_t off = 0;
     region = base;
     region_len = total_len();
-    cursor_flash = (uint24_t)base;
     for (uint8_t m = 0; m < MODULES; m++) {
         if (modules[m].entry) {
             *modules[m].entry = (void *)(base + off);
@@ -298,25 +319,22 @@ static void patch(const uint8_t *code, const uint16_t *offs, unsigned count, uin
     }
 }
 
-// Once, before the first frame: the cursor block runs from flash if the bodies do, else it is
-// copied to the LCD cursor image RAM (CURSOR_CODE), rebased there. The words of the RAM code
-// that jump into it are moved to where it runs (the body of fillBoxes only if it runs from RAM)
+// Once, before the first frame: in flash the modules point at each other already. Otherwise the
+// cursor block is copied to the LCD cursor image RAM (CURSOR_CODE), rebased there, and the words of
+// the RAM bodies that jump into it are moved to where it runs
 void fillInit(void) {
+    if (flash_code) {
+        return;
+    }
     const uint24_t start = (uint24_t)cursorBody;
     if (!patched) {
         patched = start;
     }
-    uint24_t at = cursor_flash;
-    if (!flash_code) {
-        at = CURSOR_CODE;
-        memcpy((void *)CURSOR_CODE, cursorBody, cursorBodyEnd - cursorBody);
-        patch((const uint8_t *)CURSOR_CODE, cur_relocs, CUR_RELOCS, at - start);
-    }
-    patch((const uint8_t *)drawSpans, spans_relocs, SPANS_RELOCS, at - patched);
-    if (!flash_code) {
-        patch(fillBody, fillin_relocs, FILLIN_RELOCS, at - patched);
-    }
-    patched = at;
+    memcpy((void *)CURSOR_CODE, cursorBody, cursorBodyEnd - cursorBody);
+    patch((const uint8_t *)CURSOR_CODE, cur_relocs, CUR_RELOCS, CURSOR_CODE - start);
+    patch(spansBody, spans_relocs, SPANS_RELOCS, CURSOR_CODE - patched);
+    patch(fillBody, fillin_relocs, FILLIN_RELOCS, CURSOR_CODE - patched);
+    patched = CURSOR_CODE;
 }
 
 #pragma clang attribute pop

@@ -50,10 +50,14 @@ $(BINDIR)/%.8xv: utils/make_world.py
 	$(Q)python3 utils/make_world.py $@ --preset $(shell echo $* | tr A-Z a-z) --appvar $*
 
 # the relocations of the routines that run from flash (src/flashcode.c, utils/gen_relocs.py)
-obj/relocs.h: obj/src/project.S.o obj/src/fill.S.o obj/src/sort.S.o utils/gen_relocs.py
-	$(Q)python3 utils/gen_relocs.py --budget 8192 obj/src/project.S.o:_projectBody:_projectBodyEnd obj/src/fill.S.o:_fillBody:_fillBodyEnd obj/src/fill.S.o:_cursorBody:_cursorBodyEnd obj/src/sort.S.o:_sortBody:_sortBodyEnd $@ project obj/src/project.S.o .text._projectRecords \
+obj/relocs.h: obj/src/project.S.o obj/src/fill.S.o obj/src/sort.S.o obj/src/occlude.S.o obj/src/ground.S.o utils/gen_relocs.py
+	$(Q)python3 utils/gen_relocs.py --budget 8192 obj/src/project.S.o:_projectBody:_projectBodyEnd obj/src/fill.S.o:_fillBody:_fillBodyEnd obj/src/fill.S.o:_cursorBody:_cursorBodyEnd obj/src/sort.S.o:_sortBody:_sortBodyEnd obj/src/fill.S.o:_spansBody:_spansBodyEnd obj/src/occlude.S.o:_seenBody:_seenBodyEnd obj/src/occlude.S.o:_cullBody:_cullBodyEnd obj/src/ground.S.o:_groundBody:_groundBodyEnd obj/src/fill.S.o:_beginBody:_beginBodyEnd obj/src/fill.S.o:_seesBody:_seesBodyEnd $@ project obj/src/project.S.o .text._projectRecords \
 		fill obj/src/fill.S.o .text._fillBoxes fillcur obj/src/fill.S.o .text._fillCursor:.text._fillBoxes \
 		cur obj/src/fill.S.o .text._fillCursor fillin obj/src/fill.S.o .text._fillBoxes:.text._fillCursor \
 		spans obj/src/fill.S.o .text._drawSpans:.text._fillCursor \
+		spansself obj/src/fill.S.o .text._drawSpans curspans obj/src/fill.S.o .text._fillCursor:.text._drawSpans \
+		seen obj/src/occlude.S.o .text._chunkSeen cull obj/src/occlude.S.o .text._cullLoop \
+		ground obj/src/ground.S.o .text._groundQuads \
+		begin obj/src/fill.S.o .text._fillBegin sees obj/src/fill.S.o .text._fillSees \
 		sort obj/src/sort.S.o .text._sortRecords
 obj/src/flashcode.c.bc obj/src/flashcode.c.s: obj/relocs.h
