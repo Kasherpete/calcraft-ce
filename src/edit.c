@@ -42,6 +42,7 @@ static uint8_t editKeys(void) {
 #define REPEAT        (CLOCKS_PER_SEC / 4)    // place again while held
 #define DIG_STEP      ((uint24_t)CLOCKS_PER_SEC / 8)  // a step of the crosshair's bar
 #define DIG_STEPS     6                       // a block breaks after held this many steps on it
+#define DIG_CRUMBS    4                       // per burst while digging (8 when it breaks)
 #define DENIED_TIME   (CLOCKS_PER_SEC / 3)    // the X after a refused edit
 #define AIM_RAMP      (CLOCKS_PER_SEC / 4)    // pitch speeds up from 0 to 192 LCD rows a second in this
                                               // long, and to twice that in as long again
@@ -849,7 +850,8 @@ static uint8_t breakBlock(uint8_t dig) {
     if (h.ground) {
         return 0;
     }
-    if (!dig) {
+    if (!dig) {     // the press: not a block reached by holding on, so a break's crumbs stay
+        particleCrumbs(h.cell[0], h.cell[1], h.cell[2], cellAt(h.cell[0], h.cell[1], h.cell[2]), DIG_CRUMBS);
         return 1;
     }
     // the torches held by this cell, found before its break recomputes their faces
@@ -864,7 +866,7 @@ static uint8_t breakBlock(uint8_t dig) {
     if (!editSet(h.cell[0], h.cell[1], h.cell[2], EDIT_AIR)) {
         return 0;
     }
-    particleCrumbs(h.cell[0], h.cell[1], h.cell[2], broken);
+    particleCrumbs(h.cell[0], h.cell[1], h.cell[2], broken, 8);
     for (uint8_t i = 0; i < 5; i++) {
         if (held & (1 << i)) {
             editSet(h.cell[0] + torch_at[i][0], h.cell[1] + torch_at[i][1], h.cell[2] + torch_at[i][2], EDIT_AIR);
@@ -1088,7 +1090,7 @@ uint8_t editUpdate(uint24_t dt) {
 
     // place: on the press, then every REPEAT while held. Break (first if both): a mob on the
     // press; a block once held DIG_STEPS on the same target cell (last frame's highlight ray),
-    // with the crosshair's bar and crumbs every other step
+    // with the crosshair's bar, crumbs on the press and every other step
     uint8_t dig = 0, menu = (pressed & KEY_INVENTORY) ? EDIT_INVENTORY : 0;
     if (pressed & (KEY_BREAK | KEY_PLACE)) {
         repeat_time = 0;
@@ -1117,7 +1119,7 @@ uint8_t editUpdate(uint24_t dt) {
             } else {
                 if (dig != was && !(dig & 1)) {
                     particleCrumbs(dig_cell[0], dig_cell[1], dig_cell[2],
-                                   cellAt(dig_cell[0], dig_cell[1], dig_cell[2]));
+                                   cellAt(dig_cell[0], dig_cell[1], dig_cell[2]), DIG_CRUMBS);
                 }
                 dig++;
             }

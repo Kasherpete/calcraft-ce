@@ -648,9 +648,9 @@ __attribute__((noinline)) static void partInit(int24_t x0, int24_t xn, int24_t y
     }
 }
 
-void particleCrumbs(int24_t x, int24_t y, int24_t z, uint8_t mat) {
+void particleCrumbs(int24_t x, int24_t y, int24_t z, uint8_t mat, uint8_t n) {
     part_kind = PART_CRUMBS;
-    part_n = 8;
+    part_n = n;
     part_mat = mat;
     part_ax = (x << 7) + SUB / 2;
     part_ay = (y + 1) << 7;     // the cell's bottom (y down)
