@@ -67,7 +67,6 @@ Chickens will regularly spawn around the world during the day, which will give y
 
 ![Pause menu](docs/paused.png)
 ![Settings](docs/settings.png)
-![Settings](docs/achievements.png)
 
 Saving needs free RAM and storage. The game tells you if there isn't enough.
 
@@ -193,6 +192,7 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Fix setting change bug with render dist
 - [x] Add inventory item texture for furnace and TNT
 - [ ] Possibly add ability to look straight down (maybe change crosshair to 'down' symbol when jumping while at minimum pitch, or when crouching and looking at the block they're crouching on?)
+- [ ] Add crumbs when player eats food
 - **NOTE:** If RAM becomes an issue with saving worlds, convert projection tables to 16-bit. It'll save 7kb of memory but decreases performance by 1%.
 
 ## Changelog
