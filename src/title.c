@@ -34,6 +34,7 @@
 #define SHADOW_COLOUR    0x00   // black
 #define BUTTON_COLOUR    0x55   // grey
 #define SELECTED_COLOUR  0xcc   // blue
+#define PAUSE_SELECTED_COLOUR 0xee  // water blue: the pause menu keeps the time of day, and 0xcc is the sky
 #define MARKED_COLOUR    0xdd   // light grey: the world the Rename button acts on, while it has the focus
 #define TEXT_BG_COLOUR   0x00   // black, the box behind PICO-8 text (reads over the world)
 #define NO_TEXT_BG       0xff   // the text background colour, made transparent (never drawn)
@@ -272,12 +273,12 @@ static const char *const help_text[HELP_PAGES][HELP_LINES] = {
     }, {
         "del            break",
         "x,t,n          place",
-        "graph          next block",
+        "y= / graph     previous / next",
         "mode / apps    look up / down",
         "prgm           inventory",
         "",
-        "the square beside it is the",
-        "block you will place.",
+        "",
+        "",
         "",
         "",
     }, {
@@ -776,7 +777,7 @@ static void drawButton(int x, int y, int w, const char *label, uint8_t colour) {
 }
 
 static uint8_t buttonColour(uint8_t sel) {
-    return sel ? SELECTED_COLOUR : BUTTON_COLOUR;
+    return !sel ? BUTTON_COLOUR : paused ? PAUSE_SELECTED_COLOUR : SELECTED_COLOUR;
 }
 
 // src (any bytes: a world name from a file) into dst for the legacy font: characters it lacks

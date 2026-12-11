@@ -223,7 +223,7 @@ static int play(void) {
         const uint8_t menu = title || paused;
         crosshairShow(!menu && edit_active);
         hotbarShow(!menu && !loading);  // before projectScene: fill.S leaves its rows alone
-        coloursUpdate(menu);         // before the chunks are filled
+        coloursUpdate(title);        // before the chunks are filled
         // [left]/[right] held: the far boxes are not looked at, drop some to keep the frame short
         max_projected = (!menu && (kb_Data[7] & (kb_Left | kb_Right))) ? MAX_PROJECTED_TURN : MAX_PROJECTED;
         if (world) {
@@ -282,7 +282,7 @@ static int play(void) {
             displayLoadingEnd();     // the first frame replaces the loading screen
             loading = 0;
         }
-        coloursShow(menu);           // after the loading screen, which has the daylight palette
+        coloursShow(title);          // after the loading screen, which has the daylight palette
 
         frame_cycles = CYCLES() - frame_start - wait_cycles;
     }

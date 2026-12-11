@@ -13,10 +13,10 @@ extern const uint8_t day_palettes[][32];
 // the time of day, 2^24 per day (so wrapping is free), 0 the start of full daylight. Advances by
 // the frame time while playing: a day is 8.5 minutes
 extern uint24_t day_time;
-// copies a palette to the LCD: the time of day's, or daylight with a menu up (at night its text and
+// copies a palette to the LCD: the time of day's, or daylight on the title (at night its text and
 // the selected button are too dark to read)
 extern uint8_t hurt_flash;       // then frames to show tinted red (the player was hit)
-void coloursShow(uint8_t menu);
+void coloursShow(uint8_t title);
 
 // the blocks in full light: {top, x side, z side, bottom} colour bytes per material
 extern const uint8_t blocks[MAT_COUNT][4];
@@ -35,7 +35,7 @@ extern uint24_t ground_colour3[2], bg_dither3[2];
 
 // after worldOpen: the time of day of the open world, and the colours in daylight
 void coloursInit(void);
-// before projectScene: the colours for the time of day (daylight with a menu up)
-void coloursUpdate(uint8_t menu);
+// before projectScene: the colours for the time of day (daylight on the title)
+void coloursUpdate(uint8_t title);
 
 #endif

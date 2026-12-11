@@ -151,8 +151,8 @@ static void build(void) {
     rowPair(bg_dither3, (uint8_t)((g & 0xf0) | FOG));
 }
 
-void coloursUpdate(uint8_t menu) {
-    const uint8_t sky = menu ? LIGHT_MAX : day_light[day_time >> 17];
+void coloursUpdate(uint8_t title) {
+    const uint8_t sky = title ? LIGHT_MAX : day_light[day_time >> 17];
     if (sky != sky_light || shadows_on != built_shadows) {
         const uint8_t was_day = sky_light >= LIGHT_MAX;
         sky_light = sky;
@@ -163,10 +163,10 @@ void coloursUpdate(uint8_t menu) {
     }
 }
 
-void coloursShow(uint8_t menu) {
-    const uint8_t *day = day_palettes[menu ? 0 : day_map[day_time >> 17]];
+void coloursShow(uint8_t title) {
+    const uint8_t *day = day_palettes[title ? 0 : day_map[day_time >> 17]];
     memcpy(gfx_palette, day, 32);
-    if (hurt_flash && !menu) {
+    if (hurt_flash && !title) {
         hurt_flash--;
         // 1555: every channel halved, then half of full red added
         for (uint8_t i = 0; i < 16; i++) {

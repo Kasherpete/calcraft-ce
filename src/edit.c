@@ -28,14 +28,15 @@ uint24_t edit_count = 0;
 // one byte from two keypad groups (editKeys): group 1 keys keep their bits, group 3's move down 4
 #define KEY_BREAK     kb_Del
 #define KEY_AIM_UP    kb_Mode
-#define KEY_MATERIAL  kb_Graph
+#define KEY_NEXT      kb_Graph
+#define KEY_PREV      kb_Yequ
 #define KEY_AIM_DOWN  (kb_Apps >> 4)
 #define KEY_PLACE     (kb_GraphVar >> 4)
-#define KEY_INVENTORY (kb_Prgm >> 2)        // group 4: into a bit the others leave free
+#define KEY_INVENTORY (kb_Prgm >> 1)        // group 4: into a bit the others leave free
 
 static uint8_t editKeys(void) {
-    return (kb_Data[1] & (KEY_BREAK | KEY_AIM_UP | KEY_MATERIAL)) |
-           ((kb_Data[3] & (kb_Apps | kb_GraphVar)) >> 4) | ((kb_Data[4] & kb_Prgm) >> 2);
+    return (kb_Data[1] & (KEY_BREAK | KEY_AIM_UP | KEY_NEXT | KEY_PREV)) |
+           ((kb_Data[3] & (kb_Apps | kb_GraphVar)) >> 4) | ((kb_Data[4] & kb_Prgm) >> 1);
 }
 
 #define ONE           (1L << 16)
@@ -1049,7 +1050,7 @@ uint8_t editUpdate(uint24_t dt) {
     // the pitch (cam_shear)
     const uint8_t aim_keys = down & (KEY_AIM_UP | KEY_AIM_DOWN);
     // any editing key held or tapped keeps the crosshair up
-    if (down & (KEY_AIM_UP | KEY_AIM_DOWN | KEY_MATERIAL | KEY_BREAK | KEY_PLACE)) {
+    if (down & (KEY_AIM_UP | KEY_AIM_DOWN | KEY_NEXT | KEY_PREV | KEY_BREAK | KEY_PLACE)) {
         idle_time = 0;
         edit_active = 1;
     } else if (edit_active && crosshair_hide &&
@@ -1083,8 +1084,10 @@ uint8_t editUpdate(uint24_t dt) {
     }
     cam_shear = (int8_t)((CROSSHAIR_CENTRE + 1 - (int24_t)(aim >> 8)) >> 1);
 
-    if (pressed & KEY_MATERIAL) {
-        hotbarSelect(hotbar_slot == HOTBAR_SLOTS - 1 ? 0 : hotbar_slot + 1);
+    if (pressed & (KEY_NEXT | KEY_PREV)) {
+        const uint8_t step = (pressed & KEY_NEXT) ? 1 : HOTBAR_SLOTS - 1;
+        const uint8_t slot = hotbar_slot + step;
+        hotbarSelect(slot < HOTBAR_SLOTS ? slot : slot - HOTBAR_SLOTS);
         material = hotbar_items[hotbar_slot];
     }
 

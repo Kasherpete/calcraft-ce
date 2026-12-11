@@ -83,7 +83,7 @@ Saving needs free RAM and storage. The game tells you if there isn't enough.
 | [math] | crouch |
 | [del] | destroy / attack |
 | [x,t,θ,n] | place a block |
-| [graph] | select block in hotbar |
+| [y=] / [graph] | previous / next hotbar slot |
 | [prgm] | inventory: arrows move, [2nd] / [enter] pick up and swap, [prgm] / [clear] close |
 | [clear] | pause menu |
 
@@ -176,8 +176,8 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Remove color swatch from crosshair
 - [x] Make item name show above crosshair when selected
 - [x] Slightly widen LODs
-- [ ] Add controls for hotbar
-- [ ] Look into keeping day/night cycle during pause menu
+- [x] Add controls for hotbar
+- [x] Look into keeping day/night cycle during pause menu
 - [ ] Possibly add ability to look straight down
 - [ ] Make gravity kick in when mob is attacked
 - [ ] Look into zx0 compression for worlds, or at least some type of compression

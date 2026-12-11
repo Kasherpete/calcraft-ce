@@ -11,7 +11,7 @@
 //   [del]      break the block under the crosshair
 //   [x,t,θ,n]  place a block of the selected material against the face the crosshair points at
 //   [mode]     look up           [apps]   look down        (speeds up while held)
-//   [graph]    next hotbar slot
+//   [y=]       previous hotbar slot  [graph]  next
 //   [prgm]     the inventory (hud.h)
 // After a break the crosshair moves to the middle of the voxel then under it; after a place, to
 // the middle of the new voxel's side face towards the player (by yaw). Up and down only.
