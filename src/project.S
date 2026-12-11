@@ -18,7 +18,7 @@
 ; not 0 (the caller knows the chunk's Y range).
 ;
 ; Level of detail: a box whose nearest corner is at least cam_lod_rect deep becomes BOX_RECT, the
-; rectangle of its x and y extent projected at its centre depth (4 projections instead of 12). It
+; rectangle of its x and y extent projected at that nearest depth (4 projections instead of 12). It
 ; keeps only the visible side (x or z) that points at the camera position most (.Llod_side).
 ;
 ; Render distance and fog are circles around the camera's cell (radTab, engine.h), not depths, so
@@ -94,18 +94,16 @@
 #define V_LEFT	63
 #define V_KEPT	64
 #define V_FACES	65
-#define V_CAM_KXMID3	66
-#define V_CAM_KZMID3	69
-#define V_CAM_LODRECT	72
-#define V_FOGM	75
-#define V_ROOM	78
-#define V_BIASX	79
-#define V_BIASY	82
-#define V_BIASZ	85
-#define V_GXZ	88
-#define V_GY	89
-#define V_CY	90
-#define V_SIZE	93
+#define V_CAM_LODRECT	66
+#define V_FOGM	69
+#define V_ROOM	72
+#define V_BIASX	73
+#define V_BIASY	76
+#define V_BIASZ	79
+#define V_GXZ	82
+#define V_GY	83
+#define V_CY	84
+#define V_SIZE	87
 
 	.assume	ADL = 1
 
@@ -526,13 +524,14 @@ _projectBody:
 	GRID_INDEX 1, V_BIASY
 	jp	.Lgy_done
 
-	; ==== level of detail: the rectangle of the x and y extent, at the centre depth. Each side
+	; ==== level of detail: the rectangle of the x and y extent, at the nearest depth
+	; (not the centre: the rectangle would stop short of the front face of a full box beside it). Each side
 	; projected straight into out[] (no logs kept: each is used once). Neighbouring boxes at
 	; the same depth project the same grid lines, so their rectangles meet exactly. A unit is at
 	; least 2.5 pixels within the far plane, so r > l and b > t ====
 .Lrect:
 	ld	hl, (VAR(V_Z00))
-	ld	de, (VAR(V_CAM_KZMID3))
+	ld	de, (VAR(V_CAM_KZMIN3))
 	add	hl, de
 	LOG_Z				; bc
 	ld	hl, (VAR(V_X00))
@@ -546,6 +545,7 @@ _projectBody:
 	add	hl, de
 	LOG_ABS
 	PROJECT	CENTRE_X
+	inc	hl			; 1 px wider: table rounding left slits between rectangles
 	ld	(OUT(1)), hl		; r
 	ld	hl, (VAR(V_YT))
 	LOG_ABS
@@ -891,9 +891,7 @@ _cam_cyl:	.zero	3
 .Lleft:		.zero	1			; records left
 .Lkept:		.zero	1
 .Lfaces:	.zero	1			; FACE_* of the current box
-	.global	_cam_kxmid3, _cam_kzmid3, _cam_lod_rect
-_cam_kxmid3:	.zero	3
-_cam_kzmid3:	.zero	3
+	.global	_cam_lod_rect
 _cam_lod_rect:	.zero	3
 .Lfogm:		.zero	3			; 0, or MAT_FOGGED: the box is fogged (one byte used)
 .Lroom:		.zero	1			; slots out[] still has room for
@@ -979,9 +977,6 @@ _cam_horizon:	.zero	3			; the horizon row, CENTRE_Y + cam_shear (camera.c)
 	.endif
 	.if	.Lkept - .Lvars != V_KEPT || .Lfaces - .Lvars != V_FACES
 	.error	"V_KEPT or V_FACES does not match .Lvars"
-	.endif
-	.if	_cam_kxmid3 - .Lvars != V_CAM_KXMID3 || _cam_kzmid3 - .Lvars != V_CAM_KZMID3
-	.error	"V_CAM_KXMID3 or V_CAM_KZMID3 does not match .Lvars"
 	.endif
 	.if	_cam_lod_rect - .Lvars != V_CAM_LODRECT || .Lfogm - .Lvars != V_FOGM
 	.error	"V_CAM_LODRECT or V_FOGM does not match .Lvars"

@@ -75,14 +75,6 @@ void cameraInit(void) {
 //     for (uint8_t n = 0; n < GRID_LEN; n++) t[n * stride] = 3 * v + 3 * k * n;
 void fillRotTable(int24_t *t, uint8_t stride, int24_t k, int24_t frac);
 
-// v / 2 rounded toward zero, as C's division does, without the ~2k cycle library divide
-static int24_t halfTowardZero(int24_t v) {
-    if (v < 0) {
-        return -((-v) >> 1);
-    }
-    return v >> 1;
-}
-
 
 // Logical rows below the horizon of the ground beyond depth d (world units), for an eye h above the
 // ground (1/65536 units): the ground at depth d is 64 h / d rows down, so the rows whose centre is
@@ -209,16 +201,9 @@ void setupCamera(void) {
     cam_kzmin3 = kzmin3;
     cam_kzmax3 = kzmax3;
 
-    // box centre offsets: 3 trunc((min + max) / 2), multiples of 3 between the min and max offsets
-    // (the same as 3 ((min3 + max3) / 6) with C's division)
-    const int24_t mx = halfTowardZero(kxmin + kxmax), mz = halfTowardZero(kzmin + kzmax);
-    cam_kxmid3 = mx + mx + mx;
-    cam_kzmid3 = mz + mz + mz;
-
     // level of detail: by the depth of the nearest corner, z00 + kzmin3. 3 SUB = 384 = 256 + 128
     _Static_assert(3 * SUB == 384, "3 SUB d = (d << 8) + (d << 7)");
-    // At least 1 unit: then the centre of a rectangle is beyond the near plane (project.S
-    // projects it there unclipped)
+    // At least 1 unit: then a rectangle is beyond the near plane (project.S projects it unclipped)
     int24_t lr = lod_rect_dist;
     if (lr < 1) {
         lr = 1;

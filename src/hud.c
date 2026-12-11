@@ -130,6 +130,13 @@ const inventory_t inventory_default = {
 inventory_t inventory;                  // worldOpen sets it
 _Static_assert(INV_SLOTS >= MAT_COUNT + ITEM_KINDS, "a new item always finds an empty slot");
 static uint8_t hotbar_dirty = 1;
+static uint24_t name_time;              // ticks left of the selected item's name over the hotbar
+
+static const char *const names[MAT_COUNT + ITEM_KINDS] = {
+    "tnt", "obsidian", "dirt", "grass", "oak log", "cobblestone", "stone", "snow",
+    "bricks", "oak planks", "torch", "oak leaves", "water", "glass", "furnace", "sand",
+    "rotten flesh", "gunpowder", "raw chicken", "cooked chicken", "charcoal",
+};
 
 #define HB_SLOT    20                                       // slot pitch, LCD pixels
 #define HB_X       ((320 - HOTBAR_SLOTS * HB_SLOT - 2) / 2) // left edge of the slots
@@ -494,10 +501,21 @@ void hotbarShow(uint8_t on) {
     }
 }
 
+#define NAME_Y  (HB_ICON_Y / 2 - 6)     // logical: its box ends where the hearts start
+
 void hotbarOverlay(void) {
     if (hotbar_on) {
         buildOverlay();         // returns at once unless health or hunger changed
         overlayDraw((uint8_t *)draw_buffer_ctrl + HB_ICON_Y * 160, overlay);
+        const uint8_t item = hotbar_items[hotbar_slot];
+        if (name_time && item != INV_EMPTY) {
+            const uint8_t w = (uint8_t)pico8Width(names[item]);
+            const uint8_t x = (uint8_t)(GFX_WIDTH_HALF - w / 2);
+            hb_frame = (uint8_t *)draw_buffer_ctrl;
+            rect(2 * x - 1, 2 * NAME_Y - 4, (uint8_t)(2 * w + 4), 2 * PICO8_HEIGHT + 4, 0);
+            pico8Draw(names[item], x, NAME_Y - 1, 0x77);
+            doubleRows(x, NAME_Y-1, w);
+        }
     }
 }
 
@@ -508,6 +526,7 @@ void hotbarRedraw(void) {
 void hotbarSelect(uint8_t slot) {
     hotbar_slot = slot;
     hotbar_dirty = 1;
+    name_time = CLOCKS_PER_SEC;
 }
 
 // ---- the inventory ----
@@ -747,6 +766,7 @@ uint8_t hudEat(uint8_t s) {
 
 void hudUpdate(uint24_t dt) {
     furnaceTick(dt);
+    name_time = name_time > dt ? name_time - dt : 0;
     const int24_t dx = CELL_OF(player_x) - world->spawn_x, dz = CELL_OF(player_z) - world->spawn_z;
     if ((dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) >= ACH_EXPLORE_DIST) {
         achieve(ACH_EXPLORE);
@@ -772,11 +792,6 @@ void hudUpdate(uint24_t dt) {
 
 // cur: the cursor's position; from: the one picked up, INV_EMPTY if none; stage: the furnace's arrow
 static void inventoryDraw(uint8_t cur, uint8_t from, uint8_t stage) {
-    static const char *const names[MAT_COUNT + ITEM_KINDS] = {
-        "tnt", "obsidian", "dirt", "grass", "oak log", "cobblestone", "stone", "snow",
-        "bricks", "oak planks", "torch", "oak leaves", "water", "glass", "furnace", "sand",
-        "rotten flesh", "gunpowder", "raw chicken", "cooked chicken", "charcoal",
-    };
     hotbarDraw();       // the one at the bottom keeps up (it sets hb_frame to the draw buffer)
     panel(INV_Y, INV_H);
     if (inv_furnace) {

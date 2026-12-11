@@ -158,7 +158,7 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] add red to screen when hit
 - ~~[ ] add weather (rain, maybe thunderstorm)~~
 - ~~[ ] Use furnace as light source (optional)~~
-- [ ] Find a method to save worlds larger than the currently available RAM
+- ~~[ ] Find a method to save worlds larger than the currently available RAM~~
 - [x] Add TNT, make creeper actually explode blocks
 - [x] Add achievements (12, per world: a note when you get one, the list in the pause menu)
 - [x] Unlock blocks through smelting - sand to glass, logs to charcoal
@@ -173,15 +173,16 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Save health and hunger in worlds file
 - [x] Remove `make emu` and software cusor after installing nightly CEmu
 - [x] Possibly remove runs, for: binary size, cache size, game complexity, and placing/breaking block in a run deletes it anyways.
+- [x] Remove color swatch from crosshair
+- [x] Make item name show above crosshair when selected
+- [x] Slightly widen LODs
 - [ ] Add controls for hotbar
 - [ ] Look into keeping day/night cycle during pause menu
 - [ ] Possibly add ability to look straight down
 - [ ] Make gravity kick in when mob is attacked
 - [ ] Look into zx0 compression for worlds, or at least some type of compression
 - [ ] Currently worlds are fixed-size and the user can't place blocks outside of that limit, remove that restriction and automatically add chunks to the world when the user places a block
-- [x] Remove color swatch from crosshair
-- [ ] Make item name show above crosshair when selected
-- [ ] Slightly widen LODs
+- [ ] Find hot code to put in cache
 
 ## Changelog
 

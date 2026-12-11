@@ -141,8 +141,6 @@ extern int24_t cam_horizon;
 // x3 yaw, and a box's corner offsets from its (X-1, Z-1) corner: (+c, +s), (-s, +c), (c-s, s+c)
 extern int24_t cam_cos3, cam_sin3;
 extern int24_t cam_kxmin3, cam_kxmax3, cam_kzmin3, cam_kzmax3;
-// the middle of those offsets (x3): a box centre is (x00 + kxmid3, z00 + kzmid3)
-extern int24_t cam_kxmid3, cam_kzmid3;
 // level of detail (x3): BOX_RECT when z00 >= cam_lod_rect
 extern int24_t cam_lod_rect;
 // the render distance and fog circles (above; defined in project.S)
