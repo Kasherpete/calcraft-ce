@@ -21,11 +21,12 @@ File format (all little endian, src/world.h has the same as C structs):
 
   header, 48 bytes
     0   4  magic "VXWD"
-    4   1  format version (2)
+    4   1  format version (4)
     5   4  CRC-32 (zlib's) of every byte after this field, to the end of the file
     9  16  world name, NUL terminated (at most 15 characters)
     25  7  last played: year (2 bytes), month, day, hour, minute, second. Year 0: never
-    32  1  size_x: chunks along x
+    32  1  size_x: chunks along x: the box around the chunks the file lists (the game grows it when it
+           saves a block placed outside it)
     33  1  size_z: chunks along z
     34  2  spawn cell x (int16)
     36  2  spawn cell z (int16)
@@ -37,10 +38,12 @@ File format (all little endian, src/world.h has the same as C structs):
     45  1  saved feet cell y (int8)
     46  1  saved yaw (256 steps per turn)
     47  1  time of day, 256 steps per day, 0 the start of daylight (written by the game)
-  chunk index, 4 bytes per chunk, chunk (cx, cz) at entry cz * size_x + cx
-    0   2  offset of its records from the start of the file
-    2   1  record count (0 .. 255)
-    3   1  0 (older files: the orientation of their runs)
+  chunk index: one 4 byte entry for each chunk that has voxels (the others are empty), sorted by key,
+  then a last entry with key 0xffff. Its size does not depend on the world's size
+    0   2  key: cz << 8 | cx (both 0 .. 254)
+    2   2  offset of its records from the start of the file; the records of the chunks follow each
+           other in index order, so a chunk's count is (the next entry's offset - its own) / 4 (at
+           most 255); the last entry's offset is the end of the records
   mob block (optional, only between the index and the first record), 85 bytes
     0   4  magic "VXMB"
     4   1  number of mobs (0 .. 8)
@@ -66,15 +69,14 @@ File format (all little endian, src/world.h has the same as C structs):
     3   1  exposed faces: +x 1, -x 2, +z 4, -z 8, top 16, bottom 32 (engine.h FACE_*): the
            faces whose neighbouring cell is empty (outside the world counts as empty)
 
-A chunk is a column: 8 x 8 cells, any height, at most 255 voxels. Files made before merged faces
-("runs") were removed also hold run records (byte 3 has 128) after the voxels of a chunk, and
-voxels with 64 in byte 3; the game accepts them and does not read the runs (src/world.h).
+A chunk is a column: 8 x 8 cells, any height, at most 255 voxels. Version 3 (a dense index, one
+entry for every chunk of size_x * size_z) is not read by this version.
 
   edit log (optional, written by the game's Save & Quit when it cannot merge the log into the
   chunk records, or by older builds; this script writes none): the blocks
   placed and broken, one entry per cell that differs from the records above, at the very end
     entries, 5 bytes each, sorted by (chunk, x + 8 z, y) with y compared as y + 128, no two alike
-      0   2  chunk index (cz * size_x + cx)
+      0   2  chunk key (cz << 8 | cx, both 0 .. 254: any chunk, also one the index does not list)
       2   1  x + 8 z within the chunk
       3   1  y cell (int8, -96 .. 95)
       4   1  material (0 .. 15), or 255: no voxel (one of the records removed)
@@ -99,7 +101,7 @@ CHUNK = 8
 CHUNK_MAX = 255
 Y_MIN, Y_MAX = -96, 95
 HEADER_SIZE = 48
-VERSION = 3
+VERSION = 4
 NO_GROUND = 255
 MOB_MAX = 8
 ZOMBIE, CREEPER, CHICKEN = range(3)
@@ -155,19 +157,18 @@ class World:
         by_chunk = {}
         for (x, y, z), mat in self.cells.items():
             by_chunk.setdefault((x // CHUNK, z // CHUNK), {})[(x, y, z)] = mat
-        chunks = []
-        for cz in range(self.size_z):
-            for cx in range(self.size_x):
-                cells = by_chunk.get((cx, cz), {})
-                if len(cells) > CHUNK_MAX:
-                    raise SystemExit(f"chunk ({cx}, {cz}) has {len(cells)} voxels, at most {CHUNK_MAX}")
-                chunks.append([(x % CHUNK + CHUNK * (z % CHUNK), y, mat, self.faces(x, y, z))
-                               for (x, y, z), mat in sorted(cells.items())])
+        chunks = []         # [(cz, cx, records)] of the chunks with voxels, in key order
+        for (cz, cx), cells in sorted(((k[::-1], v) for k, v in by_chunk.items()), key=lambda e: e[0]):
+            if len(cells) > CHUNK_MAX:
+                raise SystemExit(f"chunk ({cx}, {cz}) has {len(cells)} voxels, at most {CHUNK_MAX}")
+            assert cx < 255 and cz < 255, "chunk coordinates are at most 254"
+            chunks.append((cz, cx, [(x % CHUNK + CHUNK * (z % CHUNK), y, mat, self.faces(x, y, z))
+                                    for (x, y, z), mat in sorted(cells.items())]))
 
         name = self.name.encode("ascii")
         assert len(name) <= 15, "the name is at most 15 characters"
         sx, sz, syaw = self.spawn
-        index_size = 4 * len(chunks)
+        index_size = 4 * (len(chunks) + 1)
         body = bytearray()
         index = bytearray()
         offset = HEADER_SIZE + index_size
@@ -181,11 +182,12 @@ class World:
                 mobs += bytes([kind])
             mobs = mobs.ljust(5 + 10 * MOB_MAX, b"\0")
             offset += len(mobs)
-        for c in chunks:
-            index += struct.pack("<HBB", offset, len(c), 0)
+        for cz, cx, c in chunks:
+            index += struct.pack("<HH", cz << 8 | cx, offset)
             for v in c:
                 body += struct.pack("<BbBB", *v)
             offset += 4 * len(c)
+        index += struct.pack("<HH", 0xffff, offset)
         assert offset <= 65505, f"world too large for one AppVar: {offset} bytes"
 
         after_crc = (name.ljust(16, b"\0") + struct.pack("<HBBBBB", 0, 0, 0, 0, 0, 0) +
@@ -629,7 +631,7 @@ def main():
     if a.bin:
         with open(a.bin, "wb") as f:
             f.write(data)
-    counts = [len(c) for c in chunks]
+    counts = [len(c[2]) for c in chunks] or [0]
     print(f"wrote {a.out}: \"{w.name}\", {w.size_x} x {w.size_z} chunks, {len(w.cells)} voxels, "
           f"at most {max(counts)} per chunk, "
           f"{len(data)} bytes")

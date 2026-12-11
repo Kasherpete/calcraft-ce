@@ -31,7 +31,7 @@
 
 // one cell. The same 5 bytes in the file (world.c, make_world.py)
 typedef struct {
-    uint16_t chunk;              // cz * size_x + cx
+    uint16_t chunk;              // cz << 8 | cx
     uint8_t  xz;                 // x + 8 z within the chunk
     int8_t   y;                  // cell
     uint8_t  mat;                // material, or EDIT_AIR

@@ -89,15 +89,16 @@ void editLoad(const edit_t *e, uint24_t n) {
     edit_count = n;
 }
 
-// the chunk index of (cx, cz), or -1 outside the world
+// the key of chunk (cx, cz) (cz << 8 | cx, as in the file's index), or -1 beyond WORLD_CHUNK_MAX:
+// any chunk may hold edits, also outside the header's size (worldMerge grows it)
 static int24_t chunkIndex(int24_t cx, int24_t cz) {
     if (cx < 0 || cz < 0) {
         return -1;
     }
-    if (cx >= world->size_x || cz >= world->size_z) {
+    if (cx > WORLD_CHUNK_MAX || cz > WORLD_CHUNK_MAX) {
         return -1;
     }
-    return cz * world->size_x + cx;
+    return cz << 8 | cx;
 }
 
 // what the world file holds in a cell: its material, or EDIT_AIR

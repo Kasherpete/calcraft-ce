@@ -38,6 +38,8 @@ static uint8_t  handle = 0;
 static uint16_t world_size;            // bytes
 static uint16_t world_base;            // the end of the chunk records: any padding and the edit log
                                        // follow (world.h)
+static uint16_t world_n;               // chunks with an index entry (not counting the last one)
+static uint16_t world_index;           // where the index ends: the mob block (or the records) follow
 
 world_entry_t world_list[WORLD_LIST_MAX];
 uint8_t world_count = 0;
@@ -82,10 +84,8 @@ typedef struct {
 _Static_assert(sizeof(world_mobs_t) == 5 + 10 * MOB_MAX, "world_mobs_t must match utils/make_world.py");
 #endif
 
-// the mob block of a world file (world.h), NULL without one
-static const world_mobs_t *mobBlock(const uint8_t *data, uint24_t size) {
-    const world_header_t *h = (const world_header_t *)data;
-    const uint24_t at = sizeof(world_header_t) + (uint24_t)h->size_x * h->size_z * sizeof(world_chunk_t);
+// the mob block of a world file (world.h) after its index (which ends at at), NULL without one
+static const world_mobs_t *mobBlock(const uint8_t *data, uint24_t at, uint24_t size) {
     if (at + sizeof(world_mobs_t) > size || memcmp(data + at, MOB_MAGIC, 4) != 0) {
         return NULL;
     }
@@ -138,10 +138,8 @@ _Static_assert(sizeof(world_inv_t) == 47, "world_inv_t must match utils/make_wor
 #endif
 
 // an inventory block of a world file (world.h) with this magic and length, NULL without one
-static const uint8_t *invFind(const uint8_t *data, uint24_t size, const char *magic, uint8_t len) {
-    const world_header_t *h = (const world_header_t *)data;
-    uint24_t at = sizeof(world_header_t) + (uint24_t)h->size_x * h->size_z * sizeof(world_chunk_t);
-    if (mobBlock(data, size)) {
+static const uint8_t *invFind(const uint8_t *data, uint24_t at, uint24_t size, const char *magic, uint8_t len) {
+    if (mobBlock(data, at, size)) {
         at += sizeof(world_mobs_t);
     }
     if (at + len > size || memcmp(data + at, magic, 4) != 0) {
@@ -150,8 +148,8 @@ static const uint8_t *invFind(const uint8_t *data, uint24_t size, const char *ma
     return data + at;
 }
 
-static const world_inv_t *invBlock(const uint8_t *data, uint24_t size) {
-    return (const world_inv_t *)invFind(data, size, INV_MAGIC, sizeof(world_inv_t));
+static const world_inv_t *invBlock(const uint8_t *data, uint24_t at, uint24_t size) {
+    return (const world_inv_t *)invFind(data, at, size, INV_MAGIC, sizeof(world_inv_t));
 }
 
 static void putInv(world_inv_t *b) {
@@ -163,8 +161,30 @@ static void putInv(world_inv_t *b) {
 
 // ---- opening ----
 
-// every chunk inside the file, after the index, and every record in range. The engine relies on it:
-// chunk-local x and z keep the painter order and the grid indices valid, y bounds the sort keys
+// where the chunk index of a file ends, after its last entry (WORLD_KEY_END): 0 if it has none
+// within size
+static uint24_t indexEnd(const uint8_t *data, uint24_t size) {
+    const world_chunk_t *c = (const world_chunk_t *)(data + sizeof(world_header_t));
+    for (uint24_t at = sizeof(world_header_t) + sizeof *c; at <= size; at += sizeof *c, c++) {
+        if (c->key == WORLD_KEY_END) {
+            return at;
+        }
+    }
+    return 0;
+}
+
+// the open world: where its index ends, and how many chunks it lists (worldChunk's binary search)
+static void setWorld(const world_header_t *h) {
+    world = h;
+    if (h) {
+        world_index = indexEnd((const uint8_t *)h, world_size);
+        world_n = (world_index - sizeof(world_header_t)) / sizeof(world_chunk_t) - 1;
+    }
+}
+
+// the index in order and inside the size, every chunk inside the file after the index, and every
+// record in range. The engine relies on it: chunk-local x and z keep the painter order and the
+// grid indices valid, y bounds the sort keys
 static uint8_t worldCheck(const uint8_t *data, uint24_t size, uint24_t *end) {
     const world_header_t *h = (const world_header_t *)data;
     if (h->size_x == 0 || h->size_z == 0) {
@@ -173,43 +193,54 @@ static uint8_t worldCheck(const uint8_t *data, uint24_t size, uint24_t *end) {
     if (h->ground != WORLD_NO_GROUND && h->ground >= MAT_COUNT) {
         return WORLD_BAD_DATA;
     }
-    const uint24_t chunks = (uint24_t)h->size_x * h->size_z;
-    const uint24_t index_end = sizeof(world_header_t) + chunks * sizeof(world_chunk_t);
-    if (index_end > size) {
+    const uint24_t index_end = indexEnd(data, size);
+    if (index_end == 0) {
         return WORLD_BAD_DATA;
     }
     const world_chunk_t *c = (const world_chunk_t *)(data + sizeof(world_header_t));
     uint24_t start = index_end;         // of the records
-    const world_mobs_t *b = mobBlock(data, size);
+    const world_mobs_t *b = mobBlock(data, index_end, size);
     if (b) {
         if (mobCheck(h, b) != WORLD_OK) {
             return WORLD_BAD_DATA;
         }
         start += sizeof *b;
     }
-    const world_inv_t *ib = invBlock(data, size);
+    const world_inv_t *ib = invBlock(data, index_end, size);
     if (ib) {
         if (!inventoryValid(&ib->inv)) {
             return WORLD_BAD_DATA;
         }
         start += sizeof *ib;
     }
-    *end = start;
-    for (uint24_t i = 0; i < chunks; i++, c++) {
-        if (c->offset < start) {
+    uint24_t from = start, next_key = 0;
+    for (;; c++) {
+        // the records of a chunk run to the next entry's offset (the last entry's: their end)
+        const uint24_t off = c->offset;
+        if (off < from || off > size) {
             return WORLD_BAD_DATA;
         }
-        const uint24_t chunk_end = (uint24_t)c->offset + c->count * sizeof(world_voxel_t);
-        if (chunk_end > size) {
+        from = off;
+        if (c->key == WORLD_KEY_END) {
+            break;
+        }
+        // ifs, not a combined test: see the compiler bug in CLAUDE.md
+        if (c->key < next_key) {
             return WORLD_BAD_DATA;
         }
-        if (chunk_end > *end) {
-            *end = chunk_end;
+        if ((uint8_t)c->key >= h->size_x) {
+            return WORLD_BAD_DATA;
         }
-        const world_voxel_t *v = (const world_voxel_t *)(data + c->offset);
-        uint8_t in_runs = 0;            // old files: runs after the voxels (worldChunk drops them)
-        for (uint8_t k = c->count; k != 0; k--, v++) {
-            // ifs, not a combined test: see the compiler bug in CLAUDE.md
+        if ((c->key >> 8) >= h->size_z) {
+            return WORLD_BAD_DATA;
+        }
+        next_key = c->key + 1;
+        const uint24_t to = c[1].offset;
+        if (to < off || to > size || ((to - off) & 3) != 0 || to - off > CHUNK_MAX * sizeof(world_voxel_t)) {
+            return WORLD_BAD_DATA;
+        }
+        const world_voxel_t *v = (const world_voxel_t *)(data + off);
+        for (uint8_t k = (to - off) >> 2; k != 0; k--, v++) {
             if (v->xz >= CHUNK_SIZE * CHUNK_SIZE) {
                 return WORLD_BAD_DATA;
             }
@@ -219,21 +250,15 @@ static uint8_t worldCheck(const uint8_t *data, uint24_t size, uint24_t *end) {
             if (v->y > WORLD_Y_MAX) {
                 return WORLD_BAD_DATA;
             }
-            if (v->faces & WORLD_OLD_RUN) {
-                in_runs = 1;
-            } else {
-                if (in_runs) {
-                    return WORLD_BAD_DATA;
-                }
-                if (v->faces > (FACE_XP | FACE_XN | FACE_ZP | FACE_ZN | FACE_TOP | FACE_BOT | WORLD_OLD_IN_RUN)) {
-                    return WORLD_BAD_DATA;
-                }
-                if (v->mat >= MAT_COUNT) {
-                    return WORLD_BAD_DATA;
-                }
+            if (v->faces > (FACE_XP | FACE_XN | FACE_ZP | FACE_ZN | FACE_TOP | FACE_BOT)) {
+                return WORLD_BAD_DATA;
+            }
+            if (v->mat >= MAT_COUNT) {
+                return WORLD_BAD_DATA;
             }
         }
     }
+    *end = from;
     return WORLD_OK;
 }
 
@@ -259,12 +284,15 @@ static uint8_t editFind(const uint8_t *data, uint24_t size, uint24_t *base, uint
 }
 
 // every entry in range and in order (editApplyChunk and editSet rely on it)
-static uint8_t editCheck(const world_header_t *h, const edit_t *e, uint24_t n) {
-    const uint24_t chunks = (uint24_t)h->size_x * h->size_z;
+static uint8_t editCheck(const edit_t *e, uint24_t n) {
     uint32_t last = 0;
     for (uint24_t i = 0; i < n; i++, e++) {
-        // ifs, not a combined test: see the compiler bug in CLAUDE.md
-        if (e->chunk >= chunks) {
+        // ifs, not a combined test: see the compiler bug in CLAUDE.md. Any chunk up to
+        // WORLD_CHUNK_MAX, also outside the header's size (a block placed beyond it)
+        if ((uint8_t)e->chunk > WORLD_CHUNK_MAX) {
+            return WORLD_BAD_DATA;
+        }
+        if ((e->chunk >> 8) > WORLD_CHUNK_MAX) {
             return WORLD_BAD_DATA;
         }
         if (e->xz >= CHUNK_SIZE * CHUNK_SIZE) {
@@ -356,8 +384,8 @@ uint8_t worldArchiveRoom(void) {
     if (!world_count) {
         return 1;
     }
-    // an autosave archives the merged file: at most a record more per edit (mergedSize)
-    return ti_ArchiveHasRoom(world_largest + sizeof(world_mobs_t) + sizeof(world_inv_t) + EDIT_MAX * sizeof(world_voxel_t));
+    // an autosave archives the merged file: at most a record and an index entry more per edit (mergedSize)
+    return ti_ArchiveHasRoom(world_largest + sizeof(world_mobs_t) + sizeof(world_inv_t) + EDIT_MAX * (sizeof(world_voxel_t) + sizeof(world_chunk_t)));
 }
 
 uint8_t worldFind(const char *appvar) {
@@ -404,7 +432,7 @@ uint8_t worldOpen(const char *appvar) {
                 err = worldCheck(data, base, &records_end);
             }
             if (err == WORLD_OK) {
-                err = editCheck(h, (const edit_t *)(data + base), edits_n);
+                err = editCheck((const edit_t *)(data + base), edits_n);
             }
             displayProgress(LOADING_CHECK);
         }
@@ -418,8 +446,8 @@ uint8_t worldOpen(const char *appvar) {
     handle = h_new;
     world_size = size;
     world_base = records_end;
-    world = h;
-    const world_mobs_t *b = mobBlock(data, records_end);
+    setWorld(h);
+    const world_mobs_t *b = mobBlock(data, world_index, records_end);
     mob_count = b ? b->count : 0;
     memset(mob_hurt, 0, sizeof mob_hurt);
     memset(mob_walk, 0, sizeof mob_walk);
@@ -427,11 +455,11 @@ uint8_t worldOpen(const char *appvar) {
     if (b) {
         memcpy(mobs, b->mobs, sizeof mobs);
     }
-    const world_inv_t *ib = invBlock(data, records_end);
+    const world_inv_t *ib = invBlock(data, world_index, records_end);
     inventory = ib ? ib->inv : inventory_default;
     // an old block (INV_MAGIC_OLD): its 27 slots and 3 counts, the furnace empty. worldCheck
     // skipped it (the records start after it), so it is checked here
-    const uint8_t *old = ib ? NULL : invFind(data, records_end, INV_MAGIC_OLD, 4 + INV_SLOTS + 3);
+    const uint8_t *old = ib ? NULL : invFind(data, world_index, records_end, INV_MAGIC_OLD, 4 + INV_SLOTS + 3);
     if (old) {
         memcpy(inventory.slot, old + 4, INV_SLOTS);
         memcpy(inventory.count, old + 4 + INV_SLOTS, 3);
@@ -485,20 +513,29 @@ const world_voxel_t *worldChunk(int24_t cx, int24_t cz, uint8_t *count) {
     if (cx < 0 || cz < 0) {
         return NULL;
     }
-    if (cx >= world->size_x || cz >= world->size_z) {
+    if (cx > WORLD_CHUNK_MAX || cz > WORLD_CHUNK_MAX) {
         return NULL;
     }
     const uint8_t *data = (const uint8_t *)world;
-    const world_chunk_t *c = (const world_chunk_t *)(data + sizeof(world_header_t)) +
-                             (cz * world->size_x + cx);
-    const world_voxel_t *v = (const world_voxel_t *)(data + c->offset);
-    // files made before runs were removed hold them after the voxels (worldCheck): not read
-    uint8_t n = c->count;
-    while (n && (v[n - 1].faces & WORLD_OLD_RUN)) {
-        n--;
+    const world_chunk_t *t = (const world_chunk_t *)(data + sizeof(world_header_t));
+    const uint16_t key = (uint16_t)(cz << 8 | cx);
+    uint16_t lo = 0, hi = world_n;
+    while (lo < hi) {
+        const uint16_t mid = (lo + hi) >> 1;
+        if (t[mid].key < key) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
     }
-    *count = n;
-    return v;
+    if (lo == world_n) {
+        return NULL;
+    }
+    if (t[lo].key != key) {
+        return NULL;
+    }
+    *count = (t[lo + 1].offset - t[lo].offset) >> 2;
+    return (const world_voxel_t *)(data + t[lo].offset);
 }
 
 
@@ -524,21 +561,21 @@ static uint24_t saveNeeds(uint8_t archived) {
 }
 
 // The most the file can be after worldMerge with a log of edits entries: each adds at most one
-// record, and the mob and inventory blocks may be new
+// record and one index entry (a chunk new to the file), and the mob and inventory blocks may be new
 static uint24_t mergedSize(uint24_t edits) {
-    return world_base + sizeof(world_mobs_t) + sizeof(world_inv_t) + edits * sizeof(world_voxel_t);
+    return world_base + sizeof(world_mobs_t) + sizeof(world_inv_t) + edits * (sizeof(world_voxel_t) + sizeof(world_chunk_t));
 }
 
 // whether the open world lacks a block it needs: only worldMerge can add one
 static uint8_t blockMissing(void) {
     const uint8_t *data = (const uint8_t *)world;
     if (mob_count) {
-        if (!mobBlock(data, world_base)) {
+        if (!mobBlock(data, world_index, world_base)) {
             return 1;
         }
     }
     if (inventoryChanged()) {
-        if (!invBlock(data, world_base)) {
+        if (!invBlock(data, world_index, world_base)) {
             return 1;
         }
     }
@@ -653,11 +690,11 @@ uint8_t worldClose(uint8_t save) {
         ti_Rewind(handle);  // ti_GetDataPtr points at the current offset
         uint8_t *data = ti_GetDataPtr(handle);
         // in place; a file without a block got one from worldMerge if there are mobs
-        world_mobs_t *b = (world_mobs_t *)mobBlock(data, world_base);
+        world_mobs_t *b = (world_mobs_t *)mobBlock(data, world_index, world_base);
         if (b) {
             putMobs(b);
         }
-        world_inv_t *ib = (world_inv_t *)invBlock(data, world_base);
+        world_inv_t *ib = (world_inv_t *)invBlock(data, world_index, world_base);
         if (ib) {
             putInv(ib);
         }
@@ -686,13 +723,48 @@ uint8_t worldClose(uint8_t save) {
 #define MERGE_OUT  ((uint8_t *)BUFFER_2)
 _Static_assert(BUFFER_2 + WORLD_SIZE_MAX <= DBL_BUF2, "the merged file must end before DBL_BUF2 (chunkMergeBegin)");
 
-// the merged file in MERGE_OUT: its size, or 0 if it would not fit an AppVar
+// The next chunk of the merged file in key order (*fi, *li: where in the file's index and in the
+// edit log): the chunks the file lists and those the log has entries for. 0 at the end
+static uint8_t nextKey(uint24_t *fi, uint24_t *li, uint16_t *key) {
+    const world_chunk_t *t = (const world_chunk_t *)((const uint8_t *)world + sizeof(world_header_t));
+    uint16_t f = WORLD_KEY_END, l = WORLD_KEY_END;
+    if (*fi < world_n) {
+        f = t[*fi].key;
+    }
+    if (*li < edit_count) {
+        l = edits[*li].chunk;
+    }
+    const uint16_t k = l < f ? l : f;
+    if (k == WORLD_KEY_END) {
+        return 0;
+    }
+    if (f == k) {
+        ++*fi;
+    }
+    while (*li < edit_count && edits[*li].chunk == k) {
+        ++*li;
+    }
+    *key = k;
+    return 1;
+}
+
+// the merged file in MERGE_OUT: its size, or 0 if it would not fit an AppVar. A chunk emptied by
+// the log keeps its index entry (shortcut: 4 bytes, until the world is made again). The size in
+// the header grows to hold every chunk listed
 static uint24_t mergeBuild(void) {
     uint8_t *const out = MERGE_OUT;
-    const uint8_t sx = world->size_x, sz = world->size_z;
+    world_header_t *const oh = (world_header_t *)out;
     memcpy(out, world, sizeof(world_header_t));
+    uint24_t entries = 0, fi = 0, li = 0;
+    uint16_t key;
+    while (nextKey(&fi, &li, &key)) {
+        entries++;
+    }
     world_chunk_t *c = (world_chunk_t *)(out + sizeof(world_header_t));
-    uint24_t size = sizeof(world_header_t) + (uint24_t)sx * sz * sizeof(world_chunk_t);
+    uint24_t size = sizeof(world_header_t) + (entries + 1) * sizeof(world_chunk_t);
+    if (size > WORLD_SIZE_MAX) {
+        return 0;
+    }
     if (mob_count) {
         putMobs((world_mobs_t *)(out + size));
         size += sizeof(world_mobs_t);
@@ -701,55 +773,63 @@ static uint24_t mergeBuild(void) {
         putInv((world_inv_t *)(out + size));
         size += sizeof(world_inv_t);
     }
-    for (uint8_t cz = 0; cz < sz; cz++) {
-        for (uint8_t cx = 0; cx < sx; cx++, c++) {
-            uint8_t n;
-            const world_voxel_t *v = worldChunk(cx, cz, &n);
-            // a chunk's faces depend on its 4 neighbours: those of an edited one are recomputed
-            uint8_t dirty = editChunkHas(cx, cz);
-            if (!dirty) {
-                dirty = editChunkHas(cx - 1, cz);
-            }
-            if (!dirty) {
-                dirty = editChunkHas(cx + 1, cz);
-            }
-            if (!dirty) {
-                dirty = editChunkHas(cx, cz - 1);
-            }
-            if (!dirty) {
-                dirty = editChunkHas(cx, cz + 1);
-            }
-            if (!dirty) {
-                if (size + n * sizeof(world_voxel_t) > WORLD_SIZE_MAX) {
-                    return 0;
-                }
-                memcpy(out + size, v, n * sizeof(world_voxel_t));
-            } else {
-                // its voxels as file records
-                const chunk_t *ch = chunkMerged(cx, cz);
-                world_voxel_t *o = (world_voxel_t *)(out + size);
-                n = 0;
-                for (uint8_t i = 0; i < ch->n; i++) {
-                    const int8_t *r = ch->rec[i];
-                    {
-                        if (size + (n + 1) * sizeof(world_voxel_t) > WORLD_SIZE_MAX) {
-                            return 0;
-                        }
-                        o->xz = (uint8_t)(r[0] + (r[2] << 3));
-                        o->y = (int8_t)(r[1] - 1);
-                        o->mat = (uint8_t)r[3] & (MAT_COUNT - 1);
-                        o->faces = (uint8_t)r[4];
-                        o++;
-                        n++;
-                    }
-                }
-            }
-            c->offset = (uint16_t)size;
-            c->count = n;
-            c->unused = 0;
-            size += n * sizeof(world_voxel_t);
+    fi = li = 0;
+    while (nextKey(&fi, &li, &key)) {
+        const int24_t cx = key & 0xff, cz = key >> 8;
+        if (cx >= oh->size_x) {
+            oh->size_x = (uint8_t)(cx + 1);
         }
+        if (cz >= oh->size_z) {
+            oh->size_z = (uint8_t)(cz + 1);
+        }
+        uint8_t n;
+        const world_voxel_t *v = worldChunk(cx, cz, &n);
+        // a chunk's faces depend on its 4 neighbours: those of an edited one are recomputed
+        uint8_t dirty = editChunkHas(cx, cz);
+        if (!dirty) {
+            dirty = editChunkHas(cx - 1, cz);
+        }
+        if (!dirty) {
+            dirty = editChunkHas(cx + 1, cz);
+        }
+        if (!dirty) {
+            dirty = editChunkHas(cx, cz - 1);
+        }
+        if (!dirty) {
+            dirty = editChunkHas(cx, cz + 1);
+        }
+        if (!dirty) {
+            if (size + n * sizeof(world_voxel_t) > WORLD_SIZE_MAX) {
+                return 0;
+            }
+            memcpy(out + size, v, n * sizeof(world_voxel_t));
+        } else {
+            // its voxels as file records
+            const chunk_t *ch = chunkMerged(cx, cz);
+            world_voxel_t *o = (world_voxel_t *)(out + size);
+            n = 0;
+            for (uint8_t i = 0; i < ch->n; i++) {
+                const int8_t *r = ch->rec[i];
+                {
+                    if (size + (n + 1) * sizeof(world_voxel_t) > WORLD_SIZE_MAX) {
+                        return 0;
+                    }
+                    o->xz = (uint8_t)(r[0] + (r[2] << 3));
+                    o->y = (int8_t)(r[1] - 1);
+                    o->mat = (uint8_t)r[3] & (MAT_COUNT - 1);
+                    o->faces = (uint8_t)r[4];
+                    o++;
+                    n++;
+                }
+            }
+        }
+        c->key = key;
+        c->offset = (uint16_t)size;
+        c++;
+        size += n * sizeof(world_voxel_t);
     }
+    c->key = WORLD_KEY_END;
+    c->offset = (uint16_t)size;
     return size;
 }
 
@@ -820,7 +900,7 @@ uint8_t worldMerge(void) {
 
     const uint8_t ok = mergeWrite(size, ti_IsArchived(handle) ? WRITE_PENDING : WRITE_RAM) == NULL;
     handle = ti_Open(open_appvar, "r");
-    world = handle ? ti_GetDataPtr(handle) : NULL;
+    setWorld(handle ? ti_GetDataPtr(handle) : NULL);
     return ok;
 }
 
@@ -871,7 +951,7 @@ static void detach(void) {
 static void reattach(void) {
     if (open_appvar[0]) {
         handle = ti_Open(open_appvar, "r");
-        world = handle ? ti_GetDataPtr(handle) : NULL;
+        setWorld(handle ? ti_GetDataPtr(handle) : NULL);
     }
     worldScan();
 }
@@ -926,10 +1006,9 @@ uint8_t worldRename(uint8_t i, const char *name) {
     return err;
 }
 
-#define NEW_SIZE     8          // chunks per side of a new world (64 x 64 cells)
+#define NEW_SIZE     32         // chunks per side of a new world (256 x 256 cells): room all round the spawn
 #define NEW_GROUND   3          // green
-#define NEW_CHUNKS   (NEW_SIZE * NEW_SIZE)
-#define NEW_BYTES    (sizeof(world_header_t) + NEW_CHUNKS * sizeof(world_chunk_t))
+#define NEW_BYTES    (sizeof(world_header_t) + sizeof(world_chunk_t))
 
 uint8_t worldCreate(const char *name, char *appvar) {
     // the first free AppVar name of WORLD1 .. WORLD99
@@ -964,12 +1043,9 @@ uint8_t worldCreate(const char *name, char *appvar) {
         hd.size_x = hd.size_z = NEW_SIZE;
         hd.spawn_x = hd.spawn_z = NEW_SIZE * CHUNK_SIZE / 2;
         hd.ground = NEW_GROUND;
-        // every chunk empty: no records, at the end of the index
-        const world_chunk_t c = {NEW_BYTES, 0, 0};
-        uint8_t ok = ti_Write(&hd, sizeof hd, 1, h) == 1;
-        for (uint8_t k = 0; ok && k < NEW_CHUNKS; k++) {
-            ok = ti_Write(&c, sizeof c, 1, h) == 1;
-        }
+        // no chunk has voxels: the index is its last entry, whose offset is the end of the records
+        const world_chunk_t c = {WORLD_KEY_END, NEW_BYTES};
+        const uint8_t ok = ti_Write(&hd, sizeof hd, 1, h) == 1 && ti_Write(&c, sizeof c, 1, h) == 1;
         if (ok) {
             ti_Rewind(h);               // ti_GetDataPtr points at the current offset
             setName(ti_GetDataPtr(h), NEW_BYTES, name);

@@ -180,9 +180,9 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Look into keeping day/night cycle during pause menu
 - [x] Make gravity kick in when mob is attacked
 - [x] Added fall damage
+- [x] Currently worlds are fixed-size and the user can't place blocks outside of that limit, remove that restriction and automatically add chunks to the world when the user places a block
 - [ ] Possibly add ability to look straight down
-- [ ] Look into zx0 compression for worlds, or at least some type of compression
-- [ ] Currently worlds are fixed-size and the user can't place blocks outside of that limit, remove that restriction and automatically add chunks to the world when the user places a block
+- [ ] Look into zx0 compression for worlds, or at least some type of compression (the sparse index of format 4 took 1.4-1.8 KB off each preset; storing runs without the faces byte would take ~70% more, but computing the faces on load costs 1-2k cycles a voxel record: see CLAUDE.md, World files)
 - [ ] Find hot code to put in cache
 
 ## Changelog
