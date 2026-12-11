@@ -3,13 +3,11 @@
 #include <sys/lcd.h>
 
 #include "crosshair.h"
-#include "colours.h"
 
 // Not per-box code: built for size (CLAUDE.md, "Memory")
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
 
 // 2 bpp cursor pixels. Four to a byte, the leftmost in bits 7-6; rows of 8 bytes
-#define PX_COLOUR   0       // lcd_CrsrPalette0: the material
 #define PX_OUTLINE  1       // lcd_CrsrPalette1: black
 #define PX_CLEAR    2       // transparent
 #define PX_INVERT   3       // the picture under it, inverted
@@ -35,12 +33,6 @@ static void fillRect(uint8_t *img, uint8_t x0, uint8_t y0, uint8_t w, uint8_t h,
     }
 }
 
-// the swatch at the lower right of the centre: a black outline around the material colour
-static void drawSwatch(uint8_t *img) {
-    fillRect(img, 21, 21, 8, 8, PX_OUTLINE);
-    fillRect(img, 22, 22, 6, 6, PX_COLOUR);
-}
-
 // The cursor's registers and image RAM are only ever written, whole, never read back and changed:
 // the first version drew the image in the cursor RAM pixel by pixel (read-modify-write), switched
 // it on and off with |= / &= on lcd_CrsrCtrl every frame and wrote the Y byte alone, and showed
@@ -49,7 +41,6 @@ static void drawSwatch(uint8_t *img) {
 // these differences mattered is not known (CEmu reads them all back as written).
 static uint8_t ctrl = 0;        // lcd_CrsrCtrl as last written: bit 0 on
 static uint8_t shown_denied = 0;    // the image holds the X
-static uint8_t swatch = 1;          // a block is selected
 static uint8_t row = CROSSHAIR_CENTRE;
 static uint8_t progress = 0;        // crosshairProgress
 
@@ -60,7 +51,7 @@ static void writeCtrl(void) {
     lcd_CrsrSetPosition(LEFT, row - SIZE / 2);      // X too, every time (as the test)
 }
 
-// The image: the plus, or the X of a refused edit, each with the swatch. Built in RAM, then copied
+// The image: the plus, or the X of a refused edit. Built in RAM, then copied
 static void drawImage(uint8_t denied) {
     uint8_t img[SIZE * ROW_BYTES];
     memset(img, PX_CLEAR * 0x55, sizeof img);   // PX_CLEAR in all four pixels of each byte
@@ -77,14 +68,11 @@ static void drawImage(uint8_t denied) {
         fillRect(img, 15, 8, 2, 7, PX_INVERT);
         fillRect(img, 15, 17, 2, 7, PX_INVERT);
     }
-    if (swatch) {
-        drawSwatch(img);
-    }
     if (progress) {
-        // left of the swatch, as low (the swatch's static assert in hud.c holds): black, the
+        // below the plus, to row +12 (the static assert in hud.c): black, the
         // done part inverting what is under it, 2 LCD pixels a step
-        fillRect(img, 6, 24, 14, 4, PX_OUTLINE);
-        fillRect(img, 7, 25, (uint8_t)(2 * progress), 2, PX_INVERT);
+        fillRect(img, 9, 24, 14, 4, PX_OUTLINE);
+        fillRect(img, 10, 25, (uint8_t)(2 * progress), 2, PX_INVERT);
     }
     memcpy(lcd_CrsrImage, img, sizeof img);
 }
@@ -99,7 +87,6 @@ void crosshairInit(void) {
     lcd_CrsrPalette1 = 0x000000;
     ctrl = 0;                                   // hidden
     crosshairSetRow(CROSSHAIR_CENTRE);
-    crosshairSetMaterial(0);
     initialized = 1;
 }
 
@@ -114,32 +101,6 @@ void crosshairShow(uint8_t on) {
 void crosshairSetRow(uint8_t r) {
     row = r;
     writeCtrl();
-}
-
-// the average of the two colours of material m's top, from the daylight palette (1555: red in bits
-// 14-10, green in 9-5 with its low bit in 15, blue in 4-0) as the cursor palette's 0x00BBGGRR
-void crosshairSetMaterial(uint8_t m) {
-    const uint8_t has = m < MAT_COUNT;
-    if (has != swatch) {
-        swatch = has;
-        drawImage(shown_denied);
-        writeCtrl();
-    }
-    if (!has) {
-        return;
-    }
-    const uint8_t top = blocks[m][MAT_TOP];
-    uint24_t r = 0, g = 0, b = 0;
-    for (uint8_t i = 0; i < 2; i++) {
-        const uint8_t c = i ? top >> 4 : top & 0x0f;
-        const uint16_t w = (uint16_t)(palette[2 * c] | palette[2 * c + 1] << 8);
-        const uint8_t r5 = (w >> 10) & 31, b5 = w & 31;
-        const uint8_t g6 = (uint8_t)(((w >> 5) & 31) << 1 | w >> 15);
-        r += (uint8_t)(r5 << 3 | r5 >> 2);
-        g += (uint8_t)(g6 << 2 | g6 >> 4);
-        b += (uint8_t)(b5 << 3 | b5 >> 2);
-    }
-    lcd_CrsrPalette0 = (b / 2) << 16 | (g / 2) << 8 | r / 2;
 }
 
 void crosshairDenied(uint8_t on) {

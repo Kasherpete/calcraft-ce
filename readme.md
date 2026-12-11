@@ -157,14 +157,11 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Make day/night cycles shorter. No one (including me) has the attention span to deal with 10 minute cycles.
 - [x] add red to screen when hit
 - ~~[ ] add weather (rain, maybe thunderstorm)~~
-- [ ] Look into zx0 compression for worlds, or at least some type of compression
-- [ ] Currently worlds are fixed-size and the user can't place blocks outside of that limit, remove that restriction and automatically add chunks to the world when the user places a block
 - ~~[ ] Use furnace as light source (optional)~~
 - [ ] Find a method to save worlds larger than the currently available RAM
 - [x] Add TNT, make creeper actually explode blocks
 - [x] Add achievements (12, per world: a note when you get one, the list in the pause menu)
 - [x] Unlock blocks through smelting - sand to glass, logs to charcoal
-
 - [x] Make chickens 2 hits, monsters 3
 - [x] Add particles after explosion
 - [x] Add texture for TNT
@@ -176,7 +173,15 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Save health and hunger in worlds file
 - [x] Remove `make emu` and software cusor after installing nightly CEmu
 - [x] Possibly remove runs, for: binary size, cache size, game complexity, and placing/breaking block in a run deletes it anyways.
-
+- [ ] Add controls for hotbar
+- [ ] Look into keeping day/night cycle during pause menu
+- [ ] Possibly add ability to look straight down
+- [ ] Make gravity kick in when mob is attacked
+- [ ] Look into zx0 compression for worlds, or at least some type of compression
+- [ ] Currently worlds are fixed-size and the user can't place blocks outside of that limit, remove that restriction and automatically add chunks to the world when the user places a block
+- [x] Remove color swatch from crosshair
+- [ ] Make item name show above crosshair when selected
+- [ ] Slightly widen LODs
 
 ## Changelog
 

@@ -990,7 +990,6 @@ static uint8_t placeBlock(void) {
             return 0;
         }
         material = hotbar_items[hotbar_slot];   // the last one eaten empties the slot
-        crosshairSetMaterial(material);
         return 1;
     }
     if (!hit || material >= MAT_COUNT) {        // an item or an empty slot
@@ -1031,7 +1030,6 @@ void editResume(void) {
     repeat_time = aim_held = idle_time = 0;
     edit_active = 1;
     material = hotbar_items[hotbar_slot];
-    crosshairSetMaterial(material);
     STALE;                      // a world opened or the game resumed
 }
 
@@ -1086,7 +1084,6 @@ uint8_t editUpdate(uint24_t dt) {
     if (pressed & KEY_MATERIAL) {
         hotbarSelect(hotbar_slot == HOTBAR_SLOTS - 1 ? 0 : hotbar_slot + 1);
         material = hotbar_items[hotbar_slot];
-        crosshairSetMaterial(material);
     }
 
     // place: on the press, then every REPEAT while held. Break (first if both): a mob on the

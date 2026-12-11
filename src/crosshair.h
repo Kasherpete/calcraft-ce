@@ -2,9 +2,8 @@
 // 2 bpp image on the picture as it scans out, so nothing is drawn into the frame: no cost per frame,
 // no de-interlacing, and it is in LCD pixels (320x240, twice the logical resolution).
 //
-// The image: a plus that inverts what is under it (visible on any colour), with a swatch of the
-// material to place at its lower right; a second image has an X instead (an edit refused). The
-// cursor palette's first colour is the material's (its top face), the second black (the outline).
+// The image: a plus that inverts what is under it (visible on any colour); a second image has an X
+// instead (an edit refused). The cursor palette's second colour is black (the breaking bar).
 #ifndef CROSSHAIR_H
 #define CROSSHAIR_H
 
@@ -13,7 +12,7 @@
 // LCD rows the crosshair's centre may be at (the image is 32 rows, centred): CROSSHAIR_CENTRE is
 // the horizon, where a ray from the eye is level
 #define CROSSHAIR_CENTRE  120
-#define CROSSHAIR_MAX     188    // its swatch (to +12) stays above the hotbar (fill.h: LCD row 2 HOTBAR_Y0)
+#define CROSSHAIR_MAX     188    // its breaking bar (to +12) stays above the hotbar (fill.h: LCD row 2 HOTBAR_Y0)
 
 // the images and the palette, hidden. After displayInit
 void crosshairInit(void);
@@ -21,8 +20,6 @@ void crosshairInit(void);
 void crosshairShow(uint8_t on);
 // its centre at LCD row row (the game keeps it at CROSSHAIR_CENTRE: the view pitches instead; not clamped), between the LCD columns 159 and 160
 void crosshairSetRow(uint8_t row);
-// the swatch: material m, none if m >= MAT_COUNT (an item or an empty slot selected)
-void crosshairSetMaterial(uint8_t m);
 // the X instead of the plus (an edit refused), or the plus again
 void crosshairDenied(uint8_t on);
 // the breaking bar below the plus: n of 6 steps filled, none if 0

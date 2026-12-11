@@ -143,7 +143,7 @@ _Static_assert(HB_X - 1 >= 2 * HOTBAR_XL && HB_X + HOTBAR_SLOTS * HB_SLOT + 3 <=
 _Static_assert(HB_X % 2 == 1, "icons and items start on a whole byte (slot x + 1, + 3)");
 _Static_assert(HB_ICON_Y + 8 <= 2 * HOTBAR_Y0 && HB_X >= 2 && HB_FOOD_X + 10 * HB_ICON_W < 320,
                "the hearts and hunger lie over the world above the slots, in the frame");
-_Static_assert(CROSSHAIR_MAX + 12 < HB_ICON_Y, "the crosshair and its swatch stay above the hotbar");
+_Static_assert(CROSSHAIR_MAX + 12 < HB_ICON_Y, "the crosshair and its breaking bar stay above the hotbar");
 
 // the overlay list (overlayDraw): ~1.2 KB for this layout (the same for any value: only colours
 // change). buildOverlay stops short rather than overrun it
