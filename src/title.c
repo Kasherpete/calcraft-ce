@@ -167,9 +167,9 @@ static void settingsGet(uint8_t *b) {
     }
 }
 
-// render_dist and fog_dist from the settings: fog over the last third, so 16 at 24 (FOG_DIST)
+// render_dist and fog_dist from the settings: fog over the last sixth, so 20 at 24 (FOG_DIST)
 static void applySettings(void) {
-    fog_dist = fog_on ? render_dist - render_dist / 3 : 255;
+    fog_dist = fog_on ? render_dist - render_dist / 6 : 255;
 }
 
 // dir: +1 or -1 (left/right; wraps only with wrap, for [2nd])
