@@ -176,6 +176,43 @@ static const char cube[16][17] = {
     "0000022233300000",
     "0000000230000000",
 };
+// the cube again, 4 TNT's letters (white), 5 the furnace's vent and door (black)
+static const char tnt_cube[16][17] = {
+    "0000001111000000",
+    "0000111111110000",
+    "0011111111111100",
+    "1111111111111111",
+    "1111111111111111",
+    "2211111111111133",
+    "2222111111113333",
+    "2222221111333333",
+    "2244424234344433",
+    "2224224434334333",
+    "2224224244334333",
+    "2224224234334333",
+    "0224224234334330",
+    "0002222233333000",
+    "0000022233300000",
+    "0000000230000000",
+};
+static const char furnace_cube[16][17] = {
+    "0000001111000000",
+    "0000111111110000",
+    "0011111111111100",
+    "1111111111111111",
+    "1111111111111111",
+    "2211111111111133",
+    "2222111111113333",
+    "2222221111555533",
+    "2222222233555533",
+    "2222222233333333",
+    "2222222233555533",
+    "2222222233555533",
+    "0222222233555530",
+    "0002222233333000",
+    "0000022233300000",
+    "0000000230000000",
+};
 // K black, R red, W white, T tan, D brown; empty: all but K dark grey
 static const char heart[8][10] = {
     "..KK.KK..",
@@ -397,13 +434,14 @@ end:
 static void icon(uint24_t x, uint24_t y, uint8_t m) {
     uint8_t *p = hb_frame + y * 160 + (x >> 1);
     for (uint8_t j = 0; j < 16; j++, p += 160) {
-        uint8_t col[4] = {0, blocks[m][MAT_TOP], blocks[m][MAT_XSIDE], blocks[m][MAT_ZSIDE]};
+        uint8_t col[6] = {0, blocks[m][MAT_TOP], blocks[m][MAT_XSIDE],
+                          m == MAT_FURNACE ? 0x66 : blocks[m][MAT_ZSIDE], 0x77, 0x00};  // a plain front: the holes show
         if ((uint8_t)(y + j) & 2) {     // every other pair of rows: the nibbles swapped
-            for (uint8_t k = 1; k < 4; k++) {
+            for (uint8_t k = 1; k < 6; k++) {
                 col[k] = (uint8_t)(col[k] << 4 | col[k] >> 4);
             }
         }
-        const char *c = cube[j];
+        const char *c = (m == MAT_TNT ? tnt_cube : m == MAT_FURNACE ? furnace_cube : cube)[j];
         for (uint8_t i = 0; i < 8; i++, c += 2) {
             p[i] = (uint8_t)((col[c[0] - '0'] & 0x0f) | (col[c[1] - '0'] & 0xf0));
         }

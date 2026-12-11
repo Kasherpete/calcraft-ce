@@ -184,10 +184,13 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Look into zx0 compression for worlds, or at least some type of compression
 - [x] Find hot code to put in cache
 - [x] Fix setting change bug with render dist
-- [ ] Possibly add ability to look straight down
+- [x] Add inventory item texture for furnace and TNT
+- [ ] Possibly add ability to look straight down (maybe change crosshair to 'down' symbol when jumping while at minimum pitch, or when crouching and looking at the block they're crouching on?)
 - **NOTE:** If RAM becomes an issue with saving worlds, convert projection tables to 16-bit. It'll save 7kb of memory but decreases performance by 1%.
 
 ## Changelog
+
+**v1.9.0** - Added furnace and TNT item textures, updated achievements, fixed hunger bar visual bugs, saved health and hunger in world file, removed yaw snapping, removed crosshair swatch color, adjusted particles, added fall damage, dynamically resize world file's chunk count, added world file compression (TUTORIAL at 5kb down from 19kb), multiple various bug fixes, minor improvements, optimizations, etc
 
 **v1.8.0** - Added particles for breaking blocks, killing mobs, and explosions, added block breaking animation, updated textures, added furnace, TNT, glass, cooked chicken, and charcoal, added hunger bar, added achievements
 
