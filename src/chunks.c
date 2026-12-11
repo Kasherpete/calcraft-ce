@@ -89,10 +89,12 @@ void sortChunk(chunk_t *ch) {
 // record Y in yrange[0] and [1]
 uint8_t copyVoxels(int8_t (*rec)[5], const world_voxel_t *v, uint8_t n, int8_t *yrange);
 
-// Copies chunk (cx, cz) from the world file into ch (an empty chunk outside the world)
-static void loadChunk(chunk_t *ch, int24_t cx, int24_t cz) {
+// Copies chunk (cx, cz) from the world file into ch (an empty chunk outside the world). 1 if the
+// file holds it as runs: no faces yet (computeExposure, once its neighbours are loaded)
+static uint8_t loadChunk(chunk_t *ch, int24_t cx, int24_t cz) {
     uint8_t n;
     const world_voxel_t *v = worldChunk(cx, cz, &n);
+    const uint8_t runs = world_chunk_runs;
     ch->cx = cx;
     ch->cz = cz;
     ch->ox = cx * CHUNK_SIZE + 1;
@@ -109,6 +111,7 @@ static void loadChunk(chunk_t *ch, int24_t cx, int24_t cz) {
     } else {
         ch->light = found;          // what lightScan finds (copyVoxels looked)
     }
+    return runs;
 }
 
 
@@ -375,8 +378,7 @@ static void updateWindow(int24_t cx, int24_t cz) {
             win[w] = ch;
             fresh[w] = 0;
             if (ch->cx != cx + dx || ch->cz != cz + dz) {
-                loadChunk(ch, cx + dx, cz + dz);
-                fresh[w] = 1;
+                fresh[w] = 1 + loadChunk(ch, cx + dx, cz + dz);     // 2: faces to compute
             }
         }
         if (++mz == WINDOW) {
@@ -385,6 +387,12 @@ static void updateWindow(int24_t cx, int24_t cz) {
     }
     win_cx = cx;
     win_cz = cz;
+    // chunks stored as runs have no faces: all loaded first (computeExposure reads the neighbours)
+    for (uint8_t i = 0; i < WINDOW_N; i++) {
+        if (fresh[i] > 1) {
+            computeExposure(i);
+        }
+    }
     if (edit_count) {
         exposeEdited(fresh);
     }

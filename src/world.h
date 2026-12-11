@@ -11,6 +11,7 @@
 // voxels of the ground material at y >= 0; voxels of other materials at y = 0 (paths, patches)
 // are drawn over it, top face only. Every voxel's exposed faces are stored in the file
 // (make_world.py computes them, counting the ground as solid), so loading a chunk is a copy.
+// A chunk is stored as runs of voxels when that is smaller (below), without their faces.
 // Chunks without voxels have no index entry, so the world's size costs nothing: a block placed in
 // one (up to WORLD_CHUNK_MAX, beyond the header's size too) is an edit log entry, and the merge
 // adds the entry and grows the size.
@@ -36,7 +37,14 @@
 #define INV_MAGIC        "VXI3"
 #define INV_MAGIC_OLD    "VXIV"
 #define WORLD_LIST_MAX   16        // worlds worldScan lists (the rest are left out)
-#define WORLD_VERSION    4
+#define WORLD_VERSION    5         // 5: a chunk may be stored as runs (below); 4 is still read
+#define WORLD_VERSION_MIN 4
+// A chunk's bytes start with RUN_MARK (no record starts with it: x + 8 z < 64) for a chunk of runs: 3
+// bytes each {x + 8 z of its first voxel, y, material << 4 | axis << 3 | (length - 1)}, length 1 .. 8,
+// axis 0 along y (+1 each), 1 along x. They hold no faces: the window computes them after loading
+// (computeExposure, chunks.c). worldChunk expands them into a buffer valid until its next call
+#define RUN_MARK         0xff
+extern uint8_t world_chunk_runs;   // the last worldChunk chunk was runs (its faces are 0: compute them)
 #define WORLD_NAME_LEN   16        // name bytes, NUL terminated
 #define CHUNK_SIZE       8         // cells per chunk along x and z
 #define CHUNK_MAX        255       // voxels per chunk

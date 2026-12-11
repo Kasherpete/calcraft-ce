@@ -21,7 +21,7 @@ File format (all little endian, src/world.h has the same as C structs):
 
   header, 48 bytes
     0   4  magic "VXWD"
-    4   1  format version (4)
+    4   1  format version (5; 4 is the same without run chunks, and also read)
     5   4  CRC-32 (zlib's) of every byte after this field, to the end of the file
     9  16  world name, NUL terminated (at most 15 characters)
     25  7  last played: year (2 bytes), month, day, hour, minute, second. Year 0: never
@@ -41,9 +41,9 @@ File format (all little endian, src/world.h has the same as C structs):
   chunk index: one 4 byte entry for each chunk that has voxels (the others are empty), sorted by key,
   then a last entry with key 0xffff. Its size does not depend on the world's size
     0   2  key: cz << 8 | cx (both 0 .. 254)
-    2   2  offset of its records from the start of the file; the records of the chunks follow each
-           other in index order, so a chunk's count is (the next entry's offset - its own) / 4 (at
-           most 255); the last entry's offset is the end of the records
+    2   2  offset of its bytes from the start of the file; the chunks follow each other in index
+           order, so a chunk's size is the next entry's offset - its own; the last entry's offset is
+           the end of the chunks
   mob block (optional, only between the index and the first record), 85 bytes
     0   4  magic "VXMB"
     4   1  number of mobs (0 .. 8)
@@ -61,7 +61,15 @@ File format (all little endian, src/world.h has the same as C structs):
    43   4  achievement bits (15 used); bytes 45, 46: health and hunger below full (0: full)
     (older builds wrote "VXIV", 34 bytes: 27 slots and 3 counts, which the game still reads, and
     "VXI2", which it ignores)
-  records, 4 bytes each: a voxel
+  a chunk is either plain records, 4 bytes each (a count of at most 255: size / 4), or runs (when
+  smaller, which is almost always: the writer and the game both use them for every chunk whose runs
+  are fewer bytes than its voxels) starting with a byte 0xff, then 3 bytes each (size - 1) / 3
+    0   1  x + 8 z of the first voxel (as below)
+    1   1  y cell of the first voxel (int8)
+    2   1  material << 4 | axis << 3 | (length - 1): length 1 .. 8 voxels of that material, the
+           next one at y + 1 (axis 0) or x + 1 (axis 1) from the one before. No faces: the game
+           computes them (computeExposure) after loading, with the neighbouring chunks at hand
+  records of a plain chunk, 4 bytes each: a voxel
     0   1  x + 8 z, x and z within the chunk (0 .. 7): world cell (8 cx + x, 8 cz + z)
     1   1  y cell (int8, -96 .. 95). y grows downward and the ground is at y = 0, so a floor
            tile is y = 0 and a block standing on it y = -1
@@ -70,7 +78,7 @@ File format (all little endian, src/world.h has the same as C structs):
            faces whose neighbouring cell is empty (outside the world counts as empty)
 
 A chunk is a column: 8 x 8 cells, any height, at most 255 voxels. Version 3 (a dense index, one
-entry for every chunk of size_x * size_z) is not read by this version.
+entry for every chunk of size_x * size_z) is not read.
 
   edit log (optional, written by the game's Save & Quit when it cannot merge the log into the
   chunk records, or by older builds; this script writes none): the blocks
@@ -101,7 +109,9 @@ CHUNK = 8
 CHUNK_MAX = 255
 Y_MIN, Y_MAX = -96, 95
 HEADER_SIZE = 48
-VERSION = 4
+VERSION = 4             # a file without run chunks (older builds read it)
+VERSION_RUNS = 5        # a file with at least one
+RUN_MARK = 0xff
 NO_GROUND = 255
 MOB_MAX = 8
 ZOMBIE, CREEPER, CHICKEN = range(3)
@@ -162,8 +172,10 @@ class World:
             if len(cells) > CHUNK_MAX:
                 raise SystemExit(f"chunk ({cx}, {cz}) has {len(cells)} voxels, at most {CHUNK_MAX}")
             assert cx < 255 and cz < 255, "chunk coordinates are at most 254"
-            chunks.append((cz, cx, [(x % CHUNK + CHUNK * (z % CHUNK), y, mat, self.faces(x, y, z))
-                                    for (x, y, z), mat in sorted(cells.items())]))
+            recs = [(x % CHUNK + CHUNK * (z % CHUNK), y, mat, self.faces(x, y, z))
+                    for (x, y, z), mat in sorted(cells.items())]
+            runs = encode_runs({(r[0], r[1]): r[2] for r in recs})
+            chunks.append((cz, cx, recs, runs if len(runs) < 4 * len(recs) else None))
 
         name = self.name.encode("ascii")
         assert len(name) <= 15, "the name is at most 15 characters"
@@ -182,8 +194,12 @@ class World:
                 mobs += bytes([kind])
             mobs = mobs.ljust(5 + 10 * MOB_MAX, b"\0")
             offset += len(mobs)
-        for cz, cx, c in chunks:
+        for cz, cx, c, runs in chunks:
             index += struct.pack("<HH", cz << 8 | cx, offset)
+            if runs:
+                body += runs
+                offset += len(runs)
+                continue
             for v in c:
                 body += struct.pack("<BbBB", *v)
             offset += 4 * len(c)
@@ -194,9 +210,32 @@ class World:
                      struct.pack("<BBhhBB", self.size_x, self.size_z, sx, sz, syaw,
                                  NO_GROUND if self.ground is None else self.ground) +
                      bytes(8) + index + mobs + body)
-        data = b"VXWD" + bytes([VERSION]) + struct.pack("<I", zlib.crc32(after_crc)) + after_crc
+        data = b"VXWD" + bytes([VERSION_RUNS if any(c[3] for c in chunks) else VERSION]) + struct.pack("<I", zlib.crc32(after_crc)) + after_crc
         assert len(data) == offset
         return data, chunks
+
+
+def encode_runs(local):
+    """a chunk as runs (see the format above). local: {(x + 8 z, y): material}. Greedy in (x + 8 z, y)
+    order: at the first voxel not in a run, the longer of the lines along x and along y (y on a tie)"""
+    used = set()
+    out = bytearray([RUN_MARK])
+    for xz, y in sorted(local):
+        if (xz, y) in used:
+            continue
+        m = local[(xz, y)]
+        lv = lh = 1
+        while lv < 8 and local.get((xz, y + lv)) == m and (xz, y + lv) not in used:
+            lv += 1
+        while lh < 8 and (xz & 7) + lh < CHUNK and local.get((xz + lh, y)) == m and (xz + lh, y) not in used:
+            lh += 1
+        if lh > lv:
+            used.update((xz + i, y) for i in range(lh))
+            out += bytes([xz, y & 255, m << 4 | 8 | lh - 1])
+        else:
+            used.update((xz, y + i) for i in range(lv))
+            out += bytes([xz, y & 255, m << 4 | lv - 1])
+    return bytes(out)
 
 
 def to_8xv(data, appvar, archived):
