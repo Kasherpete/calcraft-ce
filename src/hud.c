@@ -147,7 +147,7 @@ static const char *const names[MAT_COUNT + ITEM_KINDS] = {
 _Static_assert(HB_X - 1 >= 2 * HOTBAR_XL && HB_X + HOTBAR_SLOTS * HB_SLOT + 3 <= 2 * HOTBAR_XR &&
                HB_Y - 1 >= 2 * HOTBAR_Y0 && HB_Y + HB_SLOT + 3 <= 2 * HOTBAR_Y1,
                "the slots must lie in the rows fill.S leaves alone");
-_Static_assert(HB_X % 2 == 1, "icons and items start on a whole byte (slot x + 1, + 3)");
+_Static_assert(HB_X % 2 == 1, "block icons start on a whole byte (slot x + 3)");
 _Static_assert(HB_ICON_Y + 8 <= 2 * HOTBAR_Y0 && HB_X >= 2 && HB_FOOD_X + 10 * HB_ICON_W < 320,
                "the hearts and hunger lie over the world above the slots, in the frame");
 _Static_assert(CROSSHAIR_MAX + 12 < HB_ICON_Y, "the crosshair and its breaking bar stay above the hotbar");
@@ -445,14 +445,12 @@ static void slot(uint24_t x, uint24_t y, uint8_t item) {
     }
     const uint8_t k = item - MAT_COUNT;     // in mob order
     const char (*spr)[10] = item == MAT_LAMP ? torch : k == 0 ? flesh : k == 1 ? gunpowder : k == 2 ? chicken : k == 3 ? food : charcoal;
-    // each sprite pixel 2 x 2: a byte (x + 1 is even) in two rows
-    uint8_t *p = hb_frame + (y + 3) * 160 + ((x + 1) >> 1);
-    for (uint8_t j = 0; j < 8; j++, p += 320) {
+    // each sprite pixel 2 x 2, the 18 wide sprite centred in the 22 wide slot
+    for (uint8_t j = 0; j < 8; j++) {
         for (uint8_t i = 0; i < 9; i++) {
             const char ch = spr[j][i];
             if (ch != '.') {
-                const uint8_t c = spriteColour(ch);
-                p[i] = p[i + 160] = (uint8_t)(c << 4 | c);
+                rect(x + 2 + 2 * i, y + 3 + 2 * j, 2, 2, spriteColour(ch));
             }
         }
     }

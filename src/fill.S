@@ -121,8 +121,8 @@
 #define B_GAPS		4
 #define B_HUD		28
 #define B_ROWBASE	29
-#if HOTBAR_XL % 3 || (VIEW_X1 - VIEW_X0 - HOTBAR_XR) % 3 || HOTBAR_XL >= HOTBAR_XR || HOTBAR_Y0 < 1 || HOTBAR_Y0 >= HOTBAR_Y1 || HOTBAR_Y1 >= VIEW_H
-#error "hotbar: drawSpans pushes its sides 3 bytes at a time, deinterlaceFrame needs rows above and below"
+#if HOTBAR_XL >= HOTBAR_XR || HOTBAR_Y0 < 1 || HOTBAR_Y0 >= HOTBAR_Y1 || HOTBAR_Y1 >= VIEW_H
+#error "hotbar: deinterlaceFrame needs rows above and below"
 #endif
 
 #define SPAN_LEN	120		/* longest short span: 2 len and the 4 stubs fit a page */
@@ -1182,7 +1182,7 @@ _drawSpans:
 	.rept	106
 	push	de
 	.endr
-	jr	5f			; hl: the next row
+	jp	5f			; hl: the next row
 4:	ld	a, (ix + B_HUD)
 	or	a, a
 	jp	nz, 6f
@@ -1198,13 +1198,23 @@ _drawSpans:
 	.endr
 	ld	bc, 320 - VIEW_X1 + VIEW_X0
 	jr	3f
-6:	ld	bc, HOTBAR_XL		; a hotbar row: [0, HOTBAR_XL) and [HOTBAR_XR, VIEW_W)
+6:	.rept	HOTBAR_XL % 3		; a hotbar row: [0, HOTBAR_XL) and [HOTBAR_XR, VIEW_W)
+	ld	(hl), e
+	inc	hl
+	.endr
+	ld	bc, HOTBAR_XL - HOTBAR_XL % 3
 	add	hl, bc
 	ld	sp, hl
 	.rept	HOTBAR_XL / 3
 	push	de
 	.endr
-	ld	bc, VIEW_W - HOTBAR_XL
+	ld	bc, HOTBAR_XR - HOTBAR_XL
+	add	hl, bc
+	.rept	(VIEW_X1 - VIEW_X0 - HOTBAR_XR) % 3
+	ld	(hl), e
+	inc	hl
+	.endr
+	ld	bc, VIEW_X1 - VIEW_X0 - HOTBAR_XR - (VIEW_X1 - VIEW_X0 - HOTBAR_XR) % 3
 	add	hl, bc
 	ld	sp, hl
 	.rept	(VIEW_X1 - VIEW_X0 - HOTBAR_XR) / 3

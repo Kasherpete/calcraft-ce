@@ -31,8 +31,8 @@
 // multiples of 3 (drawSpans pushes 3 bytes at a time); rows above and below stay open
 #define HOTBAR_Y0       106
 #define HOTBAR_Y1       118
-#define HOTBAR_XL       33
-#define HOTBAR_XR       127
+#define HOTBAR_XL       34
+#define HOTBAR_XR       126
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
