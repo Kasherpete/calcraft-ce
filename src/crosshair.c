@@ -8,8 +8,6 @@
 // Not per-box code: built for size (CLAUDE.md, "Memory")
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
 
-#ifndef SOFT_CROSSHAIR
-
 // 2 bpp cursor pixels. Four to a byte, the leftmost in bits 7-6; rows of 8 bytes
 #define PX_COLOUR   0       // lcd_CrsrPalette0: the material
 #define PX_OUTLINE  1       // lcd_CrsrPalette1: black
@@ -168,67 +166,5 @@ void crosshairEnd(void) {
         initialized = 0;
     }
 }
-
-#else   // SOFT_CROSSHAIR (make emu): drawn into the frame by crosshairDraw
-
-#include "display.h"
-
-static uint8_t shown = 0, denied = 0, row = CROSSHAIR_CENTRE, colour = 0;
-
-void crosshairInit(void) {}
-void crosshairEnd(void) {}
-void crosshairShow(uint8_t on) { shown = on; }
-void crosshairSetRow(uint8_t r) { row = r; }
-static uint8_t swatch = 1;
-void crosshairSetMaterial(uint8_t m) {
-    swatch = m < MAT_COUNT;
-    if (swatch) {
-        colour = blocks[m][MAT_TOP];
-    }
-}
-void crosshairDenied(uint8_t on) { denied = on; }
-static uint8_t progress = 0;
-void crosshairProgress(uint8_t n) { progress = n; }
-
-// logical pixel (x, y) relative to the centre, both LCD rows; rows off screen are skipped
-static void put(uint8_t *buf, int8_t x, int8_t y, uint8_t v, uint8_t invert) {
-    const int24_t ly = ((row - 1) >> 1) + y;
-    if (ly < 0 || ly >= GFX_LCD_HEIGHT) {
-        return;
-    }
-    uint8_t *p = buf + ly * 2 * GFX_LCD_WIDTH + GFX_LCD_WIDTH / 2 + x;
-    p[0] = invert ? p[0] ^ 0xff : v;
-    p[GFX_LCD_WIDTH] = p[0];
-}
-
-void crosshairDraw(void) {
-    if (!shown) {
-        return;
-    }
-    uint8_t *buf = (uint8_t *)draw_buffer_ctrl;
-    // as the hardware image, in logical pixels (2x2 LCD): arms 4 long, swatch 4x4 at the lower right
-    for (int8_t i = -4; i < 4; i++) {
-        if (denied) {
-            put(buf, i, i, 0, 1);
-            put(buf, (int8_t)(-1 - i), i, 0, 1);
-        } else {
-            put(buf, i, 0, 0, 1);
-            if (i != 0 && i != -1) {
-                put(buf, -1, i, 0, 1);
-                put(buf, 0, i, 0, 1);
-            }
-        }
-    }
-    for (int8_t i = 0; progress && i < 6; i++) {
-        put(buf, (int8_t)(i - 7), 5, 0, i < progress);     // the bar: inverted where done, else black
-    }
-    for (int8_t y = 2; swatch && y < 7; y++) {
-        for (int8_t x = 2; x < 7; x++) {
-            put(buf, x, y, (x == 2 || x == 6 || y == 2 || y == 6) ? 0x00 : colour, 0);
-        }
-    }
-}
-
-#endif
 
 #pragma clang attribute pop

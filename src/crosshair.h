@@ -5,9 +5,6 @@
 // The image: a plus that inverts what is under it (visible on any colour), with a swatch of the
 // material to place at its lower right; a second image has an X instead (an edit refused). The
 // cursor palette's first colour is the material's (its top face), the second black (the outline).
-//
-// CEmu v2.0 does not draw the cursor (its emulation came later, in CEmu master in May 2025), so it
-// is missing from CEmu screenshots; it shows on hardware.
 #ifndef CROSSHAIR_H
 #define CROSSHAIR_H
 
@@ -33,12 +30,5 @@ void crosshairDenied(uint8_t on);
 void crosshairProgress(uint8_t n);
 // hidden, and the LCD timing as it was. Before displayEnd
 void crosshairEnd(void);
-
-// SOFT_CROSSHAIR (make emu, for CEmu 2.0): drawn into the back buffer instead, after drawSpans
-#ifdef SOFT_CROSSHAIR
-void crosshairDraw(void);
-#else
-static inline void crosshairDraw(void) {}
-#endif
 
 #endif

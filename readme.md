@@ -99,7 +99,6 @@ You need the [CE C toolchain](https://ce-programming.github.io/toolchain/) (CEde
 ```sh
 make        # standard
 make debug  # adds -O0 and dbg_printf()
-make emu    # implements software cursor for CEmu v2.0
 ```
 
 Custom worlds: `utils/make_world.py` (its docstring documents the options and file format).
@@ -175,6 +174,8 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Redo achievements
 - [x] Reverse hunger bar orientation
 - [x] Save health and hunger in worlds file
+- [x] Remove `make emu` and software cusor after installing nightly CEmu
+- [ ] Possibly remove runs, for: binary size, cache size, game complexity, and placing/breaking block in a run deletes it anyways.
 
 
 ## Changelog

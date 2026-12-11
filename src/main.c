@@ -267,7 +267,6 @@ static int play(void) {
             deinterlaceFrame(GFX_LCD_HEIGHT);
         } else {
             drawSpans();
-            crosshairDraw();
             const uint8_t noted = hud_note && hud_note_time;
             if (hud_shown) {
                 hudDraw(fps, num_projected, frame_cycles);

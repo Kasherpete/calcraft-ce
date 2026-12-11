@@ -22,7 +22,7 @@ EXTRA_LDFLAGS = --no-warn-execstack
 
 # Objects do not depend on compiler flags, so switching between make and make debug would link
 # stale objects. obj/variant changes whenever the variant does, forcing a rebuild.
-VARIANT := $(or $(filter debug emu,$(MAKECMDGOALS)),release)
+VARIANT := $(or $(filter debug,$(MAKECMDGOALS)),release)
 ifeq ($(filter clean gfx version,$(MAKECMDGOALS)),)
 $(shell mkdir -p obj && (test "$$(cat obj/variant 2>/dev/null)" = "$(VARIANT)" || echo "$(VARIANT)" > obj/variant))
 DEPS = obj/variant
@@ -56,9 +56,3 @@ obj/relocs.h: obj/src/project.S.o obj/src/fill.S.o obj/src/sort.S.o utils/gen_re
 		spans obj/src/fill.S.o .text._drawSpans:.text._fillCursor \
 		sort obj/src/sort.S.o .text._sortRecords
 obj/src/flashcode.c.bc obj/src/flashcode.c.s: obj/relocs.h
-
-# "make emu": the crosshair drawn into the frame instead of the hardware cursor, which CEmu 2.0
-# does not draw (crosshair.h)
-.PHONY: emu
-emu: CFLAGS += -DSOFT_CROSSHAIR
-emu: default
