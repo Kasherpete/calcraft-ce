@@ -13,7 +13,9 @@ cp "$ROOT/utils/test/collide_test.c" "$OUT/src/main.c"
 sed -i 's/^#include "player.h"$/#include "player.h"\nextern uint8_t test_keys[8];/; s/kb_Data\[\([0-9]\)\]/test_keys[\1]/g' "$OUT/src/player.c"
 grep -q test_keys "$OUT/src/player.c"
 python3 "$ROOT/utils/make_world.py" "$OUT/WORLD.8xv" --preset "${WORLD:-test}"
-echo "CFLAGS += -DPROFILE=1" >> "$OUT/makefile"
+# the cells make_world.py moves the world by (its margin()): the harness positions are world cells
+ORIGIN=$(cd "$ROOT/utils" && python3 -c "import make_world as m; w = m.PRESETS['${WORLD:-test}'](); print(f'-DORIGIN_X={m.margin(w.size_x) * m.CHUNK} -DORIGIN_Z={m.margin(w.size_z) * m.CHUNK}')")
+echo "CFLAGS += -DPROFILE=1 $ORIGIN" >> "$OUT/makefile"
 (cd "$OUT" && make -j4 build 2>&1 | grep -iE "warning|error" || true)
 PRG="$OUT/bin/$(sed -n "s/^NAME = //p" "$ROOT/makefile").8xp"
 test -f "$PRG"

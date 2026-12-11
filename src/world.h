@@ -178,7 +178,7 @@ uint8_t worldClose(uint8_t save);
 // the size of the world) and archived again by worldArchivePending. Then the list is scanned again
 // (indices may change: worldFind). WORLD_OK, WORLD_NO_MEMORY or WORLD_BAD_HEADER
 uint8_t worldRename(uint8_t i, const char *name);
-// Creates an empty world (32 x 32 chunks on a green ground plane, spawn in the middle) in a new RAM
+// Creates an empty world (255 x 255 chunks on a green ground plane, spawn in the middle chunk, 127) in a new RAM
 // AppVar WORLDn (the first free name, into appvar, 9 bytes), archived by worldArchivePending; then
 // scans the list again. WORLD_OK or WORLD_NO_MEMORY
 uint8_t worldCreate(const char *name, char *appvar);

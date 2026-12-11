@@ -1118,7 +1118,7 @@ uint8_t worldRename(uint8_t i, const char *name) {
     return err;
 }
 
-#define NEW_SIZE     32         // chunks per side of a new world (256 x 256 cells): room all round the spawn
+#define NEW_SIZE     (WORLD_CHUNK_MAX + 1) // chunks per side of a new world: every chunk, spawn in the middle one
 #define NEW_GROUND   3          // green
 #define NEW_BYTES    (sizeof(world_header_t) + sizeof(world_chunk_t))
 
@@ -1153,7 +1153,7 @@ uint8_t worldCreate(const char *name, char *appvar) {
         memcpy(hd.magic, WORLD_MAGIC, 4);
         hd.version = WORLD_VERSION;
         hd.size_x = hd.size_z = NEW_SIZE;
-        hd.spawn_x = hd.spawn_z = NEW_SIZE * CHUNK_SIZE / 2;
+        hd.spawn_x = hd.spawn_z = WORLD_CHUNK_MAX / 2 * CHUNK_SIZE + CHUNK_SIZE / 2;   // chunk 127: ~1,000 cells of room each way
         hd.ground = NEW_GROUND;
         // no chunk has voxels: the index is its last entry, whose offset is the end of the records
         const world_chunk_t c = {WORLD_KEY_END, NEW_BYTES};

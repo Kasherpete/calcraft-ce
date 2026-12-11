@@ -64,6 +64,10 @@
 #define BENCH_ZMIN 4
 #define BENCH_ZMAX 44
 #endif
+// the cells make_world.py moves the world by (run_bench.sh passes them). BENCH_* and scenes[] are world cells
+#ifndef ORIGIN_X
+#error "ORIGIN_X/ORIGIN_Z: build with run_bench.sh"
+#endif
 
 static uint24_t sort_bad = 0, expo_bad = 0, deint_bad = 0;
 
@@ -232,20 +236,20 @@ int main(void) {
 #if defined(BENCH_SCENES)
         const int16_t *sc = scenes[v % SCENES];
         const int24_t round = (int24_t)(v / SCENES);
-        player_x = ((int32_t)sc[0] << 14) + ((int32_t)(round & 3) << 14) / 4;
-        player_z = ((int32_t)sc[1] << 14) + ((int32_t)(round >> 2) << 14) / 4;
+        player_x = ((int32_t)(sc[0] + 4 * ORIGIN_X) << 14) + ((int32_t)(round & 3) << 14) / 4;
+        player_z = ((int32_t)(sc[1] + 4 * ORIGIN_Z) << 14) + ((int32_t)(round >> 2) << 14) / 4;
         player_y = -((int32_t)sc[2] << 14);
         player_yaw = (uint24_t)sc[3] << 16;
 #elif defined(BENCH_WALK)
-        player_x = ((int32_t)BENCH_XMIN << 16) + ((int32_t)v << 14);
-        player_z = ((int32_t)BENCH_ZMIN << 16) + (1L << 15);
+        player_x = ((int32_t)(BENCH_XMIN + ORIGIN_X) << 16) + ((int32_t)v << 14);
+        player_z = ((int32_t)(BENCH_ZMIN + ORIGIN_Z) << 16) + (1L << 15);
         player_y = -STAND_HEIGHT;
         player_yaw = 64L << 16;
 #else
         const int24_t rx = (int24_t)(rnd24() % (uint24_t)((BENCH_XMAX - BENCH_XMIN) * 256));
         const int24_t rz = (int24_t)(rnd24() % (uint24_t)((BENCH_ZMAX - BENCH_ZMIN) * 256));
-        player_x = ((int32_t)rx << 8) + ((int32_t)BENCH_XMIN << 16);
-        player_z = ((int32_t)rz << 8) + ((int32_t)BENCH_ZMIN << 16);
+        player_x = ((int32_t)rx << 8) + ((int32_t)(BENCH_XMIN + ORIGIN_X) << 16);
+        player_z = ((int32_t)rz << 8) + ((int32_t)(BENCH_ZMIN + ORIGIN_Z) << 16);
         player_y = -((int32_t)(rnd24() % 512u) << 8) - (1L << 15);   // 0.5 .. 2.5 up
         player_yaw = rnd24();
         if ((v & 3) == 0) {

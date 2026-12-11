@@ -17,7 +17,9 @@ cp -r "$ROOT/src" "$ROOT/font" "$ROOT/makefile" "$OUT/"
 mkdir -p "$OUT/utils"; cp "$ROOT/utils/gen_relocs.py" "$OUT/utils/"
 cp "$ROOT/utils/bench/bench.c" "$OUT/src/main.c"
 python3 "$ROOT/utils/make_world.py" "$OUT/WORLD.8xv" --preset "${WORLD:-test}"
-echo "CFLAGS += -DPROFILE=1 -Wno-shift-negative-value $*" >> "$OUT/makefile"
+# the cells make_world.py moves the world by (its margin()): the harness positions are world cells
+ORIGIN=$(cd "$ROOT/utils" && python3 -c "import make_world as m; w = m.PRESETS['${WORLD:-test}'](); print(f'-DORIGIN_X={m.margin(w.size_x) * m.CHUNK} -DORIGIN_Z={m.margin(w.size_z) * m.CHUNK}')")
+echo "CFLAGS += -DPROFILE=1 -Wno-shift-negative-value $ORIGIN $*" >> "$OUT/makefile"
 (cd "$OUT" && make -j4 build 2>&1 | grep -iE "warning|error" || true)
 PRG="$OUT/bin/$(sed -n "s/^NAME = //p" "$ROOT/makefile").8xp"
 test -f "$PRG"

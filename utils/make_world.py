@@ -26,7 +26,7 @@ File format (all little endian, src/world.h has the same as C structs):
     9  16  world name, NUL terminated (at most 15 characters)
     25  7  last played: year (2 bytes), month, day, hour, minute, second. Year 0: never
     32  1  size_x: chunks along x: the box around the chunks the file lists (the game grows it when it
-           saves a block placed outside it)
+           saves a block placed outside it). make_world.py centres a world on chunk 127 (margin())
     33  1  size_z: chunks along z
     34  2  spawn cell x (int16)
     36  2  spawn cell z (int16)
@@ -117,6 +117,14 @@ MOB_MAX = 8
 ZOMBIE, CREEPER, CHICKEN = range(3)
 # the materials (colours.c)
 TNT, OBSIDIAN, DIRT, GRASS, LOG, COBBLE, STONE, SNOW = range(8)
+# chunk coordinates cannot be negative (world.h, 0 .. 254), so a world is moved to their middle, as
+# a new world is (world.c): room to grow in every direction
+CENTRE = 127
+
+
+def margin(size):
+    """empty chunks before a world `size` chunks across, so that its middle is chunk CENTRE"""
+    return CENTRE - size // 2
 BRICKS, PLANKS, LAMP, LEAVES, WATER, GLASS, FURNACE, SAND = range(8, 16)
 FACES = ((1, 0, 0, 0x01), (-1, 0, 0, 0x02), (0, 0, 1, 0x04), (0, 0, -1, 0x08),
          (0, -1, 0, 0x10), (0, 1, 0, 0x20))         # neighbour offset, FACE_* (y grows downward)
@@ -164,9 +172,12 @@ class World:
         self.set(x, top - 1, z, leaves)
 
     def pack(self):
+        """the file, with the world moved margin() chunks along +x and +z, to the middle of a box that
+        much wider on every side (cells, spawn and mobs here stay in the world's own coordinates)"""
+        mx, mz = margin(self.size_x), margin(self.size_z)
         by_chunk = {}
         for (x, y, z), mat in self.cells.items():
-            by_chunk.setdefault((x // CHUNK, z // CHUNK), {})[(x, y, z)] = mat
+            by_chunk.setdefault((x // CHUNK + mx, z // CHUNK + mz), {})[(x, y, z)] = mat
         chunks = []         # [(cz, cx, records)] of the chunks with voxels, in key order
         for (cz, cx), cells in sorted(((k[::-1], v) for k, v in by_chunk.items()), key=lambda e: e[0]):
             if len(cells) > CHUNK_MAX:
@@ -180,6 +191,7 @@ class World:
         name = self.name.encode("ascii")
         assert len(name) <= 15, "the name is at most 15 characters"
         sx, sz, syaw = self.spawn
+        sx, sz = sx + mx * CHUNK, sz + mz * CHUNK
         index_size = 4 * (len(chunks) + 1)
         body = bytearray()
         index = bytearray()
@@ -190,7 +202,7 @@ class World:
             mobs = b"VXMB" + bytes([len(self.mobs)])
             for x, y, z, kind in self.mobs:
                 assert self.inside(int(x), int(z)) and Y_MIN <= y <= Y_MAX and kind <= CHICKEN
-                mobs += b"".join(round(v * 256).to_bytes(3, "little", signed=True) for v in (x, z, y))
+                mobs += b"".join(round(v * 256).to_bytes(3, "little", signed=True) for v in (x + mx * CHUNK, z + mz * CHUNK, y))
                 mobs += bytes([kind])
             mobs = mobs.ljust(5 + 10 * MOB_MAX, b"\0")
             offset += len(mobs)
@@ -207,7 +219,7 @@ class World:
         assert offset <= 65505, f"world too large for one AppVar: {offset} bytes"
 
         after_crc = (name.ljust(16, b"\0") + struct.pack("<HBBBBB", 0, 0, 0, 0, 0, 0) +
-                     struct.pack("<BBhhBB", self.size_x, self.size_z, sx, sz, syaw,
+                     struct.pack("<BBhhBB", self.size_x + 2 * mx, self.size_z + 2 * mz, sx, sz, syaw,
                                  NO_GROUND if self.ground is None else self.ground) +
                      bytes(8) + index + mobs + body)
         data = b"VXWD" + bytes([VERSION_RUNS if any(c[3] for c in chunks) else VERSION]) + struct.pack("<I", zlib.crc32(after_crc)) + after_crc

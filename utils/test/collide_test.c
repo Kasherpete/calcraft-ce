@@ -20,6 +20,11 @@
 
 uint8_t test_keys[8];
 
+// the cells make_world.py moves the world by (run_collide_test.sh passes them; scenarios are world cells)
+#ifndef ORIGIN_X
+#error "ORIGIN_X/ORIGIN_Z: build with run_collide_test.sh"
+#endif
+
 #define SCENARIO_TICKS (8 * CLOCKS_PER_SEC)
 
 typedef struct {
@@ -90,9 +95,9 @@ int main(void) {
         if (!started || now - start >= SCENARIO_TICKS) {
             if (started) {
                 result_t *r = &results[s];
-                r->x = (int24_t)(player_x >> 8);
+                r->x = (int24_t)(player_x >> 8) - ORIGIN_X * 256;
                 r->y = (int24_t)(player_y >> 8);
-                r->z = (int24_t)(player_z >> 8);
+                r->z = (int24_t)(player_z >> 8) - ORIGIN_Z * 256;
                 r->top = top;
                 r->cycles = max_cycles;
                 r->avg = (uint24_t)(sum_cycles / frames);
@@ -103,8 +108,8 @@ int main(void) {
             start = now;
             const scenario_t *c = &scenarios[s];
             playerSpawn();
-            player_x = (int32_t)c->x << 8;
-            player_z = (int32_t)c->z << 8;
+            player_x = (int32_t)(c->x + ORIGIN_X * 256) << 8;
+            player_z = (int32_t)(c->z + ORIGIN_Z * 256) << 8;
             player_yaw = (uint24_t)c->yaw << 16;
             test_keys[7] = c->arrows;
             test_keys[1] = c->group1;
