@@ -3,7 +3,7 @@
 A fast Minecraft-style voxel game for the **TI-84 Plus CE**!
 
 
-![Walking through the test world](docs/play.png)
+![Walking through the test world](docs/demo.png)
 
 ## How to Install
 
@@ -50,6 +50,12 @@ Calcraft has two monster types: zombies and creepers. Each take two hits to kill
 
 ![monsters](docs/monsters.png)
 
+### Food
+
+Chickens will regularly spawn around the world during the day, which will give you raw chicken. Raw chicken only gives 1 hunger point back, but you can cook it in a furnace using gunpowder or charcoal to make cooked chicken - which gives 6 hunger points back.
+
+![food](docs/food.png)
+
 ### Worlds
 
 ![World list](docs/selectworld.png)
@@ -59,8 +65,9 @@ Calcraft has two monster types: zombies and creepers. Each take two hits to kill
 
 ### Saving and settings
 
-![Pause menu](docs/pause.png)
+![Pause menu](docs/paused.png)
 ![Settings](docs/settings.png)
+![Settings](docs/achievements.png)
 
 Saving needs free RAM and storage. The game tells you if there isn't enough.
 
