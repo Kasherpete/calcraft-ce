@@ -164,9 +164,7 @@ static void putInv(world_inv_t *b) {
 // ---- opening ----
 
 // every chunk inside the file, after the index, and every record in range. The engine relies on it:
-// chunk-local x and z keep the painter order and the grid indices valid, y bounds the sort keys, a
-// run is at most RUN_MAX long (project.S has room for that many) and of its chunk's orientation (or
-// the painter order would be wrong for it)
+// chunk-local x and z keep the painter order and the grid indices valid, y bounds the sort keys
 static uint8_t worldCheck(const uint8_t *data, uint24_t size, uint24_t *end) {
     const world_header_t *h = (const world_header_t *)data;
     if (h->size_x == 0 || h->size_z == 0) {
@@ -208,18 +206,8 @@ static uint8_t worldCheck(const uint8_t *data, uint24_t size, uint24_t *end) {
         if (chunk_end > *end) {
             *end = chunk_end;
         }
-        if (c->runs > WORLD_RUNS_Z) {
-            return WORLD_BAD_DATA;
-        }
-        uint8_t run_faces = 0;
-        if (c->runs == WORLD_RUNS_X) {
-            run_faces = FACE_XP | FACE_XN;
-        }
-        if (c->runs == WORLD_RUNS_Z) {
-            run_faces = FACE_ZP | FACE_ZN;
-        }
         const world_voxel_t *v = (const world_voxel_t *)(data + c->offset);
-        uint8_t in_runs = 0;            // the runs come after the voxels
+        uint8_t in_runs = 0;            // old files: runs after the voxels (worldChunk drops them)
         for (uint8_t k = c->count; k != 0; k--, v++) {
             // ifs, not a combined test: see the compiler bug in CLAUDE.md
             if (v->xz >= CHUNK_SIZE * CHUNK_SIZE) {
@@ -231,35 +219,13 @@ static uint8_t worldCheck(const uint8_t *data, uint24_t size, uint24_t *end) {
             if (v->y > WORLD_Y_MAX) {
                 return WORLD_BAD_DATA;
             }
-            if (v->faces & FACE_RUN_REC) {
-                // a run: one face of the orientation, length 1 .. RUN_MAX, inside the chunk
+            if (v->faces & WORLD_OLD_RUN) {
                 in_runs = 1;
-                const uint8_t face = v->faces & ~FACE_RUN_REC & 0xff;
-                if (face == 0) {
-                    return WORLD_BAD_DATA;
-                }
-                if (face & (face - 1)) {
-                    return WORLD_BAD_DATA;
-                }
-                if ((face & run_faces) == 0) {
-                    return WORLD_BAD_DATA;
-                }
-                const uint8_t len = (v->mat >> 4) + 1;
-                if (len > RUN_MAX) {
-                    return WORLD_BAD_DATA;
-                }
-                uint8_t along = v->xz & 7;          // a z run: along x
-                if (run_faces & (FACE_XP | FACE_XN)) {
-                    along = v->xz >> 3;             // an x run: along z
-                }
-                if (along + len > CHUNK_SIZE) {
-                    return WORLD_BAD_DATA;
-                }
             } else {
                 if (in_runs) {
                     return WORLD_BAD_DATA;
                 }
-                if (v->faces > (FACE_XP | FACE_XN | FACE_ZP | FACE_ZN | FACE_TOP | FACE_BOT | FACE_RUN)) {
+                if (v->faces > (FACE_XP | FACE_XN | FACE_ZP | FACE_ZN | FACE_TOP | FACE_BOT | WORLD_OLD_IN_RUN)) {
                     return WORLD_BAD_DATA;
                 }
                 if (v->mat >= MAT_COUNT) {
@@ -513,10 +479,9 @@ uint8_t worldStart(void) {
     return first_err;
 }
 
-const world_voxel_t *worldChunk(int24_t cx, int24_t cz, uint8_t *count, uint8_t *runs) {
+const world_voxel_t *worldChunk(int24_t cx, int24_t cz, uint8_t *count) {
     // ifs: see the compiler bug in CLAUDE.md
     *count = 0;
-    *runs = WORLD_RUNS_NONE;
     if (cx < 0 || cz < 0) {
         return NULL;
     }
@@ -526,9 +491,14 @@ const world_voxel_t *worldChunk(int24_t cx, int24_t cz, uint8_t *count, uint8_t 
     const uint8_t *data = (const uint8_t *)world;
     const world_chunk_t *c = (const world_chunk_t *)(data + sizeof(world_header_t)) +
                              (cz * world->size_x + cx);
-    *count = c->count;
-    *runs = c->runs;
-    return (const world_voxel_t *)(data + c->offset);
+    const world_voxel_t *v = (const world_voxel_t *)(data + c->offset);
+    // files made before runs were removed hold them after the voxels (worldCheck): not read
+    uint8_t n = c->count;
+    while (n && (v[n - 1].faces & WORLD_OLD_RUN)) {
+        n--;
+    }
+    *count = n;
+    return v;
 }
 
 
@@ -554,7 +524,7 @@ static uint24_t saveNeeds(uint8_t archived) {
 }
 
 // The most the file can be after worldMerge with a log of edits entries: each adds at most one
-// record (runs are only taken out), and the mob and inventory blocks may be new
+// record, and the mob and inventory blocks may be new
 static uint24_t mergedSize(uint24_t edits) {
     return world_base + sizeof(world_mobs_t) + sizeof(world_inv_t) + edits * sizeof(world_voxel_t);
 }
@@ -733,8 +703,8 @@ static uint24_t mergeBuild(void) {
     }
     for (uint8_t cz = 0; cz < sz; cz++) {
         for (uint8_t cx = 0; cx < sx; cx++, c++) {
-            uint8_t n, runs;
-            const world_voxel_t *v = worldChunk(cx, cz, &n, &runs);
+            uint8_t n;
+            const world_voxel_t *v = worldChunk(cx, cz, &n);
             // a chunk's faces depend on its 4 neighbours: those of an edited one are recomputed
             uint8_t dirty = editChunkHas(cx, cz);
             if (!dirty) {
@@ -755,14 +725,13 @@ static uint24_t mergeBuild(void) {
                 }
                 memcpy(out + size, v, n * sizeof(world_voxel_t));
             } else {
-                // its voxels as file records, without runs (make_world.py may merge them again)
+                // its voxels as file records
                 const chunk_t *ch = chunkMerged(cx, cz);
                 world_voxel_t *o = (world_voxel_t *)(out + size);
                 n = 0;
-                runs = WORLD_RUNS_NONE;
                 for (uint8_t i = 0; i < ch->n; i++) {
                     const int8_t *r = ch->rec[i];
-                    if (!((uint8_t)r[4] & FACE_RUN_REC)) {
+                    {
                         if (size + (n + 1) * sizeof(world_voxel_t) > WORLD_SIZE_MAX) {
                             return 0;
                         }
@@ -777,7 +746,7 @@ static uint24_t mergeBuild(void) {
             }
             c->offset = (uint16_t)size;
             c->count = n;
-            c->runs = runs;
+            c->unused = 0;
             size += n * sizeof(world_voxel_t);
         }
     }
@@ -996,7 +965,7 @@ uint8_t worldCreate(const char *name, char *appvar) {
         hd.spawn_x = hd.spawn_z = NEW_SIZE * CHUNK_SIZE / 2;
         hd.ground = NEW_GROUND;
         // every chunk empty: no records, at the end of the index
-        const world_chunk_t c = {NEW_BYTES, 0, WORLD_RUNS_NONE};
+        const world_chunk_t c = {NEW_BYTES, 0, 0};
         uint8_t ok = ti_Write(&hd, sizeof hd, 1, h) == 1;
         for (uint8_t k = 0; ok && k < NEW_CHUNKS; k++) {
             ok = ti_Write(&c, sizeof c, 1, h) == 1;

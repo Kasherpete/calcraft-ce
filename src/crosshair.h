@@ -13,14 +13,13 @@
 // LCD rows the crosshair's centre may be at (the image is 32 rows, centred): CROSSHAIR_CENTRE is
 // the horizon, where a ray from the eye is level
 #define CROSSHAIR_CENTRE  120
-#define CROSSHAIR_MIN     16
 #define CROSSHAIR_MAX     188    // its swatch (to +12) stays above the hotbar (fill.h: LCD row 2 HOTBAR_Y0)
 
 // the images and the palette, hidden. After displayInit
 void crosshairInit(void);
 // shows or hides it (main: only while playing)
 void crosshairShow(uint8_t on);
-// its centre at LCD row row (CROSSHAIR_MIN .. CROSSHAIR_MAX; the game keeps it at CROSSHAIR_CENTRE: the view pitches instead), between the LCD columns 159 and 160
+// its centre at LCD row row (the game keeps it at CROSSHAIR_CENTRE: the view pitches instead; not clamped), between the LCD columns 159 and 160
 void crosshairSetRow(uint8_t row);
 // the swatch: material m, none if m >= MAT_COUNT (an item or an empty slot selected)
 void crosshairSetMaterial(uint8_t m);

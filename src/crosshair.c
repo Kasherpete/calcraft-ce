@@ -63,7 +63,7 @@ static void writeCtrl(void) {
 // The image: the plus, or the X of a refused edit, each with the swatch. Built in RAM, then copied
 static void drawImage(uint8_t denied) {
     uint8_t img[SIZE * ROW_BYTES];
-    memset(img, 0xaa, sizeof img);              // PX_CLEAR in all four pixels of each byte
+    memset(img, PX_CLEAR * 0x55, sizeof img);   // PX_CLEAR in all four pixels of each byte
     if (denied) {
         // the X: two diagonals, 2 pixels thick
         for (uint8_t i = 0; i < 14; i++) {

@@ -175,7 +175,7 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - [x] Reverse hunger bar orientation
 - [x] Save health and hunger in worlds file
 - [x] Remove `make emu` and software cusor after installing nightly CEmu
-- [ ] Possibly remove runs, for: binary size, cache size, game complexity, and placing/breaking block in a run deletes it anyways.
+- [x] Possibly remove runs, for: binary size, cache size, game complexity, and placing/breaking block in a run deletes it anyways.
 
 
 ## Changelog

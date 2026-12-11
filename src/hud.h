@@ -22,7 +22,7 @@ extern uint8_t hud_shown;
 
 // the font and the cycle counter
 void hudInit(void);
-// FPS, V = boxes projected this frame (voxels and runs that passed culling and the facing test),
+// FPS, V = boxes projected this frame (voxels that passed culling and the facing test),
 // F = the previous frame's total excluding the wait for the LCD
 void hudDraw(uint8_t fps, uint24_t voxels, uint24_t frame_cycles);
 

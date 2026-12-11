@@ -9,7 +9,7 @@
 ;
 ; copyVoxels turns n file records {x + 8 z, y, material, faces} (world.h) into records {x, Y = y + 1,
 ; z, material, faces}, and stores the least and greatest Y in yrange[0] and [1] (127 and -128 for
-; n = 0). Returns CHUNK_LAMPS (bit 0) if a voxel (not a run) is a lamp (MAT_LAMP) and CHUNK_FURNACE
+; n = 0). Returns CHUNK_LAMPS (bit 0) if a voxel is a lamp (MAT_LAMP) and CHUNK_FURNACE
 ; (bit 3) if one is a furnace (MAT_FURNACE), CHUNK_TNT (bit 4) for TNT (MAT_TNT): light.c then needs no scan.
 ;
 ; The occupancy grid (chunks.c, OCC) holds one byte per cell of a chunk and a border of one around
@@ -24,10 +24,9 @@
 ; occ_layer[L] + at + their other coordinate (at = -1 or CHUNK_SIZE on the x axis; on the z axis
 ; that times OCC_ROW). Lamps are skipped there too.
 ; occExpose stores in each voxel record [4] the FACE_* bits of the neighbouring cells that are 0
-; (and leaves runs, FACE_RUN_REC, as they are).
 ; All do nothing for n = 0.
 ;
-; lampLight (light.c) stores in the light bits of each voxel (not run) record the level for its
+; lampLight (light.c) stores in the light bits of each voxel record the level for its
 ; least Manhattan distance d to the lamps ({x, Y, z} relative to the chunk): (9 - d) / 2, at most
 ; LIGHT_MAX (so 3 up to d = 3), none from d = 8. A lamp block gets LIGHT_MAX. It returns nonzero if any voxel is lit.
 ;
@@ -45,13 +44,6 @@
 #if OCC_ROW != 10 || OCC_LAYER != 100
 #error "occExpose reads the neighbours as (ix + d): OCC_LAYER must stay under 128"
 #endif
-#if FACE_RUN_REC != 0x80
-#error "occExpose tests bit 7"
-#endif
-#if FACE_XP != 1 || FACE_XN != 2 || FACE_ZP != 4 || FACE_ZN != 8 || FACE_TOP != 16 || FACE_BOT != 32
-#error "occExpose builds the FACE_* bits by shifting"
-#endif
-
 	.assume	ADL = 1
 
 ; hl = occ_layer[a]. clobbers de
@@ -117,7 +109,7 @@ _copyVoxels:
 	and	a, 7
 	ld	(de), a
 	inc	de
-	ld	a, (iy + 2)		; material (the block only in the file, length too in a run)
+	ld	a, (iy + 2)		; material 
 	ld	(de), a
 	inc	de
 	cp	a, MAT_LAMP
@@ -144,19 +136,13 @@ _copyVoxels:
 	ld	(iy + 1), a
 	ld	a, l
 	ret
-.Lcopy_lamp:				; a lamp, unless a run of one cell
-	bit	7, (iy + 3)		; FACE_RUN_REC
-	jr	nz, .Lcopy_faces
+.Lcopy_lamp:				; a lamp
 	set	0, l			; CHUNK_LAMPS
 	jr	.Lcopy_faces
-.Lcopy_furnace:				; a furnace, unless a run of one cell
-	bit	7, (iy + 3)
-	jr	nz, .Lcopy_faces
+.Lcopy_furnace:				; a furnace
 	set	3, l			; CHUNK_FURNACE
 	jr	.Lcopy_faces
-.Lcopy_tnt:				; TNT, unless a run of one cell
-	bit	7, (iy + 3)
-	jr	nz, .Lcopy_faces
+.Lcopy_tnt:				; TNT
 	set	4, l			; CHUNK_TNT
 	jr	.Lcopy_faces
 
@@ -289,8 +275,6 @@ _occExpose:
 	ret	z
 	push	ix
 .Lexpose:
-	bit	7, (iy + 4)		; FACE_RUN_REC: a run
-	jr	nz, .Lexpose_next
 	CELL	.Leyb
 	push	hl
 	pop	ix
@@ -319,7 +303,7 @@ _occExpose:
 ; ixl: the least distance, ixh: the light bits seen. The record cell is patched into the loop over
 ; the lamps. Distances through gridDist (sort.S, 256 aligned): |d| at d + GRID_RANGE
 ; findRecord (edit.c: the crosshair ray, every frame it moves, and the edits): the index of the
-; voxel record {x, Y, z} among rec[0 .. n), runs (FACE_RUN_REC) skipped, or 0FFh. Y first: it
+; record {x, Y, z} among rec[0 .. n), or 0FFh. Y first: it
 ; rejects most. About 45 cycles per record that does not match (clang: about 130)
 	.section	.text._findRecord,"ax",@progbits
 	.global	_findRecord
@@ -348,8 +332,6 @@ _findRecord:
 	ld	a, (iy + 2)
 	cp	a, e
 	jr	nz, 4b
-	bit	7, (iy + 4)		; FACE_RUN_REC: a run, not a voxel
-	jr	nz, 4b
 	ld	a, h
 	sub	a, b			; the index: n - the records left, this one included
 	ret
@@ -373,8 +355,6 @@ _lampLight:
 	ld	iy, (iy + 6)
 	ld	de, _gridDist
 .Lll_rec:
-	bit	7, (iy + 4)		; a run
-	jr	nz, .Lll_next
 	ld	a, (iy + 3)
 	and	a, MAT_COUNT - 1
 	cp	a, MAT_LAMP

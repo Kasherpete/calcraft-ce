@@ -125,9 +125,6 @@ static uint8_t nearestCell(int24_t d) {
 }
 _Static_assert(GRID_RANGE + MAX_DXZ < RAD_FOG, "radTab[RAD_CULL + GRID_RANGE + dx] stays in the cull table");
 
-// the faces a chunk's runs draw, by chunk_t.mode (WORLD_RUNS_*)
-static const uint8_t run_faces[3] = {0, FACE_XP | FACE_XN, FACE_ZP | FACE_ZN};
-
 // fillBoxes of the first n of projected[] (and the bench's copy of them)
 static uint8_t fillLogged(uint8_t n) {
 #ifdef FILL_REFERENCE
@@ -140,7 +137,7 @@ static uint8_t fillLogged(uint8_t n) {
 
 // Projects and fills records rec[0 .. n), ox and oz their origin (chunk_t), a batch at a time. 0 when the frame is done:
 // every row covered or the most boxes projected
-__attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, const int8_t (*rec)[5], uint8_t n, uint8_t runs,
+__attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, const int8_t (*rec)[5], uint8_t n, 
                                                      uint8_t y_in) {
     for (;;) {
         // torches, mobs and ground quads add to num_projected without checking the cap: past it
@@ -156,7 +153,7 @@ __attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, co
         }
         project_full = 0;
         const uint8_t kept = projectRecords(rec, n, projected, room,
-                                            cam_bias_x + ox, cam_bias_z + oz, runs, y_in);
+                                            cam_bias_x + ox, cam_bias_z + oz, y_in);
         PROF(const uint24_t tf = CYCLES(); prof_proj_cycles += tf - tp;)
         num_projected += kept;
         const uint8_t open = fillLogged(kept);
@@ -167,8 +164,8 @@ __attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, co
         if (!project_full) {
             return 1;
         }
-        if (num_projected >= max_projected || !kept) {
-            return 0;                   // the most boxes per frame (or a run would pass it)
+        if (num_projected >= max_projected) {
+            return 0;                   // the most boxes per frame
         }
         // projected[] was full: the rest of the chunk
         rec += n - project_left;
@@ -183,42 +180,11 @@ __attribute__((noinline)) static uint8_t projectRange(int24_t ox, int24_t oz, co
 // costs the same as a near one); raise if they visibly pop in
 #define SHADE_DIST   12
 
-// shared: run_exposed while chunks are drawn, groundRects's tables after (bss is short)
 #define RECT_K0      (GRID_RANGE - 1 + CHUNK_SIZE)    // ks[k + RECT_K0]: the least k kept
-static union {
-    uint8_t run_exposed[CHUNK_MAX];
-    struct {
-        int24_t ks[RECT_K0 + GRID_RANGE], kc[RECT_K0 + GRID_RANGE];     // k sin, k cos
-        int24_t hs[CHUNK_SIZE + 1], hc[CHUNK_SIZE + 1];                 // n sin / 2, n cos / 2
-    } rect;
-} scratch;
-#define run_exposed scratch.run_exposed
-
-// projectRecords with no runs takes every record for a voxel (runs are normally left out by n:
-// they come last in a plain sort). For the highlighted block's chunk, sorted with its runs among the
-// voxels, they are hidden for the moment instead: exposed byte 0, "no face can show".
-// The restore is called unconditionally and does nothing unless they were hidden: ez80-clang
-// 22.1.8 compiled `if (hide) hideRuns(ch, 0)` as `bit / or a,a / sbc hl,hl / call z`, the zero
-// argument clobbering the flag, so it always restored, writing groundRects's tables (which share
-// run_exposed) into the exposed bytes (bugreports/call-z-flag-clobber.md)
-static void hideRuns(chunk_t *ch, uint8_t hide) {
-    static uint8_t hidden;
-    if (!hide && !hidden) {
-        return;
-    }
-    hidden = hide;
-    for (uint8_t i = 0; i < ch->n; i++) {
-        int8_t *e = &ch->rec[i][4];
-        if (hide) {
-            run_exposed[i] = (uint8_t)*e & FACE_RUN_REC ? (uint8_t)*e : 0;
-            if (run_exposed[i]) {
-                *e = 0;
-            }
-        } else if (run_exposed[i]) {
-            *e = (int8_t)run_exposed[i];
-        }
-    }
-}
+static struct {                         // groundRects's tables
+    int24_t ks[RECT_K0 + GRID_RANGE], kc[RECT_K0 + GRID_RANGE];     // k sin, k cos
+    int24_t hs[CHUNK_SIZE + 1], hc[CHUNK_SIZE + 1];                 // n sin / 2, n cos / 2
+} rect;
 
 // The ground under the crosshair is background, not a box: its top face is filled after every box,
 // so only in the pixels nothing covers
@@ -237,7 +203,7 @@ static void highlightGround(void) {
         }
         rec[0][3] = (int8_t)(m + MAT_HI);
         fillBoxes(projected, projectRecords((const int8_t (*)[5])rec, 1, projected, 1,
-                                            cam_bias_x + cell[0] + 1, cam_bias_z + cell[2] + 1, 0, 0));
+                                            cam_bias_x + cell[0] + 1, cam_bias_z + cell[2] + 1, 0));
     }
 }
 
@@ -305,8 +271,8 @@ extern uint8_t gridDist[256];
 // the rectangles of list[] within dist cells (at most GRID_RANGE). patches: r[4] is the material
 // byte, else a shadow level of the ground. 0: every row is covered
 static uint8_t drawRects(const uint8_t (*list)[5], uint8_t count, uint8_t dist, uint8_t patches) {
-    const int24_t *const ks = scratch.rect.ks, *const kc = scratch.rect.kc;
-    const int24_t *const hs = scratch.rect.hs, *const hc = scratch.rect.hc;
+    const int24_t *const ks = rect.ks, *const kc = rect.kc;
+    const int24_t *const hs = rect.hs, *const hc = rect.hc;
     const int24_t s = cam_sin, c = cam_cos;
     // the eye in its cell, 1/SUB units (as groundSetup: byte 1 of the 16.16 value, halved)
     const int24_t fx = ((const uint8_t *)&player_x)[1] >> 1, fz = ((const uint8_t *)&player_z)[1] >> 1;
@@ -376,8 +342,8 @@ static void groundRects(void) {
     if ((!ground_patch_count && !shades) || !groundSetup()) {
         return;
     }
-    int24_t *const ks = scratch.rect.ks, *const kc = scratch.rect.kc;
-    int24_t *const hs = scratch.rect.hs, *const hc = scratch.rect.hc;
+    int24_t *const ks = rect.ks, *const kc = rect.kc;
+    int24_t *const hs = rect.hs, *const hc = rect.hc;
     const int24_t s = cam_sin, c = cam_cos;
     int24_t a = -RECT_K0 * s, b = -RECT_K0 * c;
     for (uint8_t i = 0; i < RECT_K0 + GRID_RANGE; i++) {
@@ -788,22 +754,14 @@ static void particleDraw(void) {
 // space. The front is the first exposed side of +x, -x, +z, -z (no bit is free to store one).
 // The squares go before the box in projected[], so the box does not cover them.
 // shortcut: affine, not perspective; on a face this small it does not show. None on a LOD
-// rectangle, nor when a run draws the front (make_world.py leaves furnaces out of runs)
+// rectangle
 
-// the vertical edges of corners 0 .. 3 of a BOX_AXIS or BOX_GEN box: {x, top, bottom}
+// the vertical edges of corners 0 .. 3 of a BOX_GEN box: {x, top, bottom}
 static void boxEdges(const projected_box_t *box, int24_t e[4][3]) {
     for (uint8_t i = 0; i < 4; i++) {
-        if (box->kind == BOX_GEN) {
-            e[i][0] = box->v[i];
-            e[i][1] = box->v[4 + i];
-            e[i][2] = box->v[8 + i];
-        } else {                    // near left, near right, far left, far right
-            const int24_t *a = &box->v[i & 2 ? 4 : 0];
-            int24_t *c = e[cam_axis_corner[i]];
-            c[0] = a[i & 1];
-            c[1] = a[2];
-            c[2] = a[3];
-        }
+        e[i][0] = box->v[i];
+        e[i][1] = box->v[4 + i];
+        e[i][2] = box->v[8 + i];
     }
 }
 
@@ -829,18 +787,18 @@ __attribute__((noinline)) static void furnaceSquare(projected_box_t *p, uint8_t 
 }
 
 // The furnace record r of chunk ch: into projected[] and filled. 0 when the frame is done
-static uint8_t furnaceDraw(const chunk_t *ch, const int8_t (*r)[5], uint8_t runs, uint8_t y_in) {
+static uint8_t furnaceDraw(const chunk_t *ch, const int8_t (*r)[5], uint8_t y_in) {
     if (num_projected >= max_projected) {
         return 0;
     }
     projected_box_t *box = projected;
-    if (!projectRecords(r, 1, box, 1, cam_bias_x + ch->ox, cam_bias_z + ch->oz, runs, y_in)) {
+    if (!projectRecords(r, 1, box, 1, cam_bias_x + ch->ox, cam_bias_z + ch->oz, y_in)) {
         return 1;
     }
     uint8_t f = (uint8_t)r[0][4] & (FACE_XP | FACE_XN | FACE_ZP | FACE_ZN);
     f &= (uint8_t)-f;                   // the lowest: the front
     uint8_t k = 1;
-    if ((f & box->faces) && (box->kind == BOX_AXIS || box->kind == BOX_GEN)) {
+    if ((f & box->faces) && (box->kind == BOX_GEN)) {
         int24_t e[4][3];
         boxEdges(box, e);
         // the front's corners (FACE_* corner pairs, engine.h), left one first on screen
@@ -873,7 +831,7 @@ static uint8_t furnaceDraw(const chunk_t *ch, const int8_t (*r)[5], uint8_t runs
 // its own: the material keeps the box's light, fog and highlight bits. A TNT that flashes is a
 // snow record then (edit.c tntUpdate), so it is a plain white box for the moment.
 // shortcut: affine, not perspective; at most TNT_DETAIL_MAX a frame (the nearest: chunks and records
-// go near to far), the rest plain boxes; none on a LOD rectangle, nor where a run draws the sides
+// go near to far), the rest plain boxes; none on a LOD rectangle
 #ifndef TNT_DETAIL_MAX
 #define TNT_DETAIL_MAX 6
 #endif
@@ -910,16 +868,16 @@ __attribute__((noinline)) static void tntFuse(projected_box_t *p, uint8_t mat, i
 }
 
 // The TNT record r of chunk ch: into projected[] and filled. 0 when the frame is done
-static uint8_t tntDraw(const chunk_t *ch, const int8_t (*r)[5], uint8_t runs, uint8_t y_in) {
+static uint8_t tntDraw(const chunk_t *ch, const int8_t (*r)[5], uint8_t y_in) {
     if (num_projected >= max_projected) {
         return 0;
     }
     projected_box_t *box = projected;
-    if (!projectRecords(r, 1, box, 1, cam_bias_x + ch->ox, cam_bias_z + ch->oz, runs, y_in)) {
+    if (!projectRecords(r, 1, box, 1, cam_bias_x + ch->ox, cam_bias_z + ch->oz, y_in)) {
         return 1;
     }
     uint8_t k = 1;
-    if (box->kind == BOX_AXIS || box->kind == BOX_GEN) {
+    if (box->kind == BOX_GEN) {
         uint8_t sides = box->faces & (FACE_XP | FACE_XN | FACE_ZP | FACE_ZN);
         const uint8_t top = box->faces & FACE_TOP;
         k = (uint8_t)(top ? 2 : 1);
@@ -956,27 +914,27 @@ static uint8_t tntDraw(const chunk_t *ch, const int8_t (*r)[5], uint8_t runs, ui
 }
 
 // projectRange over a chunk's records, with its torches, furnaces and TNT drawn where they sort
-static uint8_t projectChunk(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n, uint8_t runs, uint8_t y_in) {
+static uint8_t projectChunk(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n, uint8_t y_in) {
     if (!(ch->light & (CHUNK_LAMPS | CHUNK_FURNACE | CHUNK_TNT))) {
-        return projectRange(ch->ox, ch->oz, rec, n, runs, y_in);
+        return projectRange(ch->ox, ch->oz, rec, n, y_in);
     }
     uint8_t start = 0;
     for (uint8_t i = 0; i < n; i++) {
         const int8_t *r = rec[i];
         const uint8_t m = (uint8_t)r[3] & (MAT_COUNT - 1);
         // y cell 0 (Y 1): a lamp in the ground's surface stays a block
-        if ((m != MAT_LAMP && m != MAT_FURNACE && (m != MAT_TNT || !tnt_left)) || ((uint8_t)r[4] & FACE_RUN_REC) || r[1] == 1) {
+        if ((m != MAT_LAMP && m != MAT_FURNACE && (m != MAT_TNT || !tnt_left)) || r[1] == 1) {
             continue;
         }
-        if (i > start && !projectRange(ch->ox, ch->oz, rec + start, (uint8_t)(i - start), runs, y_in)) {
+        if (i > start && !projectRange(ch->ox, ch->oz, rec + start, (uint8_t)(i - start), y_in)) {
             return 0;
         }
         start = (uint8_t)(i + 1);
-        if (!(m == MAT_LAMP ? torchDraw(ch, r) : m == MAT_TNT ? tntDraw(ch, &rec[i], runs, y_in) : furnaceDraw(ch, &rec[i], runs, y_in))) {
+        if (!(m == MAT_LAMP ? torchDraw(ch, r) : m == MAT_TNT ? tntDraw(ch, &rec[i], y_in) : furnaceDraw(ch, &rec[i], y_in))) {
             return 0;
         }
     }
-    return start < n ? projectRange(ch->ox, ch->oz, rec + start, (uint8_t)(n - start), runs, y_in) : 1;
+    return start < n ? projectRange(ch->ox, ch->oz, rec + start, (uint8_t)(n - start), y_in) : 1;
 }
 
 // ---- mobs (a zombie as BOX_RECT billboards; CLAUDE.md, Mobs) ----
@@ -1246,82 +1204,35 @@ static uint8_t mobDraw(uint8_t i, uint8_t upper) {
     return open;
 }
 
-// The sort keys (chunks.h) of the chunk as sortChunk ordered it: gridDist and the grid biases
-// (plain), or the same key tables sortChunk builds (with runs; sortTab is shared, so a copy).
-// mobEvents (mob.S) reads these
-uint8_t sortAxisKeys(uint8_t *t, int8_t d, uint8_t len);
-void sortScaleKeys(uint8_t *t, uint8_t s);
-static uint8_t mob_tab[256] __attribute__((aligned(256)));
-const uint8_t *key_tab;
-uint8_t key_bx, key_by, key_bz, key_run, key_ly;
-int8_t key_ymin, key_ymax;
+// the grid biases of the chunk's sort keys (mob.S)
+uint8_t key_bx, key_by, key_bz;
 uint8_t mobEvents(const int8_t (*rec)[5], uint8_t n, uint8_t w);
 extern uint8_t mob_ev_pos[2 * MOB_MAX], mob_ev_id[2 * MOB_MAX];
 extern int24_t mob_ev_key[2 * MOB_MAX];
 
-static uint8_t gdY(int8_t y) { return gridDist[(uint8_t)(y + cam_bias_y)]; }
-
 static void keyInit(const chunk_t *ch) {
-    if (ch->mode == WORLD_RUNS_NONE) {
-        key_tab = gridDist;
-        key_bx = (uint8_t)(cam_bias_x + ch->ox);
-        key_by = (uint8_t)cam_bias_y;
-        key_bz = (uint8_t)(cam_bias_z + ch->oz);
-        key_run = 3;
-        return;
-    }
-    const uint8_t sx = sortAxisKeys(mob_tab, (int8_t)(ch->ox - 1 - cam_cell_x), CHUNK_SIZE);
-    const uint8_t sz = sortAxisKeys(mob_tab + CHUNK_SIZE, (int8_t)(ch->oz - 1 - cam_cell_z), CHUNK_SIZE);
-    const uint8_t sy = sortAxisKeys(mob_tab + 2 * CHUNK_SIZE, (int8_t)(ch->ymin - 1 - cam_cell_y),
-                                    (uint8_t)(ch->ymax - ch->ymin + 1));
-    if (ch->mode == WORLD_RUNS_X) {
-        sortScaleKeys(mob_tab, (uint8_t)(sy + sz + 1));
-    } else {
-        sortScaleKeys(mob_tab + CHUNK_SIZE, (uint8_t)(sy + sx + 1));
-    }
-    key_tab = mob_tab;
-    key_bx = 0;
-    key_by = (uint8_t)(2 * CHUNK_SIZE - ch->ymin);
-    key_bz = CHUNK_SIZE;
-    key_run = ch->mode;
-    key_ymin = ch->ymin;
-    key_ymax = ch->ymax;
-    key_ly = 0;
-    if (cam_cell_y < ch->ymin - 1 || cam_cell_y > ch->ymax - 1) {
-        const uint8_t a = gdY(ch->ymin), b = gdY(ch->ymax);
-        key_ly = a < b ? a : b;
-    }
+    key_bx = (uint8_t)(cam_bias_x + ch->ox);
+    key_by = (uint8_t)cam_bias_y;
+    key_bz = (uint8_t)(cam_bias_z + ch->oz);
 }
 
 #ifdef MOB_CHECK
 // the C mobEvents replaced, and a linear scan for the position: every event must match, in order
-static int24_t keyRef(uint8_t x, int8_t y, uint8_t z) {
-    if (key_run == 3) {
-        return (uint8_t)(key_tab[(uint8_t)(x + key_bx)] + key_tab[(uint8_t)(y + key_by)] + key_tab[(uint8_t)(z + key_bz)]);
-    }
-    const int24_t ky = y >= key_ymin && y <= key_ymax ? key_tab[(uint8_t)(y + key_by)] : (int24_t)gdY(y) - key_ly;
-    return (int24_t)key_tab[x] + ky + key_tab[(uint8_t)(z + CHUNK_SIZE)];
+static uint8_t keyRef(uint8_t x, int8_t y, uint8_t z) {
+    return (uint8_t)(gridDist[(uint8_t)(x + key_bx)] + gridDist[(uint8_t)(y + key_by)] + gridDist[(uint8_t)(z + key_bz)]);
 }
-static uint8_t posRef(const int8_t (*rec)[5], uint8_t n, int24_t k) {
-    if (k < 0) return 0;
-    if (k >= 255) return n;
+static uint8_t posRef(const int8_t (*rec)[5], uint8_t n, uint8_t k) {
     uint8_t pos = 0;
     for (uint8_t i = 0; i < n; i++) {
         const int8_t *r = rec[i];
-        uint8_t ki;
-        if (((uint8_t)r[4] & FACE_RUN_REC) && key_run != 3) {
-            ki = key_run == 1 ? key_tab[(uint8_t)(r[0] + key_bx)] : key_tab[(uint8_t)(r[2] + key_bz)];
-        } else {
-            ki = (uint8_t)(key_tab[(uint8_t)(r[0] + key_bx)] + key_tab[(uint8_t)(r[1] + key_by)] + key_tab[(uint8_t)(r[2] + key_bz)]);
-        }
-        if (ki <= k) pos = (uint8_t)(i + 1);     // sorted: the last one keyed at most k
+        if (keyRef((uint8_t)r[0], r[1], (uint8_t)r[2]) <= k) pos = (uint8_t)(i + 1);     // sorted: the last one keyed at most k
     }
     return pos;
 }
 static void eventsCheck(const int8_t (*rec)[5], uint8_t n, uint8_t ne) {
     for (uint8_t e = 0; e < ne; e++) {
         const mob_frame_t *f = &mob_f[mob_ev_id[e] >> 1];
-        const int24_t k = n ? keyRef(f->rx, (int8_t)(f->ry - (mob_ev_id[e] & 1)), f->rz) : 0;
+        const uint8_t k = n ? keyRef(f->rx, (int8_t)(f->ry - (mob_ev_id[e] & 1)), f->rz) : 0;
         const uint8_t pos = n ? posRef(rec, n, k) : 0;
         if (k != mob_ev_key[e] || pos != mob_ev_pos[e]) {
             prof_mob_bad++;
@@ -1338,7 +1249,7 @@ static void eventsCheck(const int8_t (*rec)[5], uint8_t n, uint8_t ne) {
 // projectChunk with the chunk's mobs drawn where their cells sort (mobEvents). Only for a chunk
 // with a visible mob (mob_in[w])
 __attribute__((noinline)) static uint8_t projectChunkMobs(const chunk_t *ch, const int8_t (*rec)[5], uint8_t n,
-                                                          uint8_t runs, uint8_t y_in, uint8_t w) {
+                                                          uint8_t y_in, uint8_t w) {
     PROF(const uint24_t tk = CYCLES();)
 #ifdef MOB_KEY_TWICE
     if (n) {
@@ -1358,7 +1269,7 @@ __attribute__((noinline)) static uint8_t projectChunkMobs(const chunk_t *ch, con
     for (uint8_t e = 0; e < ne; e++) {
         const uint8_t pos = mob_ev_pos[e];
         if (pos > start) {
-            if (!projectChunk(ch, rec + start, (uint8_t)(pos - start), runs, y_in)) {
+            if (!projectChunk(ch, rec + start, (uint8_t)(pos - start), y_in)) {
                 return 0;
             }
             start = pos;
@@ -1367,7 +1278,7 @@ __attribute__((noinline)) static uint8_t projectChunkMobs(const chunk_t *ch, con
             return 0;
         }
     }
-    return start < n ? projectChunk(ch, rec + start, (uint8_t)(n - start), runs, y_in) : 1;
+    return start < n ? projectChunk(ch, rec + start, (uint8_t)(n - start), y_in) : 1;
 }
 
 // Chunks nearest first (visit_order), the boxes of each near to far (sortChunk), so the boxes reach
@@ -1435,14 +1346,9 @@ void projectScene(uint24_t base) {
         if (ch->n) {
             sortChunk(ch);
         }
-        // without runs drawn only the voxels: the runs are after them (chunks.h)
-        uint8_t n = ch->n;
-        if (ch->mode == WORLD_RUNS_NONE) {
-            n -= ch->nruns;
-        }
+        const uint8_t n = ch->n;
         const int8_t (*rec)[5] = ch->rec;
         PROF(prof_records += n; prof_chunks++;)
-        const uint8_t runs = run_faces[ch->mode];
         // every record's Y has a grid index inside the tables: projectRecords skips the check (ifs:
         // see the compiler bug in CLAUDE.md)
         _Static_assert(CHUNK_SIZE == 8, "project.S .Lgxz: chunk-local X and Z are 0 .. 7");
@@ -1452,25 +1358,19 @@ void projectScene(uint24_t base) {
                 y_in = 1;
             }
         }
-        // The block under the crosshair in its highlight colours (edit.h). If runs draw some of
-        // its faces (in the plain colours), its chunk is drawn without them
+        // The block under the crosshair in its highlight colours (edit.h)
         const uint8_t t = editTargetRecord(ch);
         if (t == 0xff) {
             // the test here, not in projectChunkMobs: without mobs no extra call per chunk
-            if (!(mob_in[w] ? projectChunkMobs(ch, rec, n, runs, y_in, w) : projectChunk(ch, rec, n, runs, y_in))) {
+            if (!(mob_in[w] ? projectChunkMobs(ch, rec, n, y_in, w) : projectChunk(ch, rec, n, y_in))) {
                 goto done;
             }
         } else {
             int8_t *r = ch->rec[t];
-            const uint8_t hide = runs && ((uint8_t)r[4] & FACE_RUN);
-            if (hide) {
-                hideRuns(ch, 1);
-            }
             r[3] += MAT_HI;
-            const uint8_t more = mob_in[w] ? projectChunkMobs(ch, rec, n, hide ? 0 : runs, y_in, w)
-                                           : projectChunk(ch, rec, n, hide ? 0 : runs, y_in);
+            const uint8_t more = mob_in[w] ? projectChunkMobs(ch, rec, n, y_in, w)
+                                           : projectChunk(ch, rec, n, y_in);
             r[3] -= MAT_HI;
-            hideRuns(ch, 0);            // no-op unless hidden (see hideRuns: not under an if)
             if (!more) {
                 goto done;
             }

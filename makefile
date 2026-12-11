@@ -8,7 +8,8 @@ ICON = icons/grass.png
 DESCRIPTION = "Minecraft for the TI84+ CE!"
 COMPRESSED = YES
 
-COMPRESSED_MODE = zx0
+# zx7 compresses much faster than zx0, for development; zx0 makes a smaller program (releases)
+COMPRESSED_MODE = zx7
 ARCHIVED = YES
 
 # only -Oz and -O2 are worth doing.

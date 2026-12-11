@@ -745,12 +745,6 @@ uint8_t hudEat(uint8_t s) {
 
 void hudUpdate(uint24_t dt) {
     furnaceTick(dt);
-    // the day starting again (day_time wraps; not a world opened at another time)
-    static uint24_t last_time;
-    if (day_time < 0x100000 && last_time >= 0xf00000) {
-        // achieve(ACH_NIGHT);
-    }
-    last_time = day_time;
     const int24_t dx = CELL_OF(player_x) - world->spawn_x, dz = CELL_OF(player_z) - world->spawn_z;
     if ((dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) >= ACH_EXPLORE_DIST) {
         achieve(ACH_EXPLORE);

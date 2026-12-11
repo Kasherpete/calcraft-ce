@@ -1,7 +1,7 @@
 ; projectRecords: cull and project the scene.
 ;
 ;   uint8_t projectRecords(const int8_t (*rec)[5], uint8_t n, projected_box_t *out, uint8_t room,
-;                          int24_t bias_x, int24_t bias_z, uint8_t runs, uint8_t y_in)
+;                          int24_t bias_x, int24_t bias_z, uint8_t y_in)
 ;
 ; For each record {X, Y, Z, material, exposed faces} of one chunk, in order: the faces facing the
 ; camera (face_x/y/z, by grid index) that are also exposed; none, and the box is skipped. Otherwise
@@ -26,15 +26,6 @@
 ; circle gets material + MAT_FOGGED (the fogged colours, colours.c). One lookup each, after the face
 ; test. The depth test below still bounds the tables (every box inside the circle passes it).
 ;
-; Runs (chunks.h): with runs (the faces this chunk's runs draw, or 0) a voxel with FACE_RUN leaves
-; those faces out, and a run record (.Lrun) becomes BOX_RUN: the points between its faces. Only its
-; cells that pass the culling of a box are kept (they are contiguous: every test is linear along the
-; run), so every point is a corner of a kept box, as the table proof (gen_tables.py) requires. A
-; point behind the near plane is moved along the run to it (exact). Runs stop at the circle of runs
-; (radTab): inside it no cell is a rectangle (beyond the level of detail a voxel is one rectangle
-; anyway, with all its faces, cheaper than a run's points and edges), fogged or culled by the render
-; distance, and a FACE_RUN voxel leaves its run faces to the runs exactly inside it.
-;
 ; Why assembly: clang turns every multiply, right shift and even AND into a library call. And the
 ; CE is memory bound: roughly 2 cycles per byte touched, opcode bytes included. So this code
 ; avoids calls and 3-byte absolute addresses where it can, and keeps every camera value x3 so it
@@ -54,13 +45,12 @@
 ;
 ; Near plane: a box is kept when its FARTHEST corner is in [NEAR_PLANE, far plane), so a wall the
 ; camera is pressed against (the body is narrower than the near plane is deep) does not vanish.
-; Its part nearer than NEAR_PLANE is clipped: facing N/E/S/W the near face is moved to NEAR_PLANE
-; (LOG_ZC), which is exact. At other yaws (.Lgen_clip) each corner behind the near plane is moved
-; along an edge of the box to a corner in front, to depth NEAR_PLANE: preferring the edge of a
-; visible side, so the sides are cut exactly where the near plane cuts them. That is exact for the
-; sides unless a corner between two visible sides is behind (then one of the two loses a sliver at
-; the screen edge); a top or bottom face may lose a corner triangle. The proof still holds: every
-; point projected lies in the box footprint at a depth >= NEAR_PLANE (gen_tables.py).
+; Its part nearer than NEAR_PLANE is clipped (.Lgen_clip): each corner behind it is moved along an
+; edge of the box to a corner in front, to depth NEAR_PLANE, preferring the edge of a visible side,
+; so the sides are cut exactly where the near plane cuts them. That is exact for the sides unless a
+; corner between two visible sides is behind (then one of the two loses a sliver at the screen
+; edge); a top or bottom face may lose a corner triangle. The proof still holds: every point
+; projected lies in the box footprint at a depth >= NEAR_PLANE (gen_tables.py).
 ;
 ; Signed compares use the sign of the sbc/adc result: every value here is far below 2^22, so the
 ; subtraction cannot overflow.
@@ -73,10 +63,6 @@
 #if TABLE_CULL_X_NUM != 5 || TABLE_CULL_X_DEN != 4
 #error "the horizontal culling below compares 4 x with 5 z"
 #endif
-#if FACE_RUN != 0x40 || FACE_RUN_REC != 0x80 || RUN_POINTS != 9
-#error "runs: bit tests and the point buffers"
-#endif
-
 #define EXP_BASE	_expTable - 3 * EXP_TABLE_MIN
 #define OUT(k)		iy + PB_V + 3 * k
 #define VAR(o)		ix + o
@@ -89,46 +75,37 @@
 #define V_CZ	12
 #define V_LT	15
 #define V_LB	18
-#define V_LX0	21
-#define V_LX1	24
-#define V_ST	27
-#define V_SB	28
-#define V_SX0	29
-#define V_SX1	30
-#define V_CAM_COS3	31
-#define V_CAM_SIN3	34
-#define V_CAM_KXMIN3	37
-#define V_CAM_KXMAX3	40
-#define V_CAM_KZMIN3	43
-#define V_CAM_KZMAX3	46
-#define V_CAM_ZLO	49
-#define V_CAM_ZSPAN	52
-#define V_CAM_CXL	55
-#define V_CAM_CXR	58
-#define V_CAM_CYL	61
-#define V_CAM_CARDINAL	64
-#define V_REC		65
-#define V_OUT		68
-#define V_LEFT		71
-#define V_KEPT		72
-#define V_FACES		73
-#define V_CAM_KXMID3	74
-#define V_CAM_KZMID3	77
-#define V_CAM_LODRECT	80
-#define V_FOGM	83
-#define V_ROOM		86
-#define V_EXPO		87
-#define V_BIASX	88
-#define V_BIASY	91
-#define V_BIASZ	94
-#define V_RUNS	97
-#define V_MM0	98
-#define V_GXZ	99
-#define V_GY	100
-#define V_CY		101
-#define V_YTS		104
-#define V_YBS		107
-#define V_SIZE		110
+#define V_ST	21
+#define V_SB	22
+#define V_CMASK	23
+#define V_CAM_COS3	24
+#define V_CAM_SIN3	27
+#define V_CAM_KXMIN3	30
+#define V_CAM_KXMAX3	33
+#define V_CAM_KZMIN3	36
+#define V_CAM_KZMAX3	39
+#define V_CAM_ZLO	42
+#define V_CAM_ZSPAN	45
+#define V_CAM_CXL	48
+#define V_CAM_CXR	51
+#define V_CAM_CYL	54
+#define V_REC	57
+#define V_OUT	60
+#define V_LEFT	63
+#define V_KEPT	64
+#define V_FACES	65
+#define V_CAM_KXMID3	66
+#define V_CAM_KZMID3	69
+#define V_CAM_LODRECT	72
+#define V_FOGM	75
+#define V_ROOM	78
+#define V_BIASX	79
+#define V_BIASY	82
+#define V_BIASZ	85
+#define V_GXZ	88
+#define V_GY	89
+#define V_CY	90
+#define V_SIZE	93
 
 	.assume	ADL = 1
 
@@ -216,14 +193,6 @@
 	ld	(VAR(V_SB)), a
 	.endm
 
-; axis-aligned face at the depth in bc: left right top bottom into slots s0..s3
-	.macro	FACE s0, s1, s2, s3
-	PROJECT_TO V_LX0, V_SX0, CENTRE_X, \s0
-	PROJECT_TO V_LX1, V_SX1, CENTRE_X, \s1
-	PROJECT_TO V_LT, V_ST, (VAR(V_CY)), \s2
-	PROJECT_TO V_LB, V_SB, (VAR(V_CY)), \s3
-	.endm
-
 ; vertical edge at camera (.Lcx, .Lcz): x, top y, bottom y into slots sx, st, sb
 	.macro	CORNER sx, st, sb
 	ld	hl, (VAR(V_CZ))
@@ -236,9 +205,9 @@
 	PROJECT_TO V_LB, V_SB, (VAR(V_CY)), \sb
 	.endm
 
-; CORNER if bit sx of VAR(V_SX0) is set (the general path), else x 0 into slot sx
+; CORNER if bit sx of VAR(V_CMASK) is set (the general path), else x 0 into slot sx
 	.macro	GCORNER sx, st, sb
-	bit	\sx, (VAR(V_SX0))
+	bit	\sx, (VAR(V_CMASK))
 	jp	z, .Lgc_skip\sx
 	CORNER	\sx, \st, \sb
 	jp	.Lgc_done\sx
@@ -305,22 +274,13 @@ _projectBody:
 	jp	z, .Lend
 	ld	(VAR(V_ROOM)), a
 	; the biases (the face test and the level of detail side add their low bytes, the grid index
-	; its 16 bits) and the runs, in variables: the body may live in flash
+	; its 16 bits), in variables: the body may live in flash
 	ld	hl, (iy + 18)
 	ld	(VAR(V_BIASX)), hl
-	ld	(.Lr_bx), hl
 	ld	hl, (iy + 21)
 	ld	(VAR(V_BIASZ)), hl
-	ld	(.Lr_bz), hl
 	ld	hl, (_cam_bias_y)
 	ld	(VAR(V_BIASY)), hl
-	; runs: the faces in runs (a run with another face is skipped; 0: off, every run record is
-	; skipped), and FACE_RUN voxels drop them
-	ld	a, (iy + 24)
-	ld	(VAR(V_RUNS)), a
-	cpl
-	and	a, FACE_XP | FACE_XN | FACE_ZP | FACE_ZN | FACE_TOP | FACE_BOT
-	ld	(VAR(V_MM0)), a
 	; every X (Z) of the chunk, 0 .. 7, has a grid index in 0 .. 2 GRID_RANGE - 1
 	; when 0 <= bias <= 2 GRID_RANGE - 8: then x and z take the bytes of the face test
 	ld	c, 0			; 0: no range check
@@ -333,7 +293,7 @@ _projectBody:
 	jr	nc, 2f
 1:	ld	c, 1			; the range checked path
 2:	ld	(VAR(V_GXZ)), c
-	ld	a, (iy + 27)		; y_in
+	ld	a, (iy + 24)		; y_in
 	or	a, a
 	ld	a, 1			; the checked path when the caller does not know the y range
 	jr	z, 3f
@@ -345,34 +305,6 @@ _projectBody:
 	ld	a, (iy + 4)
 	or	a, a
 	jp	z, .Lnext		; enclosed by neighbours: no face can show
-	jp	m, .Lrun		; FACE_RUN_REC: a run
-	ld	(VAR(V_EXPO)), a
-	; FACE_RUN, and inside the circle of runs (engine.h, radTab: by its cells from the camera's,
-	; gridDist): the runs draw those faces, as they draw exactly the run cells inside it. Outside
-	; it the voxel draws them (as a box or a rectangle)
-	bit	6, a
-	jr	z, .Lra_end
-	ld	hl, _gridDist
-	ld	a, (iy + 0)
-	add	a, (VAR(V_BIASX))
-	ld	l, a
-	ld	c, (hl)			; |dx| (at most MAX_DXZ: or is an add)
-	ld	a, (iy + 2)
-	add	a, (VAR(V_BIASZ))
-	ld	l, a
-	ld	b, (hl)			; |dz|
-	ld	hl, _radTab		; 256-aligned
-	ld	a, c
-	or	a, RAD_RUN
-	ld	l, a
-	ld	a, b
-	cp	a, (hl)
-	jr	nc, .Lra_end
-	ld	a, (VAR(V_EXPO))
-	and	a, (VAR(V_MM0))	; ~runs (clears FACE_RUN too)
-	jp	z, .Lnext
-	ld	(VAR(V_EXPO)), a
-.Lra_end:
 	; ---- the faces towards the camera, by the low byte of the grid index (camera.c), that
 	; are also exposed. None: nothing of this box can show. First: it needs no rotation, and
 	; it rejects records the culling below would cost more on ----
@@ -396,7 +328,7 @@ _projectBody:
 	ld	d, a			; (the z grid index)
 	ld	a, (hl)
 	or	a, c
-	and	a, (VAR(V_EXPO))	; exposed, less runs (bits 6, 7 never face)
+	and	a, (iy + 4)		; exposed (bits 6, 7 never face)
 	jp	z, .Lnext
 	ld	(VAR(V_FACES)), a
 	ld	(VAR(V_LT)), de		; the grid indices, for the circles (V_LT: free until YLOGS)
@@ -541,67 +473,6 @@ _projectBody:
 	call	.Llod_side		; a rectangle: keep only the side it shows most
 	jp	.Lrect
 
-.Lfull:
-	YLOGS
-
-	ld	a, (VAR(V_CAM_CARDINAL))
-	or	a, a
-	jp	z, .Lgeneral
-
-	; ==== facing N/E/S/W: the box is axis aligned in camera space ====
-	ld	hl, (VAR(V_X00))
-	ld	de, (VAR(V_CAM_KXMIN3))
-	add	hl, de
-	LOG_ABS
-	ld	(VAR(V_LX0)), hl
-	ld	(VAR(V_SX0)), a
-	ld	hl, (VAR(V_X00))
-	ld	de, (VAR(V_CAM_KXMAX3))
-	add	hl, de
-	LOG_ABS
-	ld	(VAR(V_LX1)), hl
-	ld	(VAR(V_SX1)), a
-
-	; Each far vertex lies between the screen centre and its near vertex, and the centre is
-	; inside the viewport. So the far face alone decides whether anything is on screen, and the
-	; near face alone whether everything is.
-	ld	hl, (VAR(V_Z00))
-	ld	de, (VAR(V_CAM_KZMAX3))
-	add	hl, de
-	LOG_Z
-	FACE	4, 5, 6, 7		; fl fr ft fb
-
-	ld	hl, (OUT(4))
-	ld	de, VIEW_X1
-	or	a, a
-	sbc	hl, de
-	jp	p, .Lskip		; fl >= X1
-	ld	hl, (OUT(5))
-#if VIEW_X0 == 0
-	add	hl, hl
-	jp	c, .Lskip		; fr < X0
-#else
-	ld	de, VIEW_X0
-	or	a, a
-	sbc	hl, de
-	jp	m, .Lskip		; fr < X0
-#endif
-	ld	hl, (OUT(6))
-	ld	de, VIEW_H
-	or	a, a
-	sbc	hl, de
-	jp	p, .Lskip		; ft >= H
-	ld	hl, (OUT(7))
-	add	hl, hl
-	jp	c, .Lskip		; fb < 0
-
-	ld	hl, (VAR(V_Z00))
-	ld	de, (VAR(V_CAM_KZMIN3))
-	add	hl, de
-	LOG_ZC				; the near face may be nearer than the near plane
-	FACE	0, 1, 2, 3		; nl nr nt nb
-
-	ld	a, BOX_AXIS
 .Ldone:
 	; kept: a = BOX_*, then its faces and material
 	ld	(iy + PB_KIND), a
@@ -635,7 +506,6 @@ _projectBody:
 	ret
 .Lout_kept:				; full after keeping this record: it is done
 	dec	(VAR(V_LEFT))
-.Lout_full:				; (a run that did not fit is not: it is done again)
 	ld	a, 1
 	ld	(_project_full), a
 	jr	.Lend
@@ -726,7 +596,9 @@ _projectBody:
 	ret
 
 	; ==== any other yaw: project the 4 vertical edges ====
-.Lgeneral:
+.Lfull:
+	YLOGS
+
 	ld	hl, (VAR(V_Z00))	; nearest corner behind the near plane: clip
 	ld	de, (VAR(V_CAM_KZMIN3))
 	add	hl, de
@@ -746,7 +618,7 @@ _projectBody:
 	add	hl, de
 	ld	c, (hl)
 .Lgc_all:
-	ld	(VAR(V_SX0)), c		; (V_SX0 is only the AXIS path)
+	ld	(VAR(V_CMASK)), c		; (the corners GCORNER projects)
 	ld	hl, (VAR(V_X00))
 	ld	(VAR(V_CX)), hl
 	ld	hl, (VAR(V_Z00))
@@ -865,679 +737,6 @@ _projectBody:
 	lea	iy, iy - 12
 	ld	a, BOX_GEN
 	jp	.Ldone
-
-	; ==== a run of merged faces (chunks.h): iy -> {X, Y, Z, material + 16 (length - 1),
-	; FACE_RUN_REC + face}, a = its exposed byte. Rare next to boxes (a few dozen a frame), so
-	; plain code with absolute addresses
-.Lrun:
-.Lrun_m:
-	and	a, (VAR(V_RUNS))	; the faces in runs (0: off)
-	jp	z, .Lnext
-	ld	(VAR(V_FACES)), a
-	; facing the camera: face_x by the low byte of X + bias_x for x faces, face_z for z faces
-	ld	c, a
-	and	a, FACE_XP | FACE_XN
-	jr	z, 1f
-	ld	a, (.Lr_bx)
-	add	a, (iy + 0)
-	ld	hl, _face_x
-	jr	2f
-1:	ld	a, (.Lr_bz)
-	add	a, (iy + 2)
-	ld	hl, _face_z
-2:	ld	l, a
-	ld	a, c
-	and	a, (hl)
-	jp	z, .Lnext		; facing away
-	ld	a, (iy + 3)
-	and	a, 15
-	ld	(.Lr_mat), a
-	ld	a, (iy + 3)
-	rrca
-	rrca
-	rrca
-	rrca
-	and	a, 7
-	inc	a
-	ld	(.Lr_len), a		; cells, 1 .. RUN_MAX (worldOpen checked)
-	GRID_INDEX 1, V_BIASY		; the y of its cells
-	ld	de, _camY_
-	add	hl, de
-	ld	bc, (hl)
-	ld	(VAR(V_YT)), bc
-	ld	de, 6 * GRID_RANGE + 3	; and scaled for the shear, as in a box
-	add	hl, de
-	ld	bc, (hl)
-	ld	(VAR(V_YTS)), bc
-	add	hl, de
-	ld	bc, (hl)
-	ld	(VAR(V_YBS)), bc
-	ld	a, (VAR(V_FACES))
-	and	a, FACE_XP | FACE_XN
-	jp	z, .Lrun_zf
-	; x faces of the cells (X, Y, Z + i): the x line is fixed, the z line steps. Along the run a
-	; corner moves by (ax, az) = (-sin, cos) in camera space, the face line is X - 1 (-x) or X (+x)
-	GRID_INDEX 0, V_BIASX
-	add	hl, hl
-	ld	de, _rotX_
-	add	hl, de
-	ld	(.Lr_xp), hl		; {XC, XS} of the low x line
-	ld	hl, (VAR(V_CAM_SIN3))
-	ex	de, hl
-	or	a, a
-	sbc	hl, hl
-	sbc	hl, de
-	ld	(.Lr_ax), hl
-	ld	hl, (VAR(V_CAM_COS3))
-	ld	(.Lr_az), hl
-	ld	hl, (VAR(V_CAM_SIN3))		; +x face: corner 1, + (cos, sin)
-	ld	(.Lr_fz2), hl
-	ld	a, (VAR(V_FACES))
-	cp	a, FACE_XP
-	ld	hl, (VAR(V_CAM_COS3))
-	jr	z, 1f
-	or	a, a
-	sbc	hl, hl
-	ld	(.Lr_fz2), hl		; -x face: the low corner
-1:	ld	(.Lr_fx), hl
-	ld	hl, (.Lr_bz)
-	ld	de, 0
-	ld	e, (iy + 2)
-	add	hl, de
-	ld	(.Lr_n), hl		; grid index of cell 0 along the run (maybe outside the tables)
-	ld	hl, _rotZ_
-	ld	(.Lr_zp), hl		; stepping: rotZ_ + 6 n
-	ld	a, (.Lr_bx)
-	add	a, (iy + 0)		; the grid index of the fixed line
-	jp	.Lrun_cells
-.Lrun_zf:
-	; z faces of the cells (X + i, Y, Z): (ax, az) = (cos, sin), the face line Z - 1 or Z
-	GRID_INDEX 2, V_BIASZ
-	add	hl, hl
-	ld	de, _rotZ_
-	add	hl, de
-	ld	(.Lr_xp), hl		; {ZS, ZC} of the low z line (the fixed one)
-	ld	hl, (VAR(V_CAM_COS3))
-	ld	(.Lr_ax), hl
-	ld	(.Lr_fz2), hl		; +z face: corner 2, + (-sin, cos)
-	ld	hl, (VAR(V_CAM_SIN3))
-	ld	(.Lr_az), hl
-	ex	de, hl
-	or	a, a
-	sbc	hl, hl
-	sbc	hl, de
-	ld	a, (VAR(V_FACES))
-	cp	a, FACE_ZP
-	jr	z, 1f
-	or	a, a
-	sbc	hl, hl
-	ld	(.Lr_fz2), hl		; -z face: the low corner
-1:	ld	(.Lr_fx), hl
-	ld	hl, (.Lr_bx)
-	ld	de, 0
-	ld	e, (iy + 0)
-	add	hl, de
-	ld	(.Lr_n), hl
-	ld	hl, _rotX_
-	ld	(.Lr_zp), hl
-	ld	a, (.Lr_bz)
-	add	a, (iy + 2)		; the grid index of the fixed line
-
-	; ---- the cells lo .. hi to draw: inside the circle of runs (engine.h, radTab: by |d| of the
-	; fixed line, the cells within m of the camera's along the run, m < GRID_RANGE, so inside
-	; the tables too), then (the tests are linear along the run, so each keeps an interval of
-	; cells) passing the culling of a box and nearer than the level of detail. Inside the circle
-	; no cell is fogged. The camera space of cell lo comes from the tables, the rest by adding
-	; (ax, az). In: a = the grid index of the fixed line ----
-.Lrun_cells:
-	ld	hl, _gridDist
-	ld	l, a
-	ld	a, (hl)			; |d| (at most MAX_DXZ: or is an add)
-	ld	hl, _radTab		; 256-aligned
-	or	a, RAD_RUN
-	ld	l, a
-	ld	a, (hl)
-	sub	a, 1			; m
-	jp	c, .Lnext		; no cell of this line is inside
-	ld	bc, 0
-	ld	c, a
-	ld	hl, GRID_RANGE
-	or	a, a
-	sbc	hl, bc
-	ld	(.Lr_cl), hl		; GRID_RANGE - m: the first grid index inside
-	add	hl, bc
-	add	hl, bc
-	ld	(.Lr_ch), hl		; GRID_RANGE + m: the last
-	xor	a, a
-	ld	(.Lr_lo), a
-	ld	a, (.Lr_len)
-	dec	a
-	ld	(.Lr_hi), a
-	ld	de, (.Lr_n)
-	ld	hl, (.Lr_ch)
-	or	a, a
-	sbc	hl, de			; the last cell inside, from cell 0
-	jp	m, .Lnext
-	ld	bc, 0
-	ld	c, a
-	or	a, a
-	sbc	hl, bc
-	jr	nc, 1f
-	add	hl, bc
-	ld	a, l
-	ld	(.Lr_hi), a
-1:	ld	hl, (.Lr_n)
-	ld	bc, (.Lr_cl)
-	or	a, a
-	sbc	hl, bc			; n - the first inside
-	jp	p, 2f
-	ex	de, hl			; cell 0 is before it: lo = first - n
-	or	a, a
-	sbc	hl, hl
-	sbc	hl, de
-	ld	bc, 0
-	ld	a, (.Lr_hi)
-	ld	c, a
-	or	a, a
-	sbc	hl, bc
-	jr	z, 21f
-	jp	nc, .Lnext		; lo > hi: none inside
-21:	add	hl, bc
-	ld	a, l
-	ld	(.Lr_lo), a
-	; the table entries of cell lo: n = n0 + lo. The tests below start from it (cell b)
-2:	ld	a, (.Lr_lo)
-	ld	(.Lr_b), a
-	ld	a, (.Lr_hi)
-	ld	(.Lr_bh), a
-	ld	hl, (.Lr_n)
-	ld	de, 0
-	ld	a, (.Lr_lo)
-	ld	e, a
-	add	hl, de
-	push	hl
-	pop	de
-	add	hl, hl
-	add	hl, de
-	add	hl, hl			; 6 n
-	ld	de, (.Lr_zp)
-	add	hl, de			; the stepping entry
-	ld	a, (VAR(V_FACES))
-	and	a, FACE_XP | FACE_XN
-	jr	nz, 3f
-	ex	de, hl			; z run: it is the {XC, XS} one
-	ld	hl, (.Lr_xp)
-	ex	de, hl
-	ld	(.Lr_xp), hl
-	ex	de, hl
-3:	push	hl
-	pop	iy			; -> {ZS, ZC}
-	ld	de, (iy + 0)		; ZS
-	ld	bc, (iy + 3)		; ZC
-	ld	iy, (.Lr_xp)		; -> {XC, XS}
-	ld	hl, (iy + 3)		; XS
-	add	hl, bc
-	ld	(VAR(V_Z00)), hl	; z00 of cell lo
-	ld	hl, (iy + 0)		; XC
-	or	a, a
-	sbc	hl, de
-	ld	(VAR(V_X00)), hl	; x00 of cell lo
-
-	; ---- the four box tests, as functions of the cell that must be >= 0 (linear along the run):
-	;   v0 = z00 + m, m the least of -zlo (the farthest corner not nearer than the near plane),
-	;        kzmax - yt (not below the view) and yt - cyl (not above it)
-	;   v1 = c - z00, c the least of zlo + zspan - 1 (the farthest corner before the far plane)
-	;        and lod_rect - 1 (nearer than the level of detail)
-	;   v2 = cxr + 5 z00 - 4 x00 (not right of the view), v3 = 4 x00 + 5 z00 - cxl (not left)
-	; at cells b and bh (.Lr_vals). Kept at both ends: every cell passes it; failed at both: none
-	; does; else (a run crossing an edge of the view, rare) the cells are stepped (.Lr_test) ----
-	ld	hl, (VAR(V_CAM_ZLO))
-	ex	de, hl
-	or	a, a
-	sbc	hl, hl
-	sbc	hl, de			; -zlo
-	push	hl
-	pop	bc
-	ld	hl, (VAR(V_CAM_KZMAX3))
-	ld	de, (VAR(V_YBS))
-	or	a, a
-	sbc	hl, de
-	call	.Lr_min
-	ld	hl, (VAR(V_YTS))
-	ld	de, (VAR(V_CAM_CYL))
-	or	a, a
-	sbc	hl, de
-	call	.Lr_min
-	ld	(.Lr_m), bc
-	ld	hl, (VAR(V_CAM_ZLO))
-	ld	de, (VAR(V_CAM_ZSPAN))
-	add	hl, de
-	dec	hl
-	push	hl
-	pop	bc
-	ld	hl, (VAR(V_CAM_LODRECT))
-	dec	hl
-	call	.Lr_min
-	ld	(.Lr_c3), bc
-	; cell bh: cell b + (bh - b) (ax, az)
-	ld	hl, (VAR(V_X00))
-	ld	de, (VAR(V_Z00))
-	ld	a, (.Lr_b)
-	ld	c, a
-	ld	a, (.Lr_bh)
-	sub	a, c
-	jr	z, 2f
-	ld	b, a
-1:	push	bc
-	ld	bc, (.Lr_ax)
-	add	hl, bc
-	ex	de, hl
-	ld	bc, (.Lr_az)
-	add	hl, bc
-	ex	de, hl
-	pop	bc
-	djnz	1b
-2:	ld	iy, .Lr_ve
-	call	.Lr_vals
-	ld	hl, (VAR(V_X00))
-	ld	de, (VAR(V_Z00))
-	ld	iy, .Lr_vb
-	call	.Lr_vals
-
-	; test k: hl = v at cell b, de = its step
-	.macro	RTEST k
-	ld	a, (.Lr_vb + 3 * \k + 2)
-	ld	c, a
-	ld	a, (.Lr_ve + 3 * \k + 2)
-	and	a, c
-	jp	m, .Lnext		; failed at both ends
-	ld	a, (.Lr_ve + 3 * \k + 2)
-	or	a, c
-	jp	p, 9f			; kept at both
-	call	.Lr_df\k
-	ld	hl, (.Lr_vb + 3 * \k)
-	call	.Lr_test
-	jp	c, .Lnext
-9:
-	.endm
-	RTEST	0
-	RTEST	1
-	RTEST	2
-	RTEST	3
-
-	; camera space of cell lo, from cell b (only when a test moved lo)
-	ld	a, (.Lr_lo)
-	ld	hl, .Lr_b
-	sub	a, (hl)
-	jr	z, 8f
-	ld	b, a
-	ld	hl, (VAR(V_X00))
-	ld	de, (VAR(V_Z00))
-9:	push	bc
-	ld	bc, (.Lr_ax)
-	add	hl, bc
-	ex	de, hl
-	ld	bc, (.Lr_az)
-	add	hl, bc
-	ex	de, hl
-	pop	bc
-	djnz	9b
-	ld	(VAR(V_X00)), hl
-	ld	(VAR(V_Z00)), de
-8:
-	YLOGS
-
-	; ---- the points lo .. hi + 1 on the face line into .Lpts as {x, z}: the face corner of
-	; cell lo, then + (ax, az) each ----
-	ld	a, (.Lr_hi)
-	ld	hl, .Lr_lo
-	sub	a, (hl)
-	add	a, 2
-	ld	(.Lr_np), a
-	ld	b, a
-	ld	hl, (VAR(V_X00))
-	ld	de, (.Lr_fx)
-	add	hl, de
-	push	hl
-	ld	hl, (VAR(V_Z00))
-	ld	de, (.Lr_fz2)
-	add	hl, de
-	ex	de, hl			; de = z
-	pop	hl			; hl = x
-	ld	iy, .Lpts
-.Lrp:
-	ld	(iy + 0), hl
-	ld	(iy + 3), de
-	lea	iy, iy + 6
-	push	de
-	ld	de, (.Lr_ax)
-	add	hl, de
-	ex	(sp), hl
-	ld	de, (.Lr_az)
-	add	hl, de
-	ex	de, hl
-	pop	hl
-	djnz	.Lrp
-
-	; ---- one piece ----
-	xor	a, a
-	ld	(.Lr_s), a
-	ld	a, (.Lr_np)
-	dec	a
-	ld	(.Lr_e), a
-	call	.Lrun_piece
-	jp	c, .Lout_full
-	jp	.Lnext
-
-; bc = min(bc, hl), signed. Clobbers hl
-.Lr_min:
-	or	a, a
-	sbc	hl, bc
-	ret	p
-	add	hl, bc
-	push	hl
-	pop	bc
-	ret
-
-; de = -de. Clobbers nothing else but flags
-.Lr_neg_de:
-	push	hl
-	or	a, a
-	sbc	hl, hl
-	sbc	hl, de
-	ex	de, hl
-	pop	hl
-	ret
-
-; hl = 5 hl - 4 de, or (.Lr_5p4) 5 hl + 4 de. Clobbers de
-.Lr_5m4:
-	call	.Lr_neg_de
-.Lr_5p4:
-	push	hl
-	ex	de, hl
-	add	hl, hl
-	add	hl, hl
-	ex	de, hl			; 4 de
-	add	hl, hl
-	add	hl, hl
-	ex	(sp), hl
-	pop	bc			; bc = 4 hl
-	add	hl, bc			; 5 hl
-	add	hl, de
-	ret
-
-; the four test values (above) of the cell with x00 = hl, z00 = de into iy + 0, 3, 6, 9.
-; Clobbers bc, de, hl
-.Lr_vals:
-	push	hl			; x00
-	ld	hl, (.Lr_m)
-	add	hl, de
-	ld	(iy + 0), hl		; v0 = z00 + m
-	ld	hl, (.Lr_c3)
-	or	a, a
-	sbc	hl, de
-	ld	(iy + 3), hl		; v1 = c - z00
-	push	de
-	pop	hl
-	add	hl, hl
-	add	hl, hl
-	add	hl, de
-	ex	de, hl			; de = 5 z00
-	pop	hl
-	add	hl, hl
-	add	hl, hl			; hl = 4 x00
-	push	hl
-	ex	de, hl
-	push	hl
-	ld	bc, (VAR(V_CAM_CXR))
-	add	hl, bc
-	or	a, a
-	sbc	hl, de
-	ld	(iy + 6), hl		; v2 = cxr + 5 z00 - 4 x00
-	pop	hl
-	add	hl, de
-	ld	de, (VAR(V_CAM_CXL))
-	or	a, a
-	sbc	hl, de
-	ld	(iy + 9), hl		; v3 = 4 x00 + 5 z00 - cxl
-	pop	hl
-	ret
-
-; the step of test k along the run into de. Clobbers bc, hl
-.Lr_df0:
-	ld	de, (.Lr_az)
-	ret
-.Lr_df1:
-	ld	de, (.Lr_az)
-	jp	.Lr_neg_de
-.Lr_df2:
-	ld	hl, (.Lr_az)
-	ld	de, (.Lr_ax)
-	call	.Lr_5m4
-	ex	de, hl
-	ret
-.Lr_df3:
-	ld	hl, (.Lr_az)
-	ld	de, (.Lr_ax)
-	call	.Lr_5p4
-	ex	de, hl
-	ret
-
-; Narrows the cells .Lr_lo .. .Lr_hi to those where a linear test holds: f(b) = hl for cell b =
-; .Lr_b, f(i + 1) = f(i) + de, kept where f >= 0 (stepping through b .. .Lr_bh). Carry: no cell is
-; left. Clobbers a, bc, hl
-.Lr_test:
-	ld	bc, 0
-	or	a, a
-	adc	hl, bc			; the sign of f(b)
-	jp	m, .Lrt_neg
-	ex	de, hl
-	or	a, a
-	adc	hl, bc			; f(b) >= 0: if de >= 0 every cell passes
-	ex	de, hl
-	ret	p			; (no carry)
-	ld	a, (.Lr_b)		; else b .. c, c the last one with f >= 0
-	ld	c, a
-1:	ld	a, (.Lr_bh)
-	cp	a, c
-	ret	z			; (no carry)
-	or	a, a
-	adc	hl, de
-	jp	m, 2f
-	inc	c
-	jr	1b
-2:	ld	a, (.Lr_hi)		; hi = min(hi, c)
-	cp	a, c
-	jr	c, .Lrt_check
-	ld	a, c
-	ld	(.Lr_hi), a
-	jr	.Lrt_check
-.Lrt_neg:
-	ex	de, hl
-	or	a, a
-	adc	hl, bc
-	ex	de, hl
-	jp	m, 4f			; f(b) < 0 and falling: none
-	jr	z, 4f
-	ld	a, (.Lr_b)		; rising: c .. bh, c the first one with f >= 0
-	ld	c, a
-3:	ld	a, (.Lr_bh)
-	cp	a, c
-	jr	z, 4f
-	inc	c
-	or	a, a
-	adc	hl, de
-	jp	m, 3b
-	ld	a, (.Lr_lo)		; lo = max(lo, c)
-	cp	a, c
-	jr	nc, .Lrt_check
-	ld	a, c
-	ld	(.Lr_lo), a
-.Lrt_check:
-	ld	a, (.Lr_hi)		; carry if lo > hi
-	ld	c, a
-	ld	a, (.Lr_lo)
-	cp	a, c
-	jr	z, 5f
-	ccf
-	ret	nc			; lo < hi
-	; lo > hi: carry is set
-4:	scf
-5:	ret
-; One piece: points .Lr_s .. .Lr_e of .Lpts (at least 2), into the next slot(s) of
-; out[] as BOX_RUN. Points behind the near plane are dropped, the last of them moved along the run
-; to it (.Lclip_x; in place, so a point the pieces share stays on the run). Carry: out[] is full
-; (project_full is then set by the caller)
-.Lrun_piece:
-	; first point behind: scan for the first one in front, move the one before it there (in
-	; place: a point moved along the run stays on it, so the other piece can share it)
-	ld	a, (.Lr_s)
-	ld	h, a
-	ld	l, 6
-	mlt	hl
-	ld	de, .Lpts
-	add	hl, de
-	push	hl
-	call	.Lclip_front
-	pop	iy
-	jp	p, .Lrp_last
-	ld	a, (.Lr_e)
-	ld	hl, .Lr_s
-	sub	a, (hl)
-	ld	b, a			; points after the first
-1:	lea	hl, iy + 6
-	push	hl
-	call	.Lclip_front
-	pop	hl
-	jp	p, 2f
-	lea	iy, iy + 6
-	djnz	1b
-	; all behind: at other yaws nothing of the face shows. Facing N/E/S/W a box drawn so has
-	; its near face moved to the near plane (LOG_ZC), so the run too, as it is (this face is
-	; then a near face: the camera is pressed against it, nearer than the body allows)
-	ld	a, (VAR(V_CAM_CARDINAL))
-	or	a, a
-	jp	nz, .Lrp_proj
-	ret				; (no carry)
-2:	call	.Lclip_x		; iy -> the last one behind, hl -> the first in front
-	ld	(iy + 0), hl
-	ld	hl, 3 * NEAR_PLANE
-	ld	(iy + 3), hl
-	lea	hl, iy + 0
-	ld	de, .Lpts
-	or	a, a
-	sbc	hl, de
-	ld	a, l			; 6 s: s = a / 6, at most 7 steps
-	ld	b, 0
-3:	or	a, a
-	jr	z, 4f
-	sub	a, 6
-	inc	b
-	jr	3b
-4:	ld	a, b
-	ld	(.Lr_s), a
-.Lrp_last:
-	; last point behind: scan back for the last one in front
-	ld	a, (.Lr_e)
-	ld	h, a
-	ld	l, 6
-	mlt	hl
-	ld	de, .Lpts
-	add	hl, de
-	push	hl
-	call	.Lclip_front
-	pop	iy
-	jp	p, .Lrp_proj
-	ld	a, (.Lr_e)
-	ld	b, a
-1:	lea	hl, iy - 6
-	push	hl
-	call	.Lclip_front
-	pop	hl
-	jp	p, 2f
-	lea	iy, iy - 6
-	dec	b
-	jr	1b			; ends: the first point is in front now
-2:	call	.Lclip_x		; iy -> the first one behind from the end, hl -> the last in front
-	ld	(iy + 0), hl
-	ld	hl, 3 * NEAR_PLANE
-	ld	(iy + 3), hl
-	ld	a, b
-	ld	(.Lr_e), a
-
-.Lrp_proj:
-	; P points, 1 or 2 slots
-	ld	a, (.Lr_e)
-	ld	hl, .Lr_s
-	sub	a, (hl)
-	inc	a
-	ld	(.Lr_c), a
-	ld	c, 1
-	cp	a, RUN_SLOT_POINTS + 1
-	jr	c, 1f
-	inc	c
-	cp	a, RUN_SLOT2_POINTS + 1
-	jr	c, 1f
-	inc	c
-1:	ld	a, (VAR(V_ROOM))
-	cp	a, c
-	ret	c			; no room
-	sub	a, c
-	ld	(VAR(V_ROOM)), a
-	ld	a, (VAR(V_KEPT))
-	add	a, c
-	ld	(VAR(V_KEPT)), a
-	ld	iy, (VAR(V_OUT))
-	ld	a, (.Lr_c)
-	add	a, a
-	add	a, a
-	add	a, a
-	add	a, a
-	or	a, (VAR(V_FACES))
-	ld	(iy + PB_FACES), a
-	ld	(iy + PB_KIND), BOX_RUN
-	ld	a, (.Lr_mat)		; never fogged (inside the circle of runs)
-	ld	(iy + PB_MAT), a
-	push	bc			; c = slots
-	ld	a, (.Lr_s)
-	ld	h, a
-	ld	l, 6
-	mlt	hl
-	ld	de, .Lpts
-	add	hl, de
-	ld	(.Lr_pp), hl
-	ld	a, (.Lr_c)
-3:	push	af
-	ld	hl, (.Lr_pp)
-	ld	de, (hl)
-	ld	(VAR(V_CX)), de
-	inc	hl
-	inc	hl
-	inc	hl
-	ld	de, (hl)
-	ld	(VAR(V_CZ)), de
-	inc	hl
-	inc	hl
-	inc	hl
-	ld	(.Lr_pp), hl
-	CORNER	0, 1, 2			; x, top, bottom: v[3 k], v[3 k + 1], v[3 k + 2]
-	lea	iy, iy + 9
-	pop	af
-	dec	a
-	jp	nz, 3b
-	pop	bc
-	ld	iy, (VAR(V_OUT))
-	ld	de, PB_SIZE
-4:	add	iy, de
-	dec	c
-	jr	nz, 4b
-	ld	(VAR(V_OUT)), iy
-	ld	a, (VAR(V_ROOM))
-	or	a, a
-	ret	nz			; (no carry)
-	scf				; out[] is full
-	ret
-
 
 ; One corner: iy -> {x, z} of corner k, its result goes to iy + 24. hl -> its neighbour along its
 ; z side, de -> along its x side, c and b = the FACE_* bits of those sides. A corner in front of the
@@ -1670,15 +869,12 @@ _projectBodyEnd:
 .Lcz:	.zero	3
 .Llt:	.zero	3			; log entries of |top|, |bottom|, |xmin|, |xmax|
 .Llb:	.zero	3
-.Llx0:	.zero	3
-.Llx1:	.zero	3
 .Lst:	.zero	1			; and their signs
 .Lsb:	.zero	1
-.Lsx0:	.zero	1
-.Lsx1:	.zero	1
+.Lcmask:	.zero	1
 	.global	_cam_cos3, _cam_sin3
 	.global	_cam_kxmin3, _cam_kxmax3, _cam_kzmin3, _cam_kzmax3
-	.global	_cam_zlo, _cam_zspan, _cam_cxl, _cam_cxr, _cam_cyl, _cam_cardinal
+	.global	_cam_zlo, _cam_zspan, _cam_cxl, _cam_cxr, _cam_cyl
 _cam_cos3:	.zero	3
 _cam_sin3:	.zero	3
 _cam_kxmin3:	.zero	3
@@ -1690,7 +886,6 @@ _cam_zspan:	.zero	3
 _cam_cxl:	.zero	3
 _cam_cxr:	.zero	3
 _cam_cyl:	.zero	3
-_cam_cardinal:	.zero	1
 .Lrecp:		.zero	3			; the next record
 .Loutp:		.zero	3			; the next slot in out[]
 .Lleft:		.zero	1			; records left
@@ -1702,21 +897,16 @@ _cam_kzmid3:	.zero	3
 _cam_lod_rect:	.zero	3
 .Lfogm:		.zero	3			; 0, or MAT_FOGGED: the box is fogged (one byte used)
 .Lroom:		.zero	1			; slots out[] still has room for
-.Lexpo:		.zero	1			; exposed faces of the record, less those in runs
 .Lbiasx:	.zero	3			; the biases of the chunk (x3 table indices are made from them)
 .Lbiasy:	.zero	3
 .Lbiasz:	.zero	3
-.Lruns:		.zero	1			; the faces in runs, 0: no runs
-.Lmm0:		.zero	1			; ~runs, within the face bits
 .Lgxzf:		.zero	1			; 1: the x and z grid indices need the range check
 .Lgyf:		.zero	1			; 1: so does y
 	.global	_cam_horizon
 _cam_horizon:	.zero	3			; the horizon row, CENTRE_Y + cam_shear (camera.c)
-.Lyts:		.zero	3			; a run: its y scaled for the top and the bottom of the view
-.Lybs:		.zero	3
 .Lvars_end:
-	.if	_cam_horizon - .Lvars != V_CY || .Lyts - .Lvars != V_YTS || .Lybs - .Lvars != V_YBS
-	.error	"V_CY, V_YTS or V_YBS does not match .Lvars"
+	.if	_cam_horizon - .Lvars != V_CY
+	.error	"V_CY does not match .Lvars"
 	.endif
 	.if	.Lvars_end - .Lvars != V_SIZE || V_SIZE > 128
 	.error	".Lvars does not match V_SIZE, or is too large for (ix + d)"
@@ -1742,23 +932,14 @@ _cam_horizon:	.zero	3			; the horizon row, CENTRE_Y + cam_shear (camera.c)
 	.if	.Llb - .Lvars != V_LB
 	.error	"V_LB does not match .Lvars"
 	.endif
-	.if	.Llx0 - .Lvars != V_LX0
-	.error	"V_LX0 does not match .Lvars"
-	.endif
-	.if	.Llx1 - .Lvars != V_LX1
-	.error	"V_LX1 does not match .Lvars"
-	.endif
 	.if	.Lst - .Lvars != V_ST
 	.error	"V_ST does not match .Lvars"
 	.endif
 	.if	.Lsb - .Lvars != V_SB
 	.error	"V_SB does not match .Lvars"
 	.endif
-	.if	.Lsx0 - .Lvars != V_SX0
-	.error	"V_SX0 does not match .Lvars"
-	.endif
-	.if	.Lsx1 - .Lvars != V_SX1
-	.error	"V_SX1 does not match .Lvars"
+	.if	.Lcmask - .Lvars != V_CMASK
+	.error	"V_CMASK does not match .Lvars"
 	.endif
 	.if	_cam_cos3 - .Lvars != V_CAM_COS3
 	.error	"V_CAM_COS3 does not match .Lvars"
@@ -1793,9 +974,6 @@ _cam_horizon:	.zero	3			; the horizon row, CENTRE_Y + cam_shear (camera.c)
 	.if	_cam_cyl - .Lvars != V_CAM_CYL
 	.error	"V_CAM_CYL does not match .Lvars"
 	.endif
-	.if	_cam_cardinal - .Lvars != V_CAM_CARDINAL
-	.error	"V_CAM_CARDINAL does not match .Lvars"
-	.endif
 	.if	.Lrecp - .Lvars != V_REC || .Loutp - .Lvars != V_OUT || .Lleft - .Lvars != V_LEFT
 	.error	"V_REC, V_OUT or V_LEFT does not match .Lvars"
 	.endif
@@ -1808,14 +986,14 @@ _cam_horizon:	.zero	3			; the horizon row, CENTRE_Y + cam_shear (camera.c)
 	.if	_cam_lod_rect - .Lvars != V_CAM_LODRECT || .Lfogm - .Lvars != V_FOGM
 	.error	"V_CAM_LODRECT or V_FOGM does not match .Lvars"
 	.endif
-	.if	.Lroom - .Lvars != V_ROOM || .Lexpo - .Lvars != V_EXPO
-	.error	"V_ROOM or V_EXPO does not match .Lvars"
+	.if	.Lroom - .Lvars != V_ROOM
+	.error	"V_ROOM does not match .Lvars"
 	.endif
 	.if	.Lbiasx - .Lvars != V_BIASX || .Lbiasy - .Lvars != V_BIASY || .Lbiasz - .Lvars != V_BIASZ
 	.error	"V_BIASX, V_BIASY or V_BIASZ does not match .Lvars"
 	.endif
-	.if	.Lruns - .Lvars != V_RUNS || .Lmm0 - .Lvars != V_MM0 || .Lgxzf - .Lvars != V_GXZ || .Lgyf - .Lvars != V_GY
-	.error	"V_RUNS, V_MM0, V_GXZ or V_GY does not match .Lvars"
+	.if	.Lgxzf - .Lvars != V_GXZ || .Lgyf - .Lvars != V_GY
+	.error	"V_GXZ or V_GY does not match .Lvars"
 	.endif
 
 ; near-plane clipping (.Lgen_clip): the corners {x, z}, then the clipped ones (24 bytes on)
@@ -1828,39 +1006,11 @@ _cam_horizon:	.zero	3			; the horizon row, CENTRE_Y + cam_shear (camera.c)
 .Lclip_p:	.zero	3			; .Lgen_clip: the next clipped corner, corners left
 .Lclip_n:	.zero	1
 
-; runs (.Lrun)
+; the out[] state (engine.h)
 	.global	_project_full
 _project_full:	.zero	1			; out[] is full (engine.h)
 	.global	_project_left
 _project_left:	.zero	1			; records not done (engine.h)
-.Lr_bx:		.zero	3			; bias_x, bias_z
-.Lr_bz:		.zero	3
-.Lr_xp:		.zero	3			; -> the {XC, XS} entry of the fixed line, then of cell lo
-.Lr_zp:		.zero	3			; the stepping table (rotZ_ or rotX_)
-.Lr_ax:		.zero	3			; camera space step along the run (x3)
-.Lr_az:		.zero	3
-.Lr_fx:		.zero	3			; the face corner of a cell from its low corner
-.Lr_fz2:	.zero	3
-.Lr_n:		.zero	3			; grid index of cell 0 along the run
-.Lr_pp:		.zero	3			; the current point
-.Lr_mat:	.zero	1
-.Lr_len:	.zero	1			; cells
-.Lr_lo:		.zero	1			; the first and last cell drawn
-.Lr_hi:		.zero	1
-.Lr_b:		.zero	1			; the first and last cell in the tables
-.Lr_bh:		.zero	1
-.Lr_np:		.zero	1			; points in .Lpts
-.Lr_s:		.zero	1			; the piece: first and last point, points
-.Lr_e:		.zero	1
-.Lr_c:		.zero	1
-.Lpts:		.zero	6 * RUN_POINTS		; {x, z} of the points of the kept cells
-.Lr_m:		.zero	3			; the constants of tests 0 and 1
-.Lr_c3:		.zero	3
-.Lr_cl:		.zero	3			; the first and last grid index inside the circle of runs
-.Lr_ch:		.zero	3
-.Lr_vb:		.zero	12			; the test values of cells b and bh
-.Lr_ve:		.zero	12
-
 ; Faces of a box towards the camera by the grid index of each axis (camera.c, cameraInit):
 ; three consecutive pages, so inc h steps from one to the next. Only 256-aligned (1024, so that h
 ; never wraps, cost up to 1 KB of padding): cameraInit checks the link put them in one 64 KB bank
@@ -1870,7 +1020,7 @@ _face_x:	.zero	256
 _face_y:	.zero	256
 _face_z:	.zero	256
 	.global	_radTab
-_radTab:	.zero	256		; the circles (engine.h), 256-aligned after face_z
+_radTab:	.zero	128		; the circles (engine.h), 256-aligned after face_z
 
 	.extern	_cam_bias_y
 	.extern	_lod_rect_dist

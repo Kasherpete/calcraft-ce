@@ -40,7 +40,7 @@ def offsets(obj, section, target):
             if m.group(2).lower() != 'r_imm24':
                 sys.exit(f'{obj}: a {m.group(2)} relocation into {target}: only 24-bit words are rebased')
             found.append(int(m.group(1), 16))
-    if not found:
+    if not found and target != section:
         sys.exit(f'{obj}: no relocations from {section} into {target}')
     return sorted(found)
 

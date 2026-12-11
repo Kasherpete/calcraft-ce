@@ -39,8 +39,8 @@ File format (all little endian, src/world.h has the same as C structs):
     47  1  time of day, 256 steps per day, 0 the start of daylight (written by the game)
   chunk index, 4 bytes per chunk, chunk (cx, cz) at entry cz * size_x + cx
     0   2  offset of its records from the start of the file
-    2   1  record count (0 .. 255): voxels and runs
-    3   1  run orientation: 0 none, 1 x (runs of +x / -x faces), 2 z (runs of +z / -z faces)
+    2   1  record count (0 .. 255)
+    3   1  0 (older files: the orientation of their runs)
   mob block (optional, only between the index and the first record), 85 bytes
     0   4  magic "VXMB"
     4   1  number of mobs (0 .. 8)
@@ -58,21 +58,17 @@ File format (all little endian, src/world.h has the same as C structs):
    43   4  achievement bits (15 used); bytes 45, 46: health and hunger below full (0: full)
     (older builds wrote "VXIV", 34 bytes: 27 slots and 3 counts, which the game still reads, and
     "VXI2", which it ignores)
-  records, 4 bytes each: a voxel or a run
+  records, 4 bytes each: a voxel
     0   1  x + 8 z, x and z within the chunk (0 .. 7): world cell (8 cx + x, 8 cz + z)
     1   1  y cell (int8, -96 .. 95). y grows downward and the ground is at y = 0, so a floor
            tile is y = 0 and a block standing on it y = -1
-    voxel:
     2   1  material (0 .. 15, a block: TNT .. SAND below)
     3   1  exposed faces: +x 1, -x 2, +z 4, -z 8, top 16, bottom 32 (engine.h FACE_*): the
-           faces whose neighbouring cell is empty (outside the world counts as empty). Plus 64
-           (FACE_RUN): every exposed face of the chunk orientation is drawn by a run
-    run (merged faces, src/chunks.h):
-    2   1  material + 16 (length - 1), length 1 .. 8 cells
-    3   1  128 + the one face (FACE_*) of the chunk orientation: the faces of the cells (x, y,
-           z + i) for an x run, (x + i, y, z) for a z run, i = 0 .. length - 1, all in the chunk
+           faces whose neighbouring cell is empty (outside the world counts as empty)
 
-A chunk is a column: 8 x 8 cells, any height, at most 255 records, its voxels first, then its runs.
+A chunk is a column: 8 x 8 cells, any height, at most 255 voxels. Files made before merged faces
+("runs") were removed also hold run records (byte 3 has 128) after the voxels of a chunk, and
+voxels with 64 in byte 3; the game accepts them and does not read the runs (src/world.h).
 
   edit log (optional, written by the game's Save & Quit when it cannot merge the log into the
   chunk records, or by older builds; this script writes none): the blocks
@@ -85,16 +81,8 @@ A chunk is a column: 8 x 8 cells, any height, at most 255 records, its voxels fi
     then 2  number of entries (at most 1024)
     then 4  "VXED"
   The chunk records end before it, maybe with padding between (a later, shorter log is written
-  over the old one, at the end: the file never shrinks). The CRC covers it. A chunk with entries
-  loses its runs in the game, and its faces are computed there.
-
-Runs: in each chunk the coplanar exposed side faces of one orientation (the one that saves the most
-faces) are merged along the horizontal into runs of up to 8 faces of one material, one cell tall.
-Rows of fewer than 3 faces stay faces (a run costs about what 2 save). A voxel any of whose faces of
-that orientation is in a run of 3 or more gets FACE_RUN, and runs of
-one for its other exposed faces of that orientation, so the engine can leave all of them out of the
-voxel. With no room (voxels + runs > 255) the chunk has no runs. Cells at y = 0 are in no run: the
-engine never draws them as level of detail rectangles, and runs stop at that distance.
+  over the old one, at the end: the file never shrinks). The CRC covers it. The faces of a chunk
+  with entries are computed in the game.
 
 With a ground plane, every cell at y >= 0 is solid ground of that material, drawn by the engine as
 the background below the horizon, for free. The file then holds no voxels of the ground material
@@ -115,13 +103,9 @@ VERSION = 3
 NO_GROUND = 255
 MOB_MAX = 8
 ZOMBIE, CREEPER, CHICKEN = range(3)
-FACE_RUN = 0x40                 # a voxel record: its exposed faces of the chunk orientation are in runs
-RUN = 0x80                      # a run record
-RUN_MAX = 8                     # cells per run (a chunk row)
 # the materials (colours.c)
 TNT, OBSIDIAN, DIRT, GRASS, LOG, COBBLE, STONE, SNOW = range(8)
 BRICKS, PLANKS, LAMP, LEAVES, WATER, GLASS, FURNACE, SAND = range(8, 16)
-RUN_MIN = 3                     # shorter rows of faces stay faces: a run costs about what 2 save
 FACES = ((1, 0, 0, 0x01), (-1, 0, 0, 0x02), (0, 0, 1, 0x04), (0, 0, -1, 0x08),
          (0, -1, 0, 0x10), (0, 1, 0, 0x20))         # neighbour offset, FACE_* (y grows downward)
 
@@ -167,82 +151,18 @@ class World:
             self.set(x + dx, top, z + dz, leaves)
         self.set(x, top - 1, z, leaves)
 
-    def runs(self, cells, orient):
-        """The runs of one chunk (cells: (x, y, z) world -> material) for orientation 1 (x faces,
-        along z) or 2 (z faces, along x): (records, faces saved), records as (x, y, z, material,
-        length, face) plus the voxels flagged FACE_RUN, or ([], 0)"""
-        bits = (0x01, 0x02) if orient == 1 else (0x04, 0x08)
-        runs, covered = [], set()
-        for bit in bits:
-            lines = {}              # (fixed coordinate, y, material) -> positions along the run axis
-            for (x, y, z), mat in cells.items():
-                # y = 0: never a rectangle (project.S). A lamp is a torch, not faces
-                if y != 0 and mat not in (LAMP, FURNACE, TNT) and self.faces(x, y, z) & bit:
-                    key, pos = ((x, y, mat), z) if orient == 1 else ((z, y, mat), x)
-                    lines.setdefault(key, []).append(pos)
-            for (fixed, y, mat), ps in lines.items():
-                ps.sort()
-                start = 0
-                for i in range(1, len(ps) + 1):
-                    if i < len(ps) and ps[i] == ps[i - 1] + 1:
-                        continue
-                    n = i - start           # ps[start .. i - 1] are adjacent
-                    if n >= RUN_MIN:
-                        pieces = (n + RUN_MAX - 1) // RUN_MAX
-                        p0 = ps[start]
-                        for k in range(pieces):  # balanced: lengths differ by at most 1
-                            a, b = p0 + n * k // pieces, p0 + n * (k + 1) // pieces
-                            runs.append((fixed, y, a, mat, b - a, bit))
-                            for p in range(a, b):
-                                covered.add(((fixed, y, p), bit))
-                    start = i
-        saved = sum(r[4] - 1 for r in runs)
-        if not saved:
-            return [], 0, set()
-        # every voxel with a face in a run: its other exposed faces of the orientation as runs of one
-        flagged = set()
-        for (fixed, y, p), bit in list(covered):
-            cell = (fixed, y, p) if orient == 1 else (p, y, fixed)
-            flagged.add(cell)
-        for cell in flagged:
-            x, y, z = cell
-            fixed, p = (x, z) if orient == 1 else (z, x)
-            for bit in bits:
-                if self.faces(x, y, z) & bit and ((fixed, y, p), bit) not in covered:
-                    runs.append((fixed, y, p, cells[cell], 1, bit))
-        recs = []
-        for fixed, y, p, mat, n, bit in runs:
-            x, z = (fixed, p) if orient == 1 else (p, fixed)
-            recs.append((x, y, z, mat, n, bit))
-        return recs, saved, flagged
-
     def pack(self):
         by_chunk = {}
         for (x, y, z), mat in self.cells.items():
             by_chunk.setdefault((x // CHUNK, z // CHUNK), {})[(x, y, z)] = mat
-        chunks, orients = [], []
-        self.saved = 0
+        chunks = []
         for cz in range(self.size_z):
             for cx in range(self.size_x):
                 cells = by_chunk.get((cx, cz), {})
                 if len(cells) > CHUNK_MAX:
                     raise SystemExit(f"chunk ({cx}, {cz}) has {len(cells)} voxels, at most {CHUNK_MAX}")
-                best = ([], 0, set(), 0)
-                for orient in (1, 2):
-                    recs, saved, flagged = self.runs(cells, orient)
-                    if saved > best[1] and len(cells) + len(recs) <= CHUNK_MAX:
-                        best = (recs, saved, flagged, orient)
-                recs, saved, flagged, orient = best
-                self.saved += saved
-                c = []
-                for (x, y, z), mat in sorted(cells.items()):
-                    faces = self.faces(x, y, z) | (FACE_RUN if (x, y, z) in flagged else 0)
-                    c.append((x % CHUNK + CHUNK * (z % CHUNK), y, mat, faces))
-                for x, y, z, mat, n, bit in sorted(recs):
-                    assert (z if orient == 1 else x) % CHUNK + n <= CHUNK
-                    c.append((x % CHUNK + CHUNK * (z % CHUNK), y, mat + 16 * (n - 1), RUN | bit))
-                chunks.append(c)
-                orients.append(orient)
+                chunks.append([(x % CHUNK + CHUNK * (z % CHUNK), y, mat, self.faces(x, y, z))
+                               for (x, y, z), mat in sorted(cells.items())])
 
         name = self.name.encode("ascii")
         assert len(name) <= 15, "the name is at most 15 characters"
@@ -261,8 +181,8 @@ class World:
                 mobs += bytes([kind])
             mobs = mobs.ljust(5 + 10 * MOB_MAX, b"\0")
             offset += len(mobs)
-        for c, orient in zip(chunks, orients):
-            index += struct.pack("<HBB", offset, len(c), orient)
+        for c in chunks:
+            index += struct.pack("<HBB", offset, len(c), 0)
             for v in c:
                 body += struct.pack("<BbBB", *v)
             offset += 4 * len(c)
@@ -711,7 +631,7 @@ def main():
             f.write(data)
     counts = [len(c) for c in chunks]
     print(f"wrote {a.out}: \"{w.name}\", {w.size_x} x {w.size_z} chunks, {len(w.cells)} voxels, "
-          f"{sum(counts)} records with runs (at most {max(counts)} per chunk), {w.saved} faces merged, "
+          f"at most {max(counts)} per chunk, "
           f"{len(data)} bytes")
 
 

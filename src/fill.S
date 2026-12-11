@@ -37,14 +37,7 @@
 ; ---- Per box (.Lbox) ----
 ; Its coordinates v[] are copied to the start of .Lpage. A face is an entry of a face table: its 4
 ; vertices in clockwise screen order, twice over (so a side never wraps), each as the page offsets
-; of its x and its y. .Lfaces_gen holds them for the GEN layout (fixed); for the AXIS layout they
-; depend on the direction faced, so fillBegin builds .Lfaces_axis per frame from cam_axis_corner.
-;
-; ---- A run (BOX_RUN, chunks.h) ----
-; One face of P points (x, top y, bottom y each, copied to the start of .Lpage): a polygon of 2 P
-; vertices, the top ones then the bottom ones back, clockwise (.Lrun_faces). Its top and bottom
-; edges pass through every point, so they are the edges the unit faces next to it use (.Lface_run
-; is .Lface with loops over the vertices). A run of more than 4 (8) points takes 2 (3) slots.
+; of its x and its y (.Lfaces_gen).
 ;
 ; ---- Per face (.Lface) ----
 ; 1. The top vertex t and the bottom one b (first on ties).
@@ -116,7 +109,7 @@
 #if VIEW_X0 != 0
 #error "subtract VIEW_X0 from the vertex x (fill_ref.c does)"
 #endif
-#if BOX_OUT_LEN != 12 || BOX_AXIS != 1 || BOX_GEN != 2 || BOX_RECT != 3 || BOX_RUN != 4
+#if BOX_OUT_LEN != 12 || BOX_GEN != 2 || BOX_RECT != 3
 #error "box layout"
 #endif
 
@@ -143,9 +136,7 @@
 
 ; .Lpage (256-aligned), addressed as (ix + offset - 128) with ix = .Lpage + 128
 #define P_BOX		0		/* the box coordinates v[] (36 bytes): vertex x and y are offsets here */
-#define P_XA		40		/* .Lfaces_axis: offset of the x of corner k (4) */
-#define P_YA		44		/* ... of the y of vertex v (8) */
-#define P_MAT		84		/* material colours: top, x side, z side, bottom (after a run's 81 bytes) */
+#define P_MAT		84		/* material colours: top, x side, z side, bottom */
 #define L_YMIN		128		/* the face: top and bottom y */
 #define L_YMAX		131
 #define L_T		134		/* 2 t: the top vertex, an offset into the face entry */
@@ -173,17 +164,9 @@
 #define L_RXR		180
 #define L_OUTP		181		/* edge: block of its first row + slot */
 #define L_V2		184		/* 2 V: the face entry offset of the copy of a vertex (V vertices) */
-#define L_NP		185		/* run: points */
-#define L_CNT		186		/* run: vertices left to look at */
-#define L_I		187		/* run: entry offset of the vertex looked at */
-#define L_NEARB		188		/* AXIS: the FACE_* bit of the near face (a rectangle), else 0 */
 #define L_RV		189		/* round(2^24 / dy) for dy past recipTable (.Lrecip_long) */
 #define P_LOD		192		/* lod_slot[64], written by sceneInit (scene.c) */
 #define V(o)		ix + o - 128
-#if RUN_POINTS != 9 || RUN_SLOT_POINTS != 4 || RUN_SLOT2_POINTS != 8 || 9 * RUN_POINTS > P_MAT
-#error "run layout: 9 bytes per point at the start of .Lpage, up to 3 slots"
-#endif
-
 #define VIEW_W		VIEW_X1 - VIEW_X0	/* no parentheses: see CLAUDE.md. Mind the precedence */
 #define BG_REM		(VIEW_X1 - VIEW_X0) % 3	/* only in .rept or after another term */
 /* list bytes per row a face may need: GAP_MAX + 1 spans, of which up to VIEW_W / LONG_MIN long */
@@ -253,11 +236,6 @@ _fillBegin:
 	ld	(.Lspanp), hl
 	xor	a, a
 	ld	(SPAN_LIST_END - SPAN_SIZE + 3), a
-
-	; facing N/E/S/W: the face table of the AXIS layout
-	ld	a, (_cam_cardinal)
-	or	a, a
-	call	nz, .Laxis_table
 	pop	ix
 	ret
 
@@ -318,55 +296,6 @@ _fillBody:
 	ret
 
 
-; ---- .Lfaces_axis from cam_axis_corner. AXIS layout: nl nr nt nb fl fr ft fb, and edge e
-; (near left, near right, far left, far right) is world corner k = cam_axis_corner[e]
-.Laxis_table:
-	; the near face (.Lbox): its FACE_* bit, by the world corner of the near-left edge
-	ld	a, (_cam_axis_corner)
-	ld	de, 0
-	ld	e, a
-	ld	hl, .Lnear_bits
-	add	hl, de
-	ld	a, (hl)
-	ld	(.Lnear_bit), a
-	ld	hl, .Lpage
-	.macro	AXMAP e
-	ld	a, (_cam_axis_corner + \e)
-	add	a, P_XA
-	ld	l, a
-	ld	(hl), 3 * (\e & 1) + 12 * (\e >> 1)	; x: nl nr fl fr
-	add	a, P_YA - P_XA
-	ld	l, a
-	ld	(hl), 6 + 12 * (\e >> 1)		; top: nt ft
-	add	a, 4
-	ld	l, a
-	ld	(hl), 9 + 12 * (\e >> 1)		; bottom: nb fb
-	.endm
-	AXMAP	0
-	AXMAP	1
-	AXMAP	2
-	AXMAP	3
-	ld	de, .Lface_v
-	ld	iy, .Lfaces_axis
-	ld	b, 6 * 8
-1:	ld	a, (de)			; vertex v
-	inc	de
-	ld	c, a
-	and	a, 3
-	add	a, P_XA
-	ld	l, a
-	ld	a, (hl)
-	ld	(iy + 0), a
-	ld	a, c
-	add	a, P_YA
-	ld	l, a
-	ld	a, (hl)
-	ld	(iy + 1), a
-	lea	iy, iy + 2
-	djnz	1b
-	ret
-
-
 ; ==================================================================================================
 ; a = hl clamped to 0 .. 255 (|hl| is far below 32768, so h tells which side): a column
 	.macro	CLAMP8
@@ -394,7 +323,6 @@ _fillBody:
 	ld	a, (iy + PB_KIND)
 	cp	a, BOX_RECT
 	jp	z, .Lrect
-	jp	nc, .Lrun_box
 	ld	(V(L_V2)), 2 * 4	; 4 vertices
 	ld	de, (hl)		; top, x side, z side
 	ld	(V(P_MAT)), de
@@ -409,39 +337,19 @@ _fillBody:
 	ld	de, .Lpage + P_BOX
 	ld	bc, 3 * BOX_OUT_LEN
 	ldir
-	ld	a, (iy + PB_KIND)
-	; ---- the face table of their layout. Then whether a vertex x is outside 0 .. 255, which
-	; makes the edges check their ends: x is inside when its bytes 1 and 2 are 0.
-	; GEN: x at 0, 3, 6, 9. AXIS: 0, 3, 12, 15 ----
-	ld	b, a
+	; ---- the face table. Then whether a vertex x (at 0, 3, 6, 9) is outside 0 .. 255, which
+	; makes the edges check their ends: x is inside when its bytes 1 and 2 are 0 ----
 	ld	a, (V(P_BOX + 1))
 	or	a, (V(P_BOX + 2))
 	or	a, (V(P_BOX + 4))
 	or	a, (V(P_BOX + 5))
 	ld	hl, .Lfaces_gen
-	djnz	1f
-	ld	hl, .Lfaces_axis	; BOX_AXIS
-	or	a, (V(P_BOX + 13))
-	or	a, (V(P_BOX + 14))
-	or	a, (V(P_BOX + 16))
-	or	a, (V(P_BOX + 17))
-	jr	2f
-1:	or	a, (V(P_BOX + 7))
+	or	a, (V(P_BOX + 7))
 	or	a, (V(P_BOX + 8))
 	or	a, (V(P_BOX + 10))
 	or	a, (V(P_BOX + 11))
-2:	ld	(V(L_FTAB)), hl
+	ld	(V(L_FTAB)), hl
 	ld	(V(L_CLAMP)), a
-
-	; AXIS: the FACE_* bit of the near face, a rectangle (.Lface_sel), else 0
-	xor	a, a
-	ld	(V(L_NEARB)), a
-	ld	a, (iy + PB_KIND)
-	cp	a, BOX_AXIS
-	jr	nz, 3f
-	ld	a, (.Lnear_bit)
-	ld	(V(L_NEARB)), a
-3:
 
 	; ---- each visible face ----
 	.macro	FACE_IF f, slot
@@ -450,8 +358,7 @@ _fillBody:
 	ld	iy, (V(L_FTAB))
 	lea	iy, iy + 16 * \f
 	ld	a, (V(P_MAT + \slot))
-	ld	b, 1 << \f
-	call	.Lface_sel
+	call	.Lface
 1:
 	.endm
 	FACE_IF	0, MAT_XSIDE
@@ -461,33 +368,6 @@ _fillBody:
 	FACE_IF	4, MAT_TOP
 	FACE_IF	5, MAT_BOTTOM
 	ret
-
-
-; ---- face b (FACE_* bit) of a box, entry iy, colour a: the near face of an AXIS box is a rectangle,
-; x [nl, nr) by y [nt, nb) (two vertical edges): the rectangle path, without the vertex scans and
-; the edges. The same spans as .Lface (an edge of constant x gives that x in every row)
-.Lface_sel:
-	ld	c, a
-	ld	a, (V(L_NEARB))
-	and	a, b
-	ld	a, c
-	jp	z, .Lface
-	call	.Lcolour
-	ld	hl, (V(P_BOX + 0))	; nl
-	CLAMP8
-	ld	(V(L_RXL)), a
-	ld	hl, (V(P_BOX + 3))	; nr
-	CLAMP8
-	ld	(V(L_RXR)), a
-	sub	a, (V(L_RXL))
-	ret	z			; no column (as .Lface_x)
-	ret	c
-	ld	hl, (V(P_BOX + 6))	; nt
-	ld	(V(L_YMIN)), hl
-	ld	hl, (V(P_BOX + 9))	; nb
-	ld	(V(L_YMAX)), hl
-	ld	(V(L_RECT)), 1
-	jp	.Lrows_setup
 
 
 ; ---- a distant box drawn as one rectangle: iy -> box (v[] = left, right, top, bottom),
@@ -517,165 +397,11 @@ _fillBody:
 	jp	.Lrows_setup
 
 
-; ---- a run of merged faces: iy -> box (faces = face + 16 P), hl -> materials[mat]
-.Lrun_box:
-	ld	a, (V(L_FACES))
-	and	a, FACE_ZP | FACE_ZN
-	jr	z, 1f
-	inc	hl			; z side
-1:	inc	hl			; x side
-	ld	a, (hl)
-	push	af
-	ld	a, (V(L_FACES))
-	rrca
-	rrca
-	rrca
-	rrca
-	and	a, 15
-	ld	(V(L_NP)), a
-	add	a, a
-	add	a, a
-	ld	(V(L_V2)), a		; 2 P vertices
-	; the points (9 bytes each), and whether an x is outside 0 .. 255 (its bytes 1 and 2 not 0)
-	ld	a, (V(L_NP))
-	ld	h, a
-	ld	l, 9
-	mlt	hl
-	push	hl
-	pop	bc
-	lea	hl, iy + PB_V
-	ld	de, .Lpage + P_BOX
-	ldir
-	ld	b, (V(L_NP))
-	ld	hl, .Lpage + P_BOX + 1
-	ld	de, 8
-	xor	a, a
-2:	or	a, (hl)
-	inc	hl
-	or	a, (hl)
-	add	hl, de
-	djnz	2b
-	ld	(V(L_CLAMP)), a
-	; the face entry: .Lrun_faces + 8 .Lrun_off[2 (P - 2) + dir], dir 1 for the faces whose
-	; clockwise order runs against the points (-x, +z)
-	ld	a, (V(L_NP))
-	sub	a, 2
-	add	a, a
-	ld	c, a
-	ld	a, (V(L_FACES))
-	and	a, FACE_XN | FACE_ZP
-	jr	z, 3f
-	inc	c
-3:	ld	hl, .Lrun_off
-	ld	de, 0
-	ld	e, c
-	add	hl, de
-	ld	h, (hl)
-	ld	l, 8
-	mlt	hl
-	ld	de, .Lrun_faces
-	add	hl, de
-	push	hl
-	pop	iy
-	pop	af
-	call	.Lface_run
-	; more than RUN_SLOT_POINTS (RUN_SLOT2_POINTS) points: the next slot (2) hold the rest
-	ld	a, (V(L_NP))
-	cp	a, RUN_SLOT_POINTS + 1
-	ret	c
-	call	1f
-	ld	a, (V(L_NP))
-	cp	a, RUN_SLOT2_POINTS + 1
-	ret	c
-1:	ld	hl, (.Lboxp)
-	ld	de, PB_SIZE
-	add	hl, de
-	ld	(.Lboxp), hl
-	ld	hl, (.Lnbox)		; at least 1: the slot is there
-	dec	hl
-	ld	(.Lnbox), hl
-	ret
-
-
 ; ---- a = the colour of the face: into .Lcolv (the row loop turns it into the other phase of the
 ; checkerboard, its nibbles swapped, on every other row)
 .Lcolour:
 	ld	(.Lcolv), a
 	ret
-
-
-; ---- .Lface for a run: iy -> its face entry (L_V2 / 2 vertices), a = colour. The same with loops:
-; t and b (the first on ties), then the x extent of its L_NP points
-.Lface_run:
-	call	.Lcolour
-	ld	(V(L_FACE)), iy
-	xor	a, a
-	ld	(V(L_T)), a
-	ld	(V(L_B)), a
-	ld	(V(L_RECT)), a
-	ld	hl, .Lpage
-	ld	l, (iy + 1)
-	ld	de, (hl)		; ymin
-	push	de
-	pop	bc			; ymax
-	ld	a, (V(L_V2))
-	rrca
-	dec	a
-	ld	(V(L_CNT)), a		; vertices after the first: 2 P - 1 (L_V2 = 4 P)
-	ld	(V(L_I)), 0
-1:	lea	iy, iy + 2
-	ld	a, (V(L_I))
-	add	a, 2
-	ld	(V(L_I)), a
-	ld	hl, .Lpage
-	ld	l, (iy + 1)
-	ld	hl, (hl)
-	or	a, a
-	sbc	hl, de			; y - ymin
-	jp	p, 2f
-	add	hl, de
-	ex	de, hl			; a new top
-	ld	(V(L_T)), a
-	jr	3f
-2:	add	hl, de
-	or	a, a
-	sbc	hl, bc			; y - ymax
-	jr	z, 3f
-	jp	m, 3f
-	add	hl, bc			; a new bottom
-	push	hl
-	pop	bc
-	ld	(V(L_B)), a
-3:	dec	(V(L_CNT))
-	jr	nz, 1b
-	ld	(V(L_YMIN)), de
-	ld	(V(L_YMAX)), bc
-	; x extent: the x of each point (top and bottom vertices share it)
-	ld	iy, .Lpage + P_BOX
-	ld	de, (iy + 0)
-	push	de
-	pop	bc
-	ld	a, (V(L_NP))
-	dec	a
-	ld	(V(L_CNT)), a
-4:	lea	iy, iy + 9
-	ld	hl, (iy + 0)
-	or	a, a
-	sbc	hl, de			; x - xmin
-	jp	p, 5f
-	add	hl, de
-	ex	de, hl			; a new least
-	jr	6f
-5:	add	hl, de
-	or	a, a
-	sbc	hl, bc			; x - xmax
-	jp	m, 6f
-	add	hl, bc
-	push	hl
-	pop	bc			; a new greatest
-6:	dec	(V(L_CNT))
-	jr	nz, 4b
-	jp	.Lface_x
 
 
 ; ==================================================================================================
@@ -1898,21 +1624,6 @@ _deinterlaceFrame:
 
 ; per face in FACE_* bit order (+x -x +z -z top bottom): its 4 vertices in clockwise screen order
 ; (v = corner k at the top, k + 4 at the bottom), twice over
-	.macro	FACE_V a, b, c, d
-	.byte	\a, \b, \c, \d, \a, \b, \c, \d
-	.endm
-; the near face facing N/E/S/W, by its near-left corner (cam_axis_corner[0]): 0 facing +z (the
-; -z face, corners 0 and 1), 1 facing -x (+x: 1, 3), 2 facing +x (-x: 2, 0), 3 facing -z (+z: 3, 2)
-.Lnear_bits:
-	.byte	FACE_ZN, FACE_XP, FACE_XN, FACE_ZP
-.Lface_v:
-	FACE_V	1, 3, 7, 5		; +x: corners 1, 3
-	FACE_V	2, 0, 4, 6		; -x: 0, 2
-	FACE_V	3, 2, 6, 7		; +z: 2, 3
-	FACE_V	0, 1, 5, 4		; -z: 0, 1
-	FACE_V	2, 3, 1, 0		; top
-	FACE_V	4, 5, 7, 6		; bottom
-
 ; the same as page offsets of x and y in the GEN layout: sx[4] st[4] sb[4]
 	.macro	GV v
 	.byte	3 * (\v & 3), 12 + 3 * \v
@@ -1936,49 +1647,6 @@ _deinterlaceFrame:
 	FACE_GEN 2, 3, 1, 0
 	FACE_GEN 4, 5, 7, 6
 
-; the face entries of runs, as above: for P = 2 .. RUN_POINTS points, the 2 P vertices with the
-; points in order (+x, -z faces) and against it (-x, +z), twice over. Point j is x at 9 j, top y
-; at 9 j + 3, bottom y at 9 j + 6. .Lrun_off[2 (P - 2) + dir]: the offset of each, in 8 bytes
-	.macro	RUN_V j, y
-	.byte	9 * (\j), 9 * (\j) + \y
-	.endm
-	.macro	RUN_FACE p, dir
-	.rept	2
-	.set	j, 0
-	.rept	\p
-	.if	\dir
-	RUN_V	\p - 1 - j, 3
-	.else
-	RUN_V	j, 3
-	.endif
-	.set	j, j + 1
-	.endr
-	.set	j, 0
-	.rept	\p
-	.if	\dir
-	RUN_V	j, 6
-	.else
-	RUN_V	\p - 1 - j, 6
-	.endif
-	.set	j, j + 1
-	.endr
-	.endr
-	.endm
-.Lrun_faces:
-	.irp	p, 2, 3, 4, 5, 6, 7, 8, 9
-	RUN_FACE \p, 0
-	RUN_FACE \p, 1
-	.endr
-.Lrun_off:
-	.set	o, 0
-	.irp	p, 2, 3, 4, 5, 6, 7, 8, 9
-	.byte	o, o + \p
-	.set	o, o + 2 * \p
-	.endr
-	.if	RUN_POINTS != 9
-	.error	"the .irp lists above"
-	.endif
-
 ; ==================================================================================================
 	.section	.bss._fillScene,"aw",@nobits
 	.balign	256
@@ -1988,7 +1656,6 @@ _lod_slot:	.zero	64		; MAT_* slot of a rectangle by FACE_* bits (scene.c)
 	.balign	GAP_BLOCK
 .Lrows:		.zero	GAP_BLOCK * VIEW_H
 	.balign	16
-.Lfaces_axis:	.zero	6 * 16		; .Lfaces_gen for the AXIS layout (.Laxis_table)
 .Lfield:	.zero	3		; first viewport column of row 0 in the frame being drawn
 .Lcol3:		.zero	4		; EMIT: the colour of a long span, 3 times
 .Lbg_now:	.zero	3		; the background colour of the row, 3 times
@@ -2000,12 +1667,9 @@ _lod_slot:	.zero	64		; MAT_* slot of a rectangle by FACE_* bits (scene.c)
 .Lbg_pending:	.zero	1		; drawSpans still has to fill the background
 .Lboxp:		.zero	3
 .Lnbox:		.zero	3
-.Lnear_bit:	.zero	1		; AXIS: the FACE_* bit of the near face (.Laxis_table)
 .Lopen:		.zero	1		; rows with an open interval
 .Lcolv:		.zero	1		; the colour of the face being drawn (.Lcolour)
 
 	.extern	_materials
-	.extern	_cam_axis_corner
-	.extern	_cam_cardinal
 	.extern	_recipTable
 	.extern	_waitForBufferScan

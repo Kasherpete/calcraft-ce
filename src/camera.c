@@ -31,17 +31,7 @@ int8_t cam_shear = 0;
 #ifdef BENCH_SHEAR_CHECK
 uint8_t shear_wide = 0;
 #endif
-uint8_t cam_axis_corner[4];
 
-// cam_axis_corner per cardinal direction (yaw >> 22): the world corner (engine.h) of the near-left,
-// near-right, far-left and far-right edge. E.g. facing +x (yaw 64 steps) the near face is x = X - 1
-// (corners 0 and 2), and +z is to the left
-static const uint8_t axis_corners[4][4] = {
-    {0, 1, 2, 3},   // facing +z
-    {2, 0, 3, 1},   // +x
-    {3, 2, 1, 0},   // -z
-    {1, 3, 0, 2},   // -x
-};
 
 
 // The faces of a box that face the camera (FACE_*), from d = box cell - camera cell on each axis:
@@ -102,23 +92,20 @@ static uint8_t groundRows(int24_t h, int24_t d) {
     return (uint8_t)(v > VIEW_H - cam_horizon ? VIEW_H - cam_horizon : v);
 }
 
-// radTab (engine.h) for render distance rd (1 .. GRID_RANGE), fog fd and level of detail lr (at
-// least 1). Only when one of them changes, so plainly; squares by addition
-static uint8_t rad_rd, rad_fd, rad_lr;      // what radTab holds (rd 0: nothing yet)
+// radTab (engine.h) for render distance rd (1 .. GRID_RANGE) and fog fd. Only when one of them
+// changes, so plainly; squares by addition
+static uint8_t rad_rd, rad_fd;      // what radTab holds (rd 0: nothing yet)
 
-static void radBuild(uint8_t rd, uint8_t fd, uint8_t lr) {
+static void radBuild(uint8_t rd, uint8_t fd) {
     uint24_t sq[66];                        // sq[k] = k^2
     sq[0] = 0;
     for (uint8_t k = 1; k < 66; k++) {
         sq[k] = sq[k - 1] + k + k - 1;
     }
-    // (4 rd - 1)^2 and (4 lr - 1)^2, as sums of odd numbers
-    uint24_t far2 = 0, lod2 = 0;
+    // (4 rd - 1)^2, as a sum of odd numbers
+    uint24_t far2 = 0;
     for (uint24_t k = 0, odd = 1; k < (uint24_t)(4 * rd - 1); k++, odd += 2) {
         far2 += odd;
-    }
-    for (uint24_t k = 0, odd = 1; k < (uint24_t)(4 * lr - 1); k++, odd += 2) {
-        lod2 += odd;
     }
     const uint24_t fog2 = fd < 64 ? sq[fd] : 0;
     for (uint8_t i = 0; i < 64; i++) {
@@ -140,25 +127,8 @@ static void radBuild(uint8_t rd, uint8_t fd, uint8_t lr) {
         }
         radTab[RAD_FOG + i] = n;
     }
-    // runs, by |d| (MAX_DXZ < 32): the cells (d, e) with 16 (max(|d|, 1)^2 + max(|e|, 1)^2) <
-    // (4 lr - 1)^2 (a corner nearer than lr: not a rectangle), inside the cull circle and nearer than
-    // the fog. At most GRID_RANGE, so the run's cells stay inside the tables (project.S)
-    for (uint8_t d = 0; d < 32; d++) {
-        const uint8_t a = d ? d : 1;
-        uint8_t n = 0;
-        while (n < GRID_RANGE) {
-            const uint8_t b = n ? n : 1;
-            if (((sq[a] + sq[b]) << 4) >= lod2 || ((sq[d + 1] + sq[n + 1]) << 4) >= far2 ||
-                (fd < 64 && sq[d] + sq[n] >= fog2)) {
-                break;
-            }
-            n++;
-        }
-        radTab[RAD_RUN + d] = n;
-    }
     rad_rd = rd;
     rad_fd = fd;
-    rad_lr = lr;
 }
 
 // Per frame, in C, but with no library calls but fillRotTable's (and the fog's divisions): multiplies by constants are adds
@@ -169,10 +139,7 @@ void setupCamera(void) {
     const uint8_t angle = yaw[2];
     const int24_t s = sinOf(angle);
     const int24_t c = sinOf((uint8_t)(angle + 64));
-    // N/E/S/W: the rotation is sampled at the step angle (the fraction of a step is ignored), so a
-    // multiple of 64 steps is an exactly cardinal view, whatever the fraction (the fast path)
-    cam_cardinal = (angle & 0x3f) == 0;
-    memcpy(cam_axis_corner, axis_corners[angle >> 6], 4);
+    // (the rotation is sampled at the step angle: the fraction of a step is ignored)
 
     // grid cell, and the position within it in 1/256 units
     const int24_t cell_x = CELL_OF(player_x);
@@ -269,10 +236,10 @@ void setupCamera(void) {
     const int24_t far3 = (rd << 8) + (rd << 7);
     cam_far = rd << 7;
 
-    // the circles of the render distance, fog and runs (engine.h): only when one changed
+    // the circles of the render distance and fog (engine.h): only when one changed
     const int24_t fd = fog_dist;
-    if ((uint8_t)rd != rad_rd || (uint8_t)fd != rad_fd || (uint8_t)lr != rad_lr) {
-        radBuild((uint8_t)rd, (uint8_t)fd, (uint8_t)lr);
+    if ((uint8_t)rd != rad_rd || (uint8_t)fd != rad_fd) {
+        radBuild((uint8_t)rd, (uint8_t)fd);
     }
     // the background rows (fill.h): sky, then the ground beyond the far plane in sky colour, the
     // ground beyond fog_dist dithered, the rest plain. -player_y is the eye height (the ground is

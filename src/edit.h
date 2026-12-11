@@ -4,8 +4,8 @@
 // EDIT_AIR for a voxel removed), sorted by editKey, at most EDIT_MAX. Saved with the world (world.c
 // merges it into the chunk records on Save & Quit: worldMerge, so it starts empty) and read back
 // by worldOpen (a file saved without the merge, or by an older build, holds it). A chunk loaded into the window gets its entries applied (editApplyChunk), so
-// edits outlive the chunk leaving the window. A chunk with edits loses its runs (it is drawn voxel
-// by voxel) and has its exposed faces computed at runtime (computeExposure).
+// edits outlive the chunk leaving the window. A chunk with edits
+// has its exposed faces computed at runtime (computeExposure).
 //
 // Keys (in game; editKeys gathers them from kb_Data[1] and [3] into one byte):
 //   [del]      break the block under the crosshair

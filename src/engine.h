@@ -23,27 +23,15 @@
 #define GRID_RANGE   TABLE_RENDER_DIST   // per-frame tables cover grid lines +-GRID_RANGE from the camera cell
 
 // projectRecords() results (projected_box_t kind). Its v[BOX_OUT_LEN] holds the screen coordinates:
-//   AXIS: nl nr nt nb fl fr ft fb  (near and far face rectangles: left right top bottom)
 //   GEN:  sx[4] st[4] sb[4]        (the 4 vertical edges: x, top y, bottom y). corner k is
 //                                  0 = (X-1, Z-1), 1 = (X, Z-1), 2 = (X-1, Z), 3 = (X, Z)
 //   RECT: l r t b                  (columns [l, r) and rows [t, b), at least 1 each way)
 // None is classified as inside or partly inside the viewport: fill.S clips by construction, and
 // checks the 4 x values itself to decide whether edges need clamping (cheaper than testing all
 // 12 coordinates here). A box may be partly or (rarely) not at all inside.
-#define BOX_SKIP          0   // nothing on screen
-#define BOX_AXIS          1   // facing N/E/S/W: the near and far faces are rectangles
 #define BOX_GEN           2   // any other yaw
 #define BOX_RECT          3   // level of detail: far enough to be one rectangle, out = l r t b
-#define BOX_RUN           4   // a run of merged faces (chunks.h): P points, see below
 #define BOX_OUT_LEN       12
-// BOX_RUN: faces = the face (FACE_*) + 16 P, and P = 2 .. RUN_POINTS points along the run, each
-// x, top y, bottom y (the vertical edges between its faces, at the ends clipped to the near plane).
-// 3 P values from v[0] on: with more than RUN_SLOT_POINTS they run on over the next slot (its kind
-// byte included), with more than RUN_SLOT2_POINTS over the one after it: 1, 2 or 3 slots of out[]
-#define RUN_POINTS        9
-#define RUN_SLOT_POINTS   4   // points that fit one slot
-#define RUN_SLOT2_POINTS  8   // ... two
-
 // ---- filled rendering (fill.S) ----
 // Faces of a box (corner k as in the GEN layout above). projectScene keeps those that face the
 // camera, from the sign of (box cell - camera cell) on each axis, and that no neighbouring voxel
@@ -54,13 +42,8 @@
 #define FACE_ZN      0x08  // -z face, corners 0 and 1
 #define FACE_TOP     0x10  // the box is below the camera (y grows downward)
 #define FACE_BOT     0x20  // the box is above the camera
-// in the exposed byte of a record (chunks.h, runs). A voxel: FACE_RUN means every exposed face of
-// its chunk's run orientation is drawn by a run. A run: FACE_RUN_REC + its face
-#define FACE_RUN     0x40
-#define FACE_RUN_REC 0x80
-
-// A projected box, as projectScene() stores it for the fill rasterizer: kind (BOX_*, never
-// BOX_SKIP), faces to draw (FACE_*), material (index into materials[]), then out[BOX_OUT_LEN]
+// A projected box, as projectScene() stores it for the fill rasterizer: kind (BOX_*), faces to draw
+// (FACE_*), material (index into materials[]), then out[BOX_OUT_LEN]
 #define PB_KIND      0
 #define PB_FACES     1
 #define PB_MAT       2
@@ -99,12 +82,6 @@
 // it is a 5 pixel rectangle. Lower is faster and blockier; at or beyond the far plane it is off.
 #define LOD_RECT_DIST   12
 
-// ---- runs (chunks.h; the default of run_dist, chunks.c) ----
-// A chunk draws its runs when it is fewer than RUN_DIST cells from the camera's on x and z (and
-// they stop at the level of detail): farther, its faces are small, and a run costs about what it
-// saves. 0 turns runs off
-#define RUN_DIST        8
-
 // ---- distance fog (the default of fog_dist, camera.c) ----
 // Boxes whose centre is at least FOG_DIST away (radTab) use the fogged half of materials[] (material
 // + 16: every colour byte half sky colour), the ground fades the same way (by depth: it is drawn
@@ -125,21 +102,17 @@
 #define LIGHT_MAX       3      // full daylight, or next to a lamp
 
 // ---- the circles (radTab, built by setupCamera when a distance changes) ----
-// The render distance, the fog and the runs end at a distance from the camera, not at a depth, so
-// turning on the spot changes none of them. By cells: (dx, dz) the box's cell minus the camera's,
-// so the circles move with the camera cell and are exact for every yaw. One 256-aligned page:
+// The render distance and the fog end at a distance from the camera, not at a depth, so
+// turning on the spot changes neither. By cells: (dx, dz) the box's cell minus the camera's,
+// so the circles move with the camera cell and are exact for every yaw. 128 bytes, 256-aligned:
 //   radTab[RAD_CULL + n], n = GRID_RANGE + dx (a grid index): kept when |dz| < it, that is
 //       16 ((|dx| + 1)^2 + (|dz| + 1)^2) < (4 render_dist - 1)^2 (the farthest point of the box
 //       within the render distance, a quarter unit spare: then its farthest corner is surely
 //       before the far plane at any yaw, which the depth test still checks)
 //   radTab[RAD_FOG + n]: fogged when |dz| >= it, that is dx^2 + dz^2 >= fog_dist^2 (the cell
 //       centre at least fog_dist away)
-//   radTab[RAD_RUN + |dx|]: a voxel's faces in runs are drawn by the runs when |dz| < it: inside
-//       the circle of runs, which lies inside the other two (never culled, never fogged) and has a
-//       corner nearer than lod_rect_dist (never a rectangle). At most GRID_RANGE (project.S)
 #define RAD_CULL        0
 #define RAD_FOG         64
-#define RAD_RUN         128
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
@@ -172,8 +145,8 @@ extern int24_t cam_kxmin3, cam_kxmax3, cam_kzmin3, cam_kzmax3;
 extern int24_t cam_kxmid3, cam_kzmid3;
 // level of detail (x3): BOX_RECT when z00 >= cam_lod_rect
 extern int24_t cam_lod_rect;
-// the render distance, fog and run circles (above; defined in project.S)
-extern uint8_t radTab[256];
+// the render distance and fog circles (above; defined in project.S)
+extern uint8_t radTab[128];
 // the far plane in 1/SUB units (render_dist): cullChunks
 extern int24_t cam_far;
 // culling, all x3. With x00/z00 the camera space of corner (X-1, Z-1), a box is kept when
@@ -186,11 +159,10 @@ extern int24_t cam_far;
 //   yt + z00 >= cyl              not entirely above the view    (yb >= -zmax (64 + shear) / 64)
 // with yt there from cyB_ and cyT_ (scaled y), cyl from the scale of cyT_
 extern int24_t cam_zlo, cam_zspan, cam_cxl, cam_cxr, cam_cyl;
-extern uint8_t cam_cardinal;                          // exactly facing N/E/S/W: boxes are axis aligned on screen
 
 // ---- filled rendering ----
 typedef struct {
-    uint8_t kind;               // BOX_*, never BOX_SKIP
+    uint8_t kind;               // BOX_*
     uint8_t faces;              // FACE_* bits: facing the camera and not covered by a neighbour
     uint8_t mat;                // index into materials[]
     int24_t v[BOX_OUT_LEN];     // screen coordinates, layout above
@@ -199,24 +171,18 @@ typedef struct {
 // project.S: for each of the n records {X, Y, Z, material, exposed FACE_*} of a chunk: the faces
 // facing the camera and exposed; if any, culls the voxel and projects it into the next slot of
 // out[], until room slots are used. The grid index of a record is X + bias_x, Y + cam_bias_y,
-// Z + bias_z. runs: the faces the chunk's runs draw (FACE_XP | FACE_XN or FACE_ZP | FACE_ZN), or 0:
-// its runs are skipped and its voxels draw all their faces (chunks.h, runs). y_in not 0: every Y of
-// the records has its grid index in 0 .. 2 GRID_RANGE - 1 (then it is not checked per record; x and
-// z are checked once from the biases). Returns how many slots
+// Z + bias_z. y_in not 0: every Y of the records has its grid index in 0 .. 2 GRID_RANGE - 1 (then
+// it is not checked per record; x and z are checked once from the biases). Returns how many slots
 // it used, in record order (0 if n or room is 0). When out[] is full it sets project_full (it does
-// not clear it) and stops: project_left is then the records not done, the last of rec[] (a run
-// that did not fit, or fit only its first piece, is not done: calling again with the rest is
-// exact, a piece drawn twice is hidden by itself the second time). Otherwise project_left is 0
+// not clear it) and stops: project_left is then the records not done, the last of rec[].
+// Otherwise project_left is 0
 extern uint8_t face_x[256], face_y[256], face_z[256];  // FACE_* towards the camera, by grid index
 extern uint8_t project_full, project_left;
 uint8_t projectRecords(const int8_t (*rec)[5], uint8_t n, projected_box_t *out, uint8_t room,
-                       int24_t bias_x, int24_t bias_z, uint8_t runs, uint8_t y_in);
+                       int24_t bias_x, int24_t bias_z, uint8_t y_in);
 
 // {top, x side, z side, bottom} colour bytes per material byte (colours.c)
 extern uint8_t materials[(LIGHT_MAX + 1) * MAT_LIGHT][4];
-// AXIS layout -> GEN corners: the world corner k (0..3) of the near-left, near-right, far-left and
-// far-right vertical edge while facing N/E/S/W. Written by setupCamera()
-extern uint8_t cam_axis_corner[4];
 #endif
 
 #endif

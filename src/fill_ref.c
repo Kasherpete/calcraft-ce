@@ -225,33 +225,6 @@ static void fillRect(const projected_box_t *p) {
     }
 }
 
-// A run (fill.S): P points {x, top, bottom}, one face of 2 P vertices, the top ones along the
-// points and the bottom ones back (clockwise for +x and -z faces, the other way round otherwise)
-static void fillRun(const projected_box_t *p) {
-    const uint8_t np = p->faces >> 4, face = p->faces & 15;
-    const int24_t *v = p->v;    // 3 np values, running on into the next slot (engine.h)
-    int24_t fx[2 * RUN_POINTS], fy[2 * RUN_POINTS];
-    const uint8_t rev = (face & (FACE_XN | FACE_ZP)) != 0;
-    for (uint8_t k = 0; k < np; k++) {
-        const uint8_t j = rev ? np - 1 - k : k;
-        fx[k] = v[3 * j] - VIEW_X0;
-        fy[k] = v[3 * j + 1];
-        fx[2 * np - 1 - k] = v[3 * j] - VIEW_X0;
-        fy[2 * np - 1 - k] = v[3 * j + 2];
-    }
-    const uint8_t slot = face & (FACE_ZP | FACE_ZN) ? MAT_ZSIDE : MAT_XSIDE;
-    fillFace(fx, fy, 2 * np, materials[p->mat][slot]);
-}
-
-// the slots box p takes in boxes[]
-static uint8_t boxSlots(const projected_box_t *p) {
-    if (p->kind == BOX_RUN) {
-        const uint8_t np = p->faces >> 4;
-        return np > RUN_SLOT2_POINTS ? 3 : np > RUN_SLOT_POINTS ? 2 : 1;
-    }
-    return 1;
-}
-
 static void fillBox(const projected_box_t *p) {
     int24_t sx[8], sy[8];       // corner k: (sx[k], sy[k]) top, (sx[k + 4], sy[k + 4]) bottom
     const int24_t *v = p->v;
@@ -259,25 +232,10 @@ static void fillBox(const projected_box_t *p) {
         fillRect(p);
         return;
     }
-    if (p->kind == BOX_RUN) {
-        fillRun(p);
-        return;
-    }
-    if (p->kind == BOX_GEN) {
-        for (uint8_t k = 0; k < 4; k++) {
-            sx[k] = sx[k + 4] = v[k];
-            sy[k] = v[4 + k];
-            sy[k + 4] = v[8 + k];
-        }
-    } else {
-        // nl nr nt nb fl fr ft fb
-        for (uint8_t e = 0; e < 4; e++) {
-            const uint8_t k = cam_axis_corner[e];
-            const uint8_t far = (e & 2) << 1;   // 0 near, 4 far
-            sx[k] = sx[k + 4] = v[far + (e & 1)];
-            sy[k] = v[far + 2];
-            sy[k + 4] = v[far + 3];
-        }
+    for (uint8_t k = 0; k < 4; k++) {
+        sx[k] = sx[k + 4] = v[k];
+        sy[k] = v[4 + k];
+        sy[k + 4] = v[8 + k];
     }
     for (uint8_t k = 0; k < 8; k++) {
         sx[k] -= VIEW_X0;
@@ -313,7 +271,7 @@ void fillSceneRef(const projected_box_t *boxes, uint24_t n, uint24_t base) {
     open_rows = VIEW_H;
 
     // front to back: boxes[] is sorted near to far
-    for (const projected_box_t *p = boxes; p < boxes + n && open_rows != 0; p += boxSlots(p)) {
+    for (const projected_box_t *p = boxes; p < boxes + n && open_rows != 0; p++) {
         fillBox(p);
     }
 

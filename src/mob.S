@@ -4,9 +4,8 @@
 ;
 ; For every visible mob (mob_vis) in window position w (mob_f F_W), both halves (feet cell, the
 ; cell above) get a key and a position: the first of the n records keyed more than it, keyed exactly
-; as sortRecords (sort.S) keys them with the tables keyInit (scene.c) chose: key_tab, key_bx/by/bz,
-; key_run (3: plain, gridDist; 1 or 2: the run tables, where a mob above or below the chunk records
-; gets gridDist minus key_ly as its y term). A key below 0 goes first, 255 or more last. The halves
+; as sortRecords (sort.S) keys them, with gridDist and key_bx/by/bz as keyInit (scene.c) set them.
+; The halves
 ; are insertion sorted by position, then key, into mob_ev_pos, mob_ev_id (mob index * 2 + upper)
 ; and mob_ev_key (3 bytes). Returns how many. n 0: every position 0, keys 0.
 ; ABI: arguments at sp+3 .. sp+9; IX preserved; AF BC DE HL IY clobbered.
@@ -19,7 +18,6 @@
 #define K_BX	5
 #define K_BY	6
 #define K_BZ	7
-#define K_RUN	8
 #define FR_W	10
 #define FR_RX	11
 #define FR_RZ	12
@@ -48,8 +46,6 @@ _mobEvents:
 	ld	(.Lkb + K_BY), a
 	ld	a, (_key_bz)
 	ld	(.Lkb + K_BZ), a
-	ld	a, (_key_run)
-	ld	(.Lkb + K_RUN), a
 	ld	ix, .Lkb
 	xor	a, a
 	ld	(.Lne), a
@@ -102,12 +98,9 @@ _mobEvents:
 	jr	nz, 1f
 	ld	hl, 0
 	jp	.Linsert		; an empty chunk: a = 0
-1:	ld	de, (_key_tab)		; 256-aligned: e indexes it
+1:	ld	de, _gridDist		; 256-aligned: e indexes it
 	ld	a, (.Ly)
 	ld	b, a
-	ld	a, (ix + K_RUN)
-	cp	a, 3
-	jr	nz, .Lh_runs
 	; plain: tab[x + bx] + tab[Y + by] + tab[z + bz], bytes (as sortRecords)
 	ld	a, (ix + K_BX)
 	add	a, (iy + FR_RX)
@@ -127,71 +120,7 @@ _mobEvents:
 	add	a, c
 	ld	hl, 0
 	ld	l, a
-	jr	.Lh_search
-.Lh_runs:
-	; the y term: the table inside ymin .. ymax (signed bytes: compared with the sign flipped)
-	ld	a, (_key_ymin)
-	xor	a, 0x80
-	ld	c, a
-	ld	a, b
-	xor	a, 0x80
-	cp	a, c
-	jr	c, .Lh_out		; Y < ymin
-	ld	c, a
-	ld	a, (_key_ymax)
-	xor	a, 0x80
-	cp	a, c
-	jr	c, .Lh_out		; ymax < Y
-	ld	a, (ix + K_BY)
-	add	a, b
-	ld	e, a
-	ld	a, (de)
-	ld	hl, 0
-	ld	l, a
-	jr	.Lh_xz
-.Lh_out:
-	ld	a, (_cam_bias_y)	; gridDist[Y + cam_bias_y] - key_ly: may be below 0
-	add	a, b
-	ld	hl, _gridDist		; 256-aligned (sort.S)
-	ld	l, a
-	ld	a, (hl)
-	ld	hl, 0
-	ld	l, a
-	ld	a, (_key_ly)
-	ld	bc, 0
-	ld	c, a
-	or	a, a
-	sbc	hl, bc
-.Lh_xz:
-	ld	de, (_key_tab)
-	ld	bc, 0
-	ld	a, (iy + FR_RX)		; the run tables: x at 0, z at CHUNK_SIZE (8)
-	ld	e, a
-	ld	a, (de)
-	ld	c, a
-	add	hl, bc
-	ld	a, (iy + FR_RZ)
-	add	a, 8
-	ld	e, a
-	ld	a, (de)
-	ld	c, a
-	add	hl, bc
-.Lh_search:
-	; below 0: first; 255 or more: last; else the binary search
-	push	hl
-	add	hl, hl
-	pop	hl
-	jr	nc, 2f
-	xor	a, a
-	jr	.Linsert
-2:	ld	de, 255
-	or	a, a
-	sbc	hl, de
-	add	hl, de
-	jr	c, 3f
-	ld	a, (ix + K_N)
-	jr	.Linsert
-3:	ld	(ix + K_K), l
+	ld	(ix + K_K), a
 	push	hl
 	push	iy
 	; the position from the last frame, if the records around it still bracket k (they are
@@ -334,10 +263,7 @@ _mobEvents:
 	add	hl, de
 	push	hl
 	pop	iy
-	ld	de, (_key_tab)
-	ld	a, (iy + 4)
-	or	a, a
-	jp	m, .Lka_run
+	ld	de, _gridDist
 	ld	a, (iy + 0)
 	add	a, (ix + K_BX)
 	ld	e, a
@@ -355,23 +281,10 @@ _mobEvents:
 	ld	a, (de)
 	add	a, c
 	ret
-.Lka_run:
-	ld	a, (ix + K_RUN)
-	dec	a
-	jr	nz, 1f
-	ld	a, (iy + 0)
-	add	a, (ix + K_BX)
-	jr	2f
-1:	ld	a, (iy + 2)
-	add	a, (ix + K_BZ)
-2:	ld	e, a
-	ld	a, (de)
-	ret
-
 ; the first of the n records keyed more than k, binary search (ix -> .Lkb). Returns it in a.
 ; Clobbers bc, de, hl, iy
 .Lsearch:
-	ld	de, (_key_tab)
+	ld	de, _gridDist
 	ld	b, 0			; lo
 	ld	c, (ix + K_N)		; hi
 .Lloop:
@@ -391,9 +304,6 @@ _mobEvents:
 	pop	bc
 	push	hl
 	pop	iy
-	ld	a, (iy + 4)
-	or	a, a
-	jp	m, .Lrun		; FACE_RUN_REC
 	ld	a, (iy + 0)
 	add	a, (ix + K_BX)
 	ld	e, a
@@ -426,32 +336,13 @@ _mobEvents:
 .Lhi:
 	ld	c, h			; hi = mid
 	jr	.Lloop
-.Lrun:
-	ld	a, (ix + K_RUN)
-	dec	a
-	jr	nz, .Lrunz
-	ld	a, (iy + 0)
-	add	a, (ix + K_BX)
-	jr	.Lrunadd
-.Lrunz:
-	ld	a, (iy + 2)
-	add	a, (ix + K_BZ)
-.Lrunadd:
-	ld	e, a
-	ld	a, (de)
-	jr	.Lkeyed
 .Ldone:
 	ld	a, b
 	ret
 
-	.extern	_key_tab
 	.extern	_key_bx
 	.extern	_key_by
 	.extern	_key_bz
-	.extern	_key_run
-	.extern	_key_ly
-	.extern	_key_ymin
-	.extern	_key_ymax
 	.extern	_mob_f
 	.extern	_mob_vis
 	.extern	_mob_count

@@ -22,7 +22,6 @@ uint24_t player_yaw = 0;
 static int24_t walk_vel   = 0;   // 1/256 units per second, along the view direction
 static int24_t strafe_vel = 0;   // 1/256 units per second, to the right of the view direction
 static int24_t turn_vel   = 0;   // 1/256 steps per second
-static uint8_t snapping   = 0;   // easing into the nearest N/E/S/W
 static int32_t feet_y     = 0;   // 1/65536 units: the bottom of the body
 static int24_t fall_vel   = 0;   // 1/256 units per second, downwards
 static uint8_t on_ground  = 0;
@@ -35,10 +34,6 @@ static uint8_t player_wading = 0;   // on water at ground level: the eye lower, 
 #define TURN_SPEED   (112 * 256)      // steps/s (112 = 158 deg/s), in 1/256 steps
 #define TURN_ACCEL   (768L * 256)     // steps/s^2: TURN_SPEED in 1/8 s
 #define TURN_MAX     (2 * TURN_SPEED) // held on, it keeps speeding up (128 steps/s^2): this after another 7/8 s
-#define SNAP_RANGE   (8L << 16)       // after a turn, ease into the nearest N/E/S/W if within 8 steps (11 deg). 0 disables
-#define SNAP_START   (16 * 256)       // ... once the turn has slowed below 16 steps/s
-#define SNAP_GAIN    10               // snap speed = 10 * remaining angle per second (time constant 0.1 s)
-#define SNAP_DONE    (1L << 13)       // finish exactly once within 1/8 step
 #define JUMP_SPEED   (8 * 256)        // units/s upwards at take-off: a jump peaks 1.33 units up after 1/3 s
 #define GRAVITY      (24L * 256)      // units/s^2
 #define MAX_FALL     (24 * 256)       // units/s
@@ -101,7 +96,7 @@ void playerSpawn(void) {
     player_yaw = (uint24_t)yaw << 16;
     feet_y = (int32_t)feet << 16;   // playerUpdate lifts the player out of anything standing there
     walk_vel = strafe_vel = turn_vel = fall_vel = 0;
-    snapping = on_ground = 0;
+    on_ground = 0;
     eye_height = STAND_HEIGHT;
     sink = 0;
     player_wading = 0;
@@ -302,15 +297,12 @@ static void updateMotion(uint8_t keys, uint24_t dt) {
                      (int24_t)((dt << 3) + (dt << 2)));
     player_y = feet_y - eye_height + sink;
 
-    // ---- turning. Not turning and exactly N/E/S/W (the bytes of yaw & 0x3fffff), nothing to do ----
+    // ---- turning ----
     const int24_t turn_step = (int24_t)((dt << 2) + (dt << 1));
-    const uint8_t *yaw = (const uint8_t *)&player_yaw;
-    if (!(keys & (MOVE_TURN_LEFT | MOVE_TURN_RIGHT)) && turn_vel == 0 && !snapping &&
-        (yaw[2] & 0x3f) == 0 && yaw[1] == 0 && yaw[0] == 0) {
+    if (!(keys & (MOVE_TURN_LEFT | MOVE_TURN_RIGHT)) && turn_vel == 0) {
         return;
     }
     if (keys & (MOVE_TURN_LEFT | MOVE_TURN_RIGHT)) {
-        snapping = 0;
         if (keys & MOVE_TURN_LEFT) {
             turn_vel = approach(turn_vel, -TURN_MAX, turn_vel > -TURN_SPEED ? turn_step : (int24_t)dt);
         } else {
@@ -324,23 +316,7 @@ static void updateMotion(uint8_t keys, uint24_t dt) {
         if (turn_vel < -TURN_SPEED) {
             turn_vel = -TURN_SPEED;
         }
-        // signed distance to the nearest multiple of 64 steps, in 1/65536 steps
-        const int32_t off = (int32_t)((player_yaw + (32L << 16)) & ((64L << 16) - 1)) - (32L << 16);
-        if (!snapping && off != 0 && off <= SNAP_RANGE && off >= -SNAP_RANGE &&
-            turn_vel < SNAP_START && turn_vel > -SNAP_START) {
-            snapping = 1;
-        }
-        if (snapping) {
-            if (off < SNAP_DONE && off > -SNAP_DONE) {
-                player_yaw -= off;  // exactly N/E/S/W: projectRecords takes the fast path
-                turn_vel = 0;
-                snapping = 0;
-            } else {
-                turn_vel = (int24_t)(-(off >> 8) * SNAP_GAIN);
-            }
-        } else {
-            turn_vel = approach(turn_vel, 0, turn_step);
-        }
+        turn_vel = approach(turn_vel, 0, turn_step);
     }
     if (turn_vel != 0) {
         player_yaw += ((int32_t)turn_vel * dt) >> 7;  // 1/65536 steps

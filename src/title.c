@@ -98,7 +98,6 @@ static const char *noworld_reason = NULL;
 #define PAUSE_SETTINGS 1
 #define PAUSE_ACHIEVE  2
 #define PAUSE_SAVE     3
-#define PAUSE_QUIT     4
 static const char *const pause_labels[PAUSE_BUTTONS] = {
     "Back to Game", "Settings", "Achievements", "Save & Quit", "Quit Without Saving"
 };

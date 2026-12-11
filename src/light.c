@@ -31,9 +31,6 @@ uint8_t (*ground_patches)[5] = patch_lists[0];
 uint8_t ground_patch_count;
 
 static uint8_t isLamp(const int8_t *r) {
-    if ((uint8_t)r[4] & FACE_RUN_REC) {
-        return 0;
-    }
     return ((uint8_t)r[3] & (MAT_COUNT - 1)) == MAT_LAMP;
 }
 
@@ -43,7 +40,7 @@ void lightScan(chunk_t *ch) {
         const int8_t *r = ch->rec[i];
         if (isLamp(r)) {
             ch->light |= CHUNK_LAMPS;
-        } else if (!((uint8_t)r[4] & FACE_RUN_REC)) {
+        } else {
             const uint8_t m = (uint8_t)r[3] & (MAT_COUNT - 1);
             if (m == MAT_FURNACE) {
                 ch->light |= CHUNK_FURNACE;
@@ -74,7 +71,7 @@ static void shadeChunk(chunk_t *ch, uint8_t lit) {
     for (uint8_t i = 0; i < ch->n; i++) {
         const int8_t *r = ch->rec[i];
         // a torch (scene.c) casts no shadow and leaves the ground under it lit
-        if (((uint8_t)r[4] & FACE_RUN_REC) || isLamp(r)) {
+        if (isLamp(r)) {
             continue;
         }
         int8_t *t = &top[row8[(uint8_t)r[2]] + (uint8_t)r[0]];
@@ -89,9 +86,6 @@ static void shadeChunk(chunk_t *ch, uint8_t lit) {
     uint8_t shaded = 0;
     for (uint8_t i = 0; i < ch->n; i++) {
         int8_t *r = ch->rec[i];
-        if ((uint8_t)r[4] & FACE_RUN_REC) {
-            continue;
-        }
         uint8_t m = (uint8_t)r[3] & (MAT_LIGHT - 1);
         const uint8_t lamp_bits = lit ? (uint8_t)r[3] - m : 0;
         if (lamp_bits < LIGHT_MAX * MAT_LIGHT && (((uint8_t)r[4] & FACE_TOP) || r[1] == 1) && (m & (MAT_COUNT - 1)) != MAT_LAMP &&
@@ -230,9 +224,6 @@ static void patchChunk(chunk_t *ch, uint8_t (*out)[5], uint8_t *count) {
     memset(cell, PATCH_NONE, sizeof cell);
     for (uint8_t i = 0; i < ch->n; i++) {
         const int8_t *r = ch->rec[i];
-        if ((uint8_t)r[4] & FACE_RUN_REC) {
-            continue;
-        }
         if (r[1] == 1) {
             cell[row8[(uint8_t)r[2]] + (uint8_t)r[0]] = (uint8_t)r[3];
         } else if (r[1] == 0) {
@@ -299,7 +290,7 @@ static void patchChunk(chunk_t *ch, uint8_t (*out)[5], uint8_t *count) {
     }
     for (uint8_t i = 0; i < ch->n; i++) {
         int8_t *r = ch->rec[i];
-        if (r[1] == 1 && !((uint8_t)r[4] & FACE_RUN_REC)) {
+        if (r[1] == 1) {
             const uint8_t bit = bits[(uint8_t)r[0]];
             if (taken[(uint8_t)r[2]] & bit) {
                 r[4] = 0;
@@ -348,8 +339,7 @@ static void patchGround(void) {
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
 
 // Sets the light of every voxel of the chunk at window position w from the lamps in it and its 8
-// neighbours (LAMP_REACH is under a chunk). A lit chunk is drawn without its runs (a run has no
-// light bits)
+// neighbours (LAMP_REACH is under a chunk)
 static void lightChunk(uint8_t w) {
     static int8_t lamp[LAMPS_MAX][3];
     chunk_t *ch = win[w];
@@ -390,16 +380,12 @@ static void lightChunk(uint8_t w) {
     // by day without lamps there is nothing to ask lampLight (it would only clear the bits)
     const uint8_t lit = n || !day ? lampLight(ch->rec, ch->n, (const int8_t (*)[3])lamp, n) : 0;
     if (day) {
-        shadeChunk(ch, lit);    // no runs lost: only top faces are shaded
+        shadeChunk(ch, lit);    // only top faces are shaded
         return;
     }
     ch->light &= CHUNK_LAMPS | CHUNK_FURNACE | CHUNK_TNT;
     if (lit) {
         ch->light |= CHUNK_LIT;
-        // shortcut: no runs until reloaded (a run has no light); split runs by light if too slow
-        if (ch->runs != WORLD_RUNS_NONE) {
-            stripRuns(ch);
-        }
     }
 }
 

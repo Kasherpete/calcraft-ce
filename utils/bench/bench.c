@@ -6,8 +6,7 @@
 // cycles of the window updates (chunk loads and exposure), projectScene (with the chunk sorts in
 // it, also shown on their own; the filling in it shown as fill), drawSpans, the worst view, and the most boxes in a
 // view. Checked on every view:
-//   sort bad   the visible chunks are in order (keys near to far, as chunks.h defines them for
-//              the chunk's mode: plain, or with runs) and hold the same records
+//   sort bad   the visible chunks are in order (keys near to far, as chunks.h defines them) and hold the same records
 //   expo bad   after each window update, computeExposure of the inner 5 x 5 chunks against the
 //              faces stored in the world file (voxels; the chunks are restored afterwards)
 //   deint bad  views where an LCD row pair differs after deinterlaceFrame
@@ -17,12 +16,9 @@
 //              compared byte for byte with BUFFER_1
 //   occ px     with -DBENCH_OCCLUSION_CHECK each view is also drawn without the chunk occlusion
 //              test (occlusion_enabled 0) into BUFFER_2 and compared with BUFFER_1: should be 0
-//   run px     with -DBENCH_RUNS_CHECK each view is also drawn without runs (runs_enabled 0) into
-//              BUFFER_2 and compared with BUFFER_1: runs should change only near-plane slivers
-//              (and level of detail rectangles: use -DBENCH_LOD_RECT=255 to compare without them)
 // -DBENCH_LOD_RECT=a overrides the level of detail distance, -DBENCH_RENDER=d the far plane
-// (render_dist), -DBENCH_FOG=d fog_dist (at or beyond the far plane: no fog), -DBENCH_RUN_DIST=d
-// run_dist (chunks.h), -DBENCH_NO_OCCLUSION turns the chunk occlusion test off.
+// (render_dist), -DBENCH_FOG=d fog_dist (at or beyond the far plane: no fog),
+// -DBENCH_NO_OCCLUSION turns the chunk occlusion test off.
 // -DBENCH_HOTBAR leaves the hotbar rows closed (fill.h, hotbar_on) over frames zeroed once: a
 // write into them shows as a mismatch with the reference or as a bad de-interlaced row pair.
 // Without a comparison (FILL_REFERENCE ...) the hearts and hunger are drawn too, in "deint k".
@@ -108,40 +104,19 @@ static int24_t axisKey(int24_t v, int24_t c, int24_t lo, int24_t hi) {
     return iabs(v - c) - least;
 }
 
-// keys of each visible chunk near to far, from the camera cell (chunks.h): plain, or with its runs'
-// axis first (one more than the other two can add up to, per cell) and its runs at the start of
-// their slab
+// keys of each visible chunk near to far, from the camera cell (chunks.h)
 static void checkSort(void) {
     for (uint8_t k = 0; k < chunks_done; k++) {
         const uint8_t w = visit_order[k];
         const chunk_t *ch = win[w];
         if (ch->n == 0 || !chunk_visible[w]) continue;
         const int24_t x0 = ch->ox - 1, z0 = ch->oz - 1;
-        int24_t last = 0, sx = 0, sy = 0, sz = 0;
+        int24_t last = 0;
         for (uint8_t i = 0; i < ch->n; i++) {
             const int8_t *r = ch->rec[i];
-            const int24_t kx = axisKey(x0 + r[0], cam_cell_x, x0, x0 + CHUNK_SIZE - 1);
-            const int24_t kz = axisKey(z0 + r[2], cam_cell_z, z0, z0 + CHUNK_SIZE - 1);
-            const int24_t ky = axisKey(r[1] - 1, cam_cell_y, ch->ymin - 1, ch->ymax - 1);
-            if (kx > sx) sx = kx;
-            if (ky > sy) sy = ky;
-            if (kz > sz) sz = kz;
-        }
-        const int24_t scale = ch->mode == WORLD_RUNS_X ? sy + sz + 1 : sy + sx + 1;
-        for (uint8_t i = 0; i < ch->n; i++) {
-            const int8_t *r = ch->rec[i];
-            const int24_t kx = axisKey(x0 + r[0], cam_cell_x, x0, x0 + CHUNK_SIZE - 1);
-            const int24_t kz = axisKey(z0 + r[2], cam_cell_z, z0, z0 + CHUNK_SIZE - 1);
-            const int24_t ky = axisKey(r[1] - 1, cam_cell_y, ch->ymin - 1, ch->ymax - 1);
-            int24_t key;
-            if (ch->mode == WORLD_RUNS_X) {
-                key = (r[4] & FACE_RUN_REC) ? scale * kx : scale * kx + ky + kz;
-            } else if (ch->mode == WORLD_RUNS_Z) {
-                key = (r[4] & FACE_RUN_REC) ? scale * kz : scale * kz + ky + kx;
-            } else {
-                if (r[4] & FACE_RUN_REC) continue;      // off: not drawn
-                key = kx + ky + kz;
-            }
+            const int24_t key = axisKey(x0 + r[0], cam_cell_x, x0, x0 + CHUNK_SIZE - 1) +
+                                axisKey(r[1] - 1, cam_cell_y, ch->ymin - 1, ch->ymax - 1) +
+                                axisKey(z0 + r[2], cam_cell_z, z0, z0 + CHUNK_SIZE - 1);
             if (key < last) { sort_bad++; return; }
             last = key;
         }
@@ -149,7 +124,7 @@ static void checkSort(void) {
 }
 
 // the engine's computeExposure against the faces make_world.py stored, for the inner 5 x 5 chunks
-// (their 4 neighbours are all in the window). It turns runs off, so each chunk is restored after
+// (their 4 neighbours are all in the window). Each chunk is restored after
 static void checkExposure(void) {
     static int8_t saved[CHUNK_MAX][5];
     for (uint8_t w = 0; w < WINDOW_N; w++) {
@@ -159,20 +134,12 @@ static void checkExposure(void) {
         memcpy(saved, ch->rec, (size_t)ch->n * 5);
         computeExposure(w);
         for (uint8_t i = 0; i < ch->n; i++) {
-            if (saved[i][4] & FACE_RUN_REC) continue;
             if (saved[i][1] == 1 && !saved[i][4]) continue;     // a ground patch (light.h)
-            if (((uint8_t)saved[i][4] & ~FACE_RUN) != (uint8_t)ch->rec[i][4]) expo_bad++;
+            if ((uint8_t)saved[i][4] != (uint8_t)ch->rec[i][4]) expo_bad++;
         }
         memcpy(ch->rec, saved, (size_t)ch->n * 5);
     }
 }
-
-#ifdef BENCH_RUNS_CHECK
-// every chunk sorted again on its next draw (after runs_enabled changed)
-static void unsortAll(void) {
-    for (uint8_t w = 0; w < WINDOW_N; w++) win[w]->sorted = 0;
-}
-#endif
 
 #ifdef BENCH_SCENES
 // x, z (in 1/4 cells), eye height (1/4 units), yaw (steps of 256 per turn)
@@ -220,9 +187,6 @@ int main(void) {
 #ifdef BENCH_NO_OCCLUSION
     occlusion_enabled = 0;
 #endif
-#ifdef BENCH_RUN_DIST
-    run_dist = BENCH_RUN_DIST;
-#endif
     flashCodeInit();
     if (!windowAlloc()) return 0;
     if (worldStart() != WORLD_OK) {
@@ -253,7 +217,7 @@ int main(void) {
 
     uint32_t t_load = 0, t_proj = 0, t_fill = 0, t_draw = 0, t_max = 0, nboxes = 0, t_setup = 0, t_deint = 0;
     uint24_t max_boxes = 0, full = 0, max_load = 0;
-#if defined(FILL_REFERENCE) || defined(BENCH_RUNS_CHECK) || defined(BENCH_OCCLUSION_CHECK) || defined(BENCH_SHEAR_CHECK)
+#if defined(FILL_REFERENCE) || defined(BENCH_OCCLUSION_CHECK) || defined(BENCH_SHEAR_CHECK)
     uint24_t mismatch = 0, badviews = 0, first_bad = 0;
 #endif
     prof_sorts = 0;
@@ -338,7 +302,7 @@ int main(void) {
         deinterlaceFrame(0);
         t_deint += CYCLES() - t3;
         checkDeinterlace(BUFFER_1);
-#if defined(BENCH_HOTBAR) && !defined(FILL_REFERENCE) && !defined(BENCH_RUNS_CHECK) && !defined(BENCH_OCCLUSION_CHECK) && !defined(BENCH_SHEAR_CHECK)
+#if defined(BENCH_HOTBAR) && !defined(FILL_REFERENCE) && !defined(BENCH_OCCLUSION_CHECK) && !defined(BENCH_SHEAR_CHECK)
         {
             const uint24_t t4 = CYCLES();
             hotbarOverlay();
@@ -366,14 +330,6 @@ int main(void) {
         if (chunks_done < WINDOW_N) full++;       // stopped early: every row covered
         if (windowXor() != before) sort_bad++;
         checkSort();
-#ifdef BENCH_RUNS_CHECK
-        runs_enabled = 0;
-        unsortAll();
-        projectScene(BUFFER_2);
-        drawSpans();
-        runs_enabled = 1;
-        unsortAll();
-#endif
 #ifdef BENCH_OCCLUSION_CHECK
         occlusion_enabled = 0;
         projectScene(BUFFER_2);
@@ -391,7 +347,7 @@ int main(void) {
             setupCamera();
         }
 #endif
-#if defined(FILL_REFERENCE) || defined(BENCH_RUNS_CHECK) || defined(BENCH_OCCLUSION_CHECK) || defined(BENCH_SHEAR_CHECK)
+#if defined(FILL_REFERENCE) || defined(BENCH_OCCLUSION_CHECK) || defined(BENCH_SHEAR_CHECK)
 #ifdef FILL_REFERENCE
         fillSceneRef(projected_log, num_logged, BUFFER_2);
         drawSpansRef();
@@ -438,10 +394,6 @@ int main(void) {
     line(3, 75, "bad px ", mismatch);
     line(3, 83, "bad views ", badviews);
 #endif
-#ifdef BENCH_RUNS_CHECK
-    line(3, 75, "run px ", mismatch);
-    line(3, 83, "run views ", badviews);
-#endif
 #ifdef BENCH_OCCLUSION_CHECK
     line(3, 75, "occ px ", mismatch);
     line(3, 83, "occ views ", badviews);
@@ -450,7 +402,7 @@ int main(void) {
     line(3, 75, "shr px ", mismatch);
     line(3, 83, "shr views ", badviews);
 #endif
-#if defined(FILL_REFERENCE) || defined(BENCH_RUNS_CHECK) || defined(BENCH_OCCLUSION_CHECK) || defined(BENCH_SHEAR_CHECK)
+#if defined(FILL_REFERENCE) || defined(BENCH_OCCLUSION_CHECK) || defined(BENCH_SHEAR_CHECK)
     line(3, 91, "1st bad ", first_bad);    // view number + 1, 0: none
 #endif
     line(84, 3,  "sorts ", prof_sorts);

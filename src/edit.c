@@ -98,12 +98,12 @@ static int24_t chunkIndex(int24_t cx, int24_t cz) {
     return cz * world->size_x + cx;
 }
 
-// what the world file holds in a cell: its material, or EDIT_AIR (runs are not voxels)
+// what the world file holds in a cell: its material, or EDIT_AIR
 static uint8_t fileMaterial(int24_t cx, int24_t cz, uint8_t xz, int8_t y) {
-    uint8_t n, runs;
-    const world_voxel_t *v = worldChunk(cx, cz, &n, &runs);
+    uint8_t n;
+    const world_voxel_t *v = worldChunk(cx, cz, &n);
     for (; n != 0; n--, v++) {
-        if (v->xz == xz && v->y == y && !(v->faces & FACE_RUN_REC)) {
+        if (v->xz == xz && v->y == y) {
             return v->mat;
         }
     }
@@ -144,41 +144,13 @@ static uint8_t logSet(int24_t cx, int24_t cz, uint8_t xz, int8_t y, uint8_t mat)
 
 #pragma clang attribute pop     // per frame: for speed
 
-// the voxel record of chunk-local cell (x, Y = y + 1, z), or NOT_FOUND (runs are skipped): chunk.S
+// the voxel record of chunk-local cell (x, Y = y + 1, z), or NOT_FOUND: chunk.S
 // (raycast calls it every frame the ray moves, for each cell in the chunk's Y range)
 uint8_t findRecord(const int8_t (*rec)[5], uint8_t n, uint8_t x, int8_t Y, uint8_t z);
-_Static_assert(NOT_FOUND == 0xff && FACE_RUN_REC == 0x80, "chunk.S findRecord");
+_Static_assert(NOT_FOUND == 0xff, "chunk.S findRecord");
 #define findRecord(ch, x, Y, z)  findRecord((const int8_t (*)[5])(ch)->rec, (ch)->n, (x), (Y), (z))
 
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
-
-// the voxel records of a chunk (runs not counted)
-static uint8_t voxelCount(const chunk_t *ch) {
-    uint8_t n = 0;
-    for (uint8_t i = 0; i < ch->n; i++) {
-        if (!((uint8_t)ch->rec[i][4] & FACE_RUN_REC)) {
-            n++;
-        }
-    }
-    return n;
-}
-
-void stripRuns(chunk_t *ch) {
-    uint8_t k = 0;
-    for (uint8_t i = 0; i < ch->n; i++) {
-        if (!((uint8_t)ch->rec[i][4] & FACE_RUN_REC)) {
-            if (k != i) {
-                memcpy(ch->rec[k], ch->rec[i], 5);
-            }
-            k++;
-        }
-    }
-    ch->n = k;
-    ch->nruns = 0;
-    ch->runs = WORLD_RUNS_NONE;
-    ch->mixed = 0;
-    ch->sorted = 0;
-}
 
 static void removeRecord(chunk_t *ch, uint8_t i) {
     ch->n--;
@@ -242,7 +214,6 @@ void editApplyChunk(chunk_t *ch) {
     if (i == start) {
         return;
     }
-    stripRuns(ch);
     // removals and changes first, then the voxels new to the chunk: it never holds more than
     // CHUNK_MAX at once (editSet made sure the result fits)
     for (uint24_t k = start; k < i; k++) {
@@ -301,7 +272,7 @@ static uint8_t editCell(int24_t x, int24_t y, int24_t z, uint8_t mat) {
     if (r == NOT_FOUND && mat == EDIT_AIR) {
         return 0;
     }
-    if (r == NOT_FOUND && voxelCount(ch) >= CHUNK_MAX) {
+    if (r == NOT_FOUND && ch->n >= CHUNK_MAX) {
         return 0;
     }
     if (!logSet(cx, cz, xz, (int8_t)y, mat)) {
@@ -311,13 +282,10 @@ static uint8_t editCell(int24_t x, int24_t y, int24_t z, uint8_t mat) {
     const uint8_t lamp = mat == MAT_LAMP ||
                          (r != NOT_FOUND && ((uint8_t)ch->rec[r][3] & (MAT_COUNT - 1)) == MAT_LAMP);
 
-    // the records: runs off first (stripping them moves the records)
-    stripRuns(ch);
-    const uint8_t i = findRecord(ch, lx, Y, lz);
     if (mat == EDIT_AIR) {
-        removeRecord(ch, i);
-    } else if (i != NOT_FOUND) {
-        ch->rec[i][3] = (int8_t)mat;
+        removeRecord(ch, r);
+    } else if (r != NOT_FOUND) {
+        ch->rec[r][3] = (int8_t)mat;
     } else {
         addRecord(ch, lx, Y, lz, mat);
     }

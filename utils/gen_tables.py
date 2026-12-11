@@ -62,8 +62,7 @@ def main():
     # Size the tables so project.S needs no range check: cover every |a| and every log difference
     # logTable[|a|] - logTable[z] that survives the culling in project.S.
     #   Every corner has z < FAR_PLANE, and the farthest one z >= NEAR_PLANE. A corner nearer than
-    #   NEAR_PLANE is moved along a box edge to depth NEAR_PLANE (project.S, near plane), or at
-    #   cardinal yaws the near face is moved to it. Either way the point projected lies in the box's
+    #   NEAR_PLANE is moved along a box edge to depth NEAR_PLANE (project.S, near plane). The point projected lies in the box's
     #   footprint at depth z = NEAR_PLANE, so the bounds below hold for it with z = NEAR_PLANE.
     #   A box's corners (and so the points of its footprint) spread by at most `spread` in x and z. With R = CULL_X_NUM / CULL_X_DEN, culling keeps a box only if xmin <= R zmax and
     #   xmax >= -R zmax (exact: project.S compares CULL_X_DEN x with CULL_X_NUM z), and yt <= zmax and
