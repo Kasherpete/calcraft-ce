@@ -162,7 +162,7 @@ For VS Code IntelliSense, set the compiler path in `.vscode/c_cpp_properties.jso
 - ~~[ ] Use furnace as light source (optional)~~
 - [ ] Find a method to save worlds larger than the currently available RAM
 - [x] Add TNT, make creeper actually explode blocks
-- [x] Add achievements (15, per world: a note when you get one, the list in the pause menu)
+- [x] Add achievements (12, per world: a note when you get one, the list in the pause menu)
 - [x] Unlock blocks through smelting - sand to glass, logs to charcoal
 
 - [x] Make chickens 2 hits, monsters 3

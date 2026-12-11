@@ -1031,21 +1031,28 @@ static void drawPause(void) {
 static void drawAchievements(void) {
     char text[TEXT_MAX];
     uint8_t got = 0;
-    for (uint8_t a = 0; a < ACH_COUNT; a++) {
-        got += achieved(a) != 0;
+    // a removed ID can still have its bit set in an older save: not counted
+    for (uint8_t a = 0; a < ACH_IDS; a++) {
+        if (ach_name[a] && achieved(a)) {
+            got++;
+        }
     }
     char *p = putStr(text, "Achievements ");
     p = putUInt(p, got);
     p = putStr(p, "/");
     putUInt(p, ACH_COUNT);
     drawHeading(text);
-    for (uint8_t a = 0; a < ACH_COUNT; a++) {
-        const uint8_t y = ACH_Y + a * LINE_DY;
+    uint8_t y = ACH_Y;
+    for (uint8_t a = 0; a < ACH_IDS; a++) {
+        if (!ach_name[a]) {
+            continue;
+        }
         p = putStr(text, ach_name[a]);
         putStr(p, ": ");
         const uint24_t x = ACH_X + pico8Width(text);
         pico8Boxed(text, ACH_X, y, achieved(a) ? TEXT_COLOUR : HEADER_COLOUR);
         pico8Boxed(ach_how[a], x, y, achieved(a) ? TEXT_COLOUR : HEADER_COLOUR);
+        y += LINE_DY;
     }
 }
 

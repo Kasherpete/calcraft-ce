@@ -121,9 +121,12 @@ extern uint24_t hud_note_time;
 #define ACH_FUSE      11
 #define ACH_BLAST     12
 #define ACH_EXPLORE   14
-#define ACH_COUNT     12
+#define ACH_COUNT     12                    // how many there are
+// IDs are the saved bits, so they are never renumbered: 7, 8 and 13 were removed ones
+#define ACH_IDS       (ACH_EXPLORE + 1)
 #define ACH_EXPLORE_DIST 128                // cells (x + z) from the spawn
-extern const char *const ach_name[ACH_COUNT], *const ach_how[ACH_COUNT];
+// by ID, NULL for a removed one
+extern const char *const ach_name[ACH_IDS], *const ach_how[ACH_IDS];
 // the first time: the bit and a note ("achievement: " and its name)
 void achieve(uint8_t a);
 uint8_t achieved(uint8_t a);

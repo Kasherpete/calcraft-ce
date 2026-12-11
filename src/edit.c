@@ -1014,6 +1014,9 @@ static uint8_t placeBlock(void) {
     if (!editSet(b[0], b[1], b[2], material)) {
         return 0;
     }
+    if (material == MAT_LAMP) {
+        achieve(ACH_TORCH);
+    }
     return 1;
 }
 

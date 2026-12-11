@@ -54,15 +54,17 @@ void hudDraw(uint8_t fps, uint24_t voxels, uint24_t frame_cycles) {
 const char *hud_note = NULL;
 uint24_t hud_note_time = 0;
 
-const char *const ach_name[ACH_COUNT] = {
+const char *const ach_name[ACH_IDS] = {
     "monster hunter", "defused", "fresh meat", "hot food", "charcoal burner", "glassmaker",
-    "demolition", "light it up", "well fed", "fuse lit", "still standing", "explorer",
+    "demolition",
+    [ACH_TORCH] = "light it up", [ACH_EAT] = "well fed", [ACH_FUSE] = "fuse lit",
+    [ACH_BLAST] = "still standing", [ACH_EXPLORE] = "explorer",
 };
-const char *const ach_how[ACH_COUNT] = {
+const char *const ach_how[ACH_IDS] = {
     "kill a zombie", "kill a creeper", "kill a chicken", "cook a chicken", "smelt a log",
-    "smelt sand", "find gunpowder", "place a torch",
-    "eat cooked chicken", "light tnt", "live through a blast",
-    "go 128 blocks from spawn",
+    "smelt sand", "find gunpowder",
+    [ACH_TORCH] = "place a torch", [ACH_EAT] = "eat cooked chicken", [ACH_FUSE] = "light tnt",
+    [ACH_BLAST] = "live through a blast", [ACH_EXPLORE] = "go 128 blocks from spawn",
 };
 
 static const uint8_t bit8[8] = {1, 2, 4, 8, 16, 32, 64, 128};
